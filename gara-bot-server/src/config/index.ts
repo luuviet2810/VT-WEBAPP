@@ -5,13 +5,13 @@ import dotenv from 'dotenv';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load .env from both local directory and project root
+// Load .env from local directory and project root without overriding explicit process.env
 dotenv.config();
-dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: true });
-dotenv.config({ path: path.resolve(process.cwd(), '../.env'), override: true });
-dotenv.config({ path: path.resolve(process.cwd(), 'gara-bot-server/.env'), override: true });
-dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: true });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: true });
+dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: false });
+dotenv.config({ path: path.resolve(process.cwd(), '../.env'), override: false });
+dotenv.config({ path: path.resolve(process.cwd(), 'gara-bot-server/.env'), override: false });
+dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: false });
+dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: false });
 
 export const config = {
   env: process.env.NODE_ENV || 'development',
@@ -22,9 +22,11 @@ export const config = {
   database: {
     url: process.env.DATABASE_URL || '',
     urlUnpooled: process.env.DATABASE_URL_UNPOOLED || '',
-    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || 20),
+    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || 10),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
+    sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+    sslCaPath: process.env.DB_SSL_CA || process.env.PGSSLROOTCERT || '',
   },
   jwt: {
     secret: process.env.JWT_SECRET || 'vtauto-backend-jwt-secret-key-change-in-prod-2026',

@@ -1,5 +1,11 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import pg from 'pg';
 import { config } from '../config/index.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const { Pool } = pg;
 
@@ -18,6 +24,40 @@ export interface DatabaseHealthResult {
 
 let pool: pg.Pool | null = null;
 
+function resolveCaPath(caPath: string): string | null {
+  if (path.isAbsolute(caPath)) {
+    return fs.existsSync(caPath) ? caPath : null;
+  }
+  const candidates = [
+    path.resolve(process.cwd(), caPath),
+    path.resolve(__dirname, '../../', caPath),
+    path.resolve(__dirname, '../../../', caPath),
+    path.resolve(__dirname, '../../certs', path.basename(caPath)),
+    path.resolve(__dirname, '../../../certs', path.basename(caPath)),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function buildSslOptions(): pg.PoolConfig['ssl'] {
+  const caPath = config.database.sslCaPath;
+  if (caPath) {
+    const resolved = resolveCaPath(caPath);
+    if (!resolved) {
+      throw new Error(`[Database] DB_SSL_CA file not found: ${caPath}`);
+    }
+    return {
+      rejectUnauthorized: true,
+      ca: fs.readFileSync(resolved, 'utf8'),
+    };
+  }
+  return {
+    rejectUnauthorized: config.database.sslRejectUnauthorized,
+  };
+}
+
 export function getDatabasePool(): pg.Pool {
   if (!pool) {
     if (!config.database.url) {
@@ -26,12 +66,11 @@ export function getDatabasePool(): pg.Pool {
 
     pool = new Pool({
       connectionString: config.database.url,
-      ssl: {
-        rejectUnauthorized: false,
-      },
+      ssl: buildSslOptions(),
       max: config.database.maxConnections,
       idleTimeoutMillis: config.database.idleTimeoutMillis,
       connectionTimeoutMillis: 15000,
+      keepAlive: true,
     });
 
     pool.on('error', (err) => {
