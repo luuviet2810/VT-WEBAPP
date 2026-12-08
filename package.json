@@ -4,8 +4,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "dev:public": "vite --mode publicweb",
+    "dev": "node scripts/dev.mjs",
+    "dev:frontend": "vite --port 5173 --strictPort",
+    "dev:backend": "npm --prefix gara-bot-server run dev",
+    "dev:public": "vite --mode publicweb --port 5173 --strictPort",
     "build": "tsc -b && vite build",
     "build:public": "tsc -b && vite build --mode publicweb",
     "preview": "vite preview",

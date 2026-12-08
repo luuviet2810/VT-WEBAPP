@@ -20,6 +20,10 @@ export default defineConfig(function (_a) {
     }
     return {
         plugins: [react()],
+        server: {
+            port: 5173,
+            strictPort: true,
+        },
         define: {
             'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl),
         },

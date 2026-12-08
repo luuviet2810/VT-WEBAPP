@@ -70,9 +70,11 @@ export async function startServer(port = config.port) {
       console.warn(`[Database] Neon PostgreSQL connection warning: ${dbHealth.error}`);
     }
 
-    // Initialize Telegram Bot without interruption (skip polling during cutover write-lock)
+    // Initialize Telegram Bot without interruption (skip polling in dev & during cutover write-lock)
     if (process.env.MAINTENANCE_WRITE_LOCK === 'true') {
       console.log('[Telegram Bot] Polling skipped: MAINTENANCE_WRITE_LOCK=true');
+    } else if (config.env !== 'production' && process.env.ENABLE_DEV_TELEGRAM_POLLING !== 'true') {
+      console.log(`[Telegram Bot] Polling disabled in ${config.env} mode (set ENABLE_DEV_TELEGRAM_POLLING=true to override)`);
     } else {
       try {
         await setupTelegramBot();
@@ -84,14 +86,25 @@ export async function startServer(port = config.port) {
     }
   });
 
-  process.on('SIGINT', async () => {
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[VT AUTO API Server] ERROR: Port ${port} is already in use. Stop the existing process or free port ${port}.`);
+      process.exit(1);
+    }
+    throw err;
+  });
+
+  const shutdown = async () => {
     console.log('\nShutting down server gracefully...');
     server.close(async () => {
       await closeDatabasePool();
       console.log('Server and database pool closed.');
       process.exit(0);
     });
-  });
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 
   return server;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Image as ImageIcon } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 import { VTLogo } from '../../components/VTLogo'
 import {
   getPublicVehicle,
@@ -13,6 +13,7 @@ import type { VehicleOptionDef } from '../../types'
 import { SITE_CONFIG } from '../contactConfig'
 import { formatKRW, fuelLabel, mileageLabel } from '../format'
 import Lightbox from '../components/Lightbox'
+import VehiclePhotoGallery from '../components/VehiclePhotoGallery'
 
 /**
  * Trang chi tiết xe — Public Web.
@@ -90,12 +91,6 @@ export default function VehicleDetailPage() {
     return groups
   }, [vehicle, defs])
 
-  function handleGalleryScroll(e: React.UIEvent<HTMLDivElement>) {
-    const el = e.currentTarget
-    const i = Math.round(el.scrollLeft / el.clientWidth)
-    if (i !== galleryIdx) setGalleryIdx(i)
-  }
-
   return (
     <div className="flex min-h-screen flex-col bg-white">
       {/* HEADER */}
@@ -131,41 +126,14 @@ export default function VehicleDetailPage() {
 
       {vehicle && !loading && (
         <main className="mx-auto w-full max-w-3xl flex-1">
-          {/* ===== GALLERY ĐẦU TRANG — vuốt ngang, không crop, 1/N ===== */}
-          {images.length > 0 ? (
-            <div className="relative">
-              <div
-                onScroll={handleGalleryScroll}
-                className="flex snap-x snap-mandatory overflow-x-auto bg-slate-50 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              >
-                {images.map((img) => (
-                  <button
-                    key={img.id}
-                    type="button"
-                    className="flex min-w-full shrink-0 snap-center items-center justify-center"
-                    onClick={() => setLightboxIndex(images.findIndex((x) => x.id === img.id))}
-                    aria-label="Xem ảnh lớn"
-                  >
-                    <img
-                      src={img.url}
-                      alt={vehicle.model}
-                      className="max-h-[60vh] w-auto max-w-full object-contain"
-                      loading="eager"
-                      decoding="async"
-                      draggable={false}
-                    />
-                  </button>
-                ))}
-              </div>
-              <div className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/55 px-2.5 py-1 text-xs font-semibold text-white">
-                {galleryIdx + 1} / {images.length}
-              </div>
-            </div>
-          ) : (
-            <div className="flex h-56 items-center justify-center bg-slate-50 text-slate-300">
-              <ImageIcon size={40} />
-            </div>
-          )}
+          {/* ===== GALLERY ĐẦU TRANG — ảnh lớn + thumbnail ngang + xem tất cả ===== */}
+          <VehiclePhotoGallery
+            images={images}
+            vehicleModel={vehicle.model}
+            activeIndex={galleryIdx}
+            onIndexChange={setGalleryIdx}
+            onOpenLightbox={(i) => setLightboxIndex(i)}
+          />
 
           {/* ===== THÔNG TIN XE ===== */}
           <section className="px-4 py-5">
@@ -234,32 +202,6 @@ export default function VehicleDetailPage() {
             </section>
           )}
 
-          {/* ===== HÌNH ẢNH XE — full width, giữ nguyên tỷ lệ, không crop ===== */}
-          {images.length > 0 && (
-            <section className="border-t border-slate-100 px-4 py-5">
-              <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">Hình ảnh xe</h2>
-            </section>
-          )}
-          <div className="space-y-1 bg-white">
-            {images.map((img, i) => (
-              <button
-                key={img.id}
-                type="button"
-                className="block w-full"
-                onClick={() => setLightboxIndex(i)}
-                aria-label={`Xem ảnh ${i + 1} toàn màn hình`}
-              >
-                <img
-                  src={img.url}
-                  alt={`${vehicle.model} — ảnh ${i + 1}`}
-                  className="block h-auto w-full"
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                />
-              </button>
-            ))}
-          </div>
           <div className="h-6" />
         </main>
       )}
