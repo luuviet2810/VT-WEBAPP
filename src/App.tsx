@@ -12,6 +12,7 @@ import PriceList from './pages/PriceList'
 import SoldVehicles from './pages/SoldVehicles'
 import VehicleDetail from './pages/VehicleDetail'
 import PreWeb from './pages/PreWeb'
+import CustomerRequests from './pages/CustomerRequests'
 import Tasks from './pages/Tasks'
 import TaskDetail from './pages/TaskDetail'
 import Positions from './pages/Positions'
@@ -241,6 +242,26 @@ export default function App() {
           <RoleGuard allowedRoles={['admin']}>
             <MainLayout>
               <PreWeb />
+            </MainLayout>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/khach-hang-tim-xe"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <MainLayout>
+              <CustomerRequests />
+            </MainLayout>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/khach-hang-tim-xe/:id"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <MainLayout>
+              <CustomerRequests />
             </MainLayout>
           </RoleGuard>
         }

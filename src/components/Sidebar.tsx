@@ -3,9 +3,10 @@
 import { VTLogo } from './VTLogo'
 import { LogOut, X, Bell } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuthStore } from '../store/useAuthStore'
 import { useViewModeStore } from '../store/viewModeStore'
+import { useVehicleRequestBadgeStore } from '../store/useVehicleRequestBadgeStore'
 import ViewModeToggle from './ViewModeToggle'
 import { SIDEBAR_CONFIG, getSidebarConfig } from '../rbac/sidebarConfig'
 import { ROLE_LABELS } from '../rbac/roles'
@@ -30,6 +31,18 @@ function useEffectiveRole(): UserRole {
 }
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const refreshBadge = useVehicleRequestBadgeStore((s) => s.refreshBadge)
+  const resetBadge = useVehicleRequestBadgeStore((s) => s.resetBadge)
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin') {
+      refreshBadge()
+    } else {
+      resetBadge()
+    }
+  }, [currentUser?.id, currentUser?.role, refreshBadge, resetBadge])
+
   return (
     <>
       {/* Mobile Drawer Overlay */}
@@ -65,6 +78,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
 
   const effectiveRole = useEffectiveRole()
   const sidebarConfig = getSidebarConfig(effectiveRole)
+  const newRequestCount = useVehicleRequestBadgeStore((s) => s.newCount)
 
   const handleLogout = () => {
     logout()
@@ -113,7 +127,11 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
 
       <nav className="flex-1 overflow-y-auto px-3 py-2">
         {sidebarConfig.top.map((item) => {
-          const showBadge = item.key === 'employees' && false
+          const showBadge =
+            item.key === 'vehicleRequests' &&
+            currentUser?.role === 'admin' &&
+            effectiveRole === 'admin' &&
+            newRequestCount > 0
 
           return (
             <NavLink
@@ -128,8 +146,11 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
               {item.icon}
               <span>{item.label}</span>
               {showBadge && (
-                <span className="ml-auto flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-2 text-xs font-bold text-white">
-                  0
+                <span
+                  data-testid="sidebar-vehicle-requests-badge-mobile"
+                  className="ml-auto flex h-6 min-w-6 items-center justify-center rounded-full bg-red-500 px-2 text-xs font-bold text-white"
+                >
+                  {newRequestCount > 99 ? '99+' : newRequestCount}
                 </span>
               )}
             </NavLink>
@@ -224,6 +245,7 @@ function DesktopSidebarContent() {
 
   const effectiveRole = useEffectiveRole()
   const sidebarConfig = getSidebarConfig(effectiveRole)
+  const newRequestCount = useVehicleRequestBadgeStore((s) => s.newCount)
 
   const handleLogout = () => {
     logout()
@@ -266,7 +288,11 @@ function DesktopSidebarContent() {
       {/* Navigation - Top items */}
       <nav className="flex-1 space-y-0.5 px-3">
         {sidebarConfig.top.map((item) => {
-          const showBadge = item.key === 'employees' && false
+          const showBadge =
+            item.key === 'vehicleRequests' &&
+            currentUser?.role === 'admin' &&
+            effectiveRole === 'admin' &&
+            newRequestCount > 0
 
           return (
             <NavLink
@@ -281,8 +307,11 @@ function DesktopSidebarContent() {
               {item.icon}
               {item.label}
               {showBadge && (
-                <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">
-                  0
+                <span
+                  data-testid="sidebar-vehicle-requests-badge"
+                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-xs font-bold text-white"
+                >
+                  {newRequestCount > 99 ? '99+' : newRequestCount}
                 </span>
               )}
             </NavLink>

@@ -13,6 +13,7 @@ import vehicleOptionsRoutes from './vehicleOptions.routes.js';
 import websiteSettingsRoutes from './websiteSettings.routes.js';
 import telegramRoutes from '../api/telegram.routes.js';
 import publicRoutes from './public.routes.js';
+import vehicleRequestsRoutes from './vehicleRequests.routes.js';
 
 const router = Router();
 
@@ -32,6 +33,7 @@ router.use('/api/tasks', tasksRoutes);
 router.use('/api/employees', employeesRoutes);
 router.use('/api/move-logs', moveLogsRoutes);
 router.use('/api/attendance', attendanceRoutes);
+router.use('/api/vehicle-requests', vehicleRequestsRoutes);
 router.use('/api/telegram', telegramRoutes); // Preserved existing Telegram Bot routes
 
 export default router;

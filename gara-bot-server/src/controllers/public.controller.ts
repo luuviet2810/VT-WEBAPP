@@ -214,11 +214,15 @@ export async function getPublicVehicleImages(req: Request, res: Response) {
 export async function getPublicSettings(req: Request, res: Response) {
   try {
     const result = await query(`SELECT * FROM website_settings LIMIT 1`);
-    const r = result.rows[0] || null;
+    const r = result.rows[0] || {};
+    const carRequestEnabled = process.env.ENABLE_PUBLIC_CAR_REQUEST !== 'false';
 
     return res.status(200).json({
       ok: true,
-      data: r,
+      data: {
+        ...r,
+        carRequestEnabled,
+      },
     });
   } catch (err: any) {
     console.error('[Public Controller] getPublicSettings error:', err);

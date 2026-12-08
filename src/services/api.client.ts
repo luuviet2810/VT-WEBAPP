@@ -88,7 +88,8 @@ export async function apiClient<T = any>(endpoint: string, init?: RequestInit): 
       endpoint.startsWith('/api/tasks') ||
       endpoint.startsWith('/api/checksheets') ||
       endpoint.startsWith('/api/attendance') ||
-      endpoint.startsWith('/api/move-logs')
+      endpoint.startsWith('/api/move-logs') ||
+      endpoint.startsWith('/api/vehicle-requests')
     )) {
       console.warn(`[API Client] Hủy request đến "${endpoint}" do chưa có JWT Token xác thực.`)
       throw new ApiError('Chưa đăng nhập. Vui lòng đăng nhập để truy cập dữ liệu.', 401, 'unauthorized')

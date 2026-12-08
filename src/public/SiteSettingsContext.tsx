@@ -27,6 +27,10 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           tiktokDisplay: row.tiktok_display || row.tiktokDisplay,
           facebookUrl: row.facebook_url || row.facebookUrl,
           messengerUrl: row.messenger_url || row.messengerUrl,
+          carRequestEnabled:
+            row.carRequestEnabled !== false &&
+            row.car_request_enabled !== false &&
+            import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false',
         })
       })
       .catch(() => {

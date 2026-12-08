@@ -127,6 +127,24 @@ const PROTECTED_ROUTES: RouteConfig[] = [
     requiredPermissions: ['user:read'],
   },
 
+  // Customer vehicle requests (Admin only)
+  {
+    path: '/khach-hang-tim-xe',
+    label: 'Khách hàng tìm xe',
+    component: 'CustomerRequests',
+    layout: 'main',
+    allowedRoles: ['admin'],
+    requiredPermissions: ['vehicle_request:read'],
+  },
+  {
+    path: '/khach-hang-tim-xe/:id',
+    label: 'Chi tiết nhu cầu tìm xe',
+    component: 'CustomerRequests',
+    layout: 'main',
+    allowedRoles: ['admin'],
+    requiredPermissions: ['vehicle_request:read'],
+  },
+
   // Price list routes
   {
     path: '/bang-gia',

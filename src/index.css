@@ -110,3 +110,29 @@ html, body {
 a.card:hover {
   @apply shadow-md -translate-y-0.5;
 }
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-in-right,
+  .animate-slide-in-bottom,
+  .animate-fade-in,
+  .animate-fade-in-up,
+  .animate-sheet-up {
+    animation: none !important;
+    transition: none !important;
+  }
+}

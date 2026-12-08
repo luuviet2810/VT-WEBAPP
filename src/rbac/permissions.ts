@@ -70,6 +70,11 @@ export type Permission =
   | 'vehicle:change_price'
   | 'vehicle:change_workflow'
 
+  // Customer vehicle requests (Admin CRM)
+  | 'vehicle_request:read'
+  | 'vehicle_request:update'
+  | 'vehicle_request:assign'
+
 // Role-Permission mapping
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   admin: [
@@ -138,6 +143,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'vehicle:delete_document',
     'vehicle:change_price',
     'vehicle:change_workflow',
+
+    // Customer vehicle requests (Admin only)
+    'vehicle_request:read',
+    'vehicle_request:update',
+    'vehicle_request:assign',
   ],
 
   staff: [

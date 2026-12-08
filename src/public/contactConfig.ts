@@ -25,6 +25,7 @@ export interface SiteSettings {
   tiktokDisplay: string
   facebookUrl: string
   messengerUrl: string
+  carRequestEnabled?: boolean
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -37,4 +38,5 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   tiktokDisplay: '@viettienauto',
   facebookUrl: '',
   messengerUrl: '',
+  carRequestEnabled: true,
 }

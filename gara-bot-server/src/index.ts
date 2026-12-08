@@ -35,6 +35,8 @@ app.use(cors({
   credentials: true,
 }));
 
+// Giới hạn payload riêng 16KB cho form công khai gửi nhu cầu tìm xe trước parser toàn cục
+app.use('/api/public/vehicle-requests', express.json({ limit: '16kb' }));
 app.use(express.json());
 
 // Real write-lock for cutover maintenance window (OFF by default).

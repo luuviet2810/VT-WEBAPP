@@ -42,6 +42,15 @@ function resolveCaPath(caPath: string): string | null {
 }
 
 function buildSslOptions(): pg.PoolConfig['ssl'] {
+  const connUrl = config.database.url || '';
+  if (
+    process.env.DB_SSL_DISABLED === 'true' ||
+    connUrl.includes('sslmode=disable') ||
+    connUrl.includes('127.0.0.1') ||
+    connUrl.includes('@localhost:')
+  ) {
+    return false;
+  }
   const caPath = config.database.sslCaPath;
   if (caPath) {
     const resolved = resolveCaPath(caPath);
