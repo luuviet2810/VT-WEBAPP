@@ -37,6 +37,20 @@ app.use(cors({
 
 app.use(express.json());
 
+// Real write-lock for cutover maintenance window (OFF by default).
+// Blocks all mutating HTTP requests (POST/PUT/PATCH/DELETE) before any route
+// or DB write can execute when MAINTENANCE_WRITE_LOCK=true.
+app.use((req, res, next) => {
+  if (process.env.MAINTENANCE_WRITE_LOCK === 'true' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return res.status(503).json({
+      ok: false,
+      error: 'maintenance_write_lock',
+      message: 'Hệ thống đang bảo trì chuyển đổi cơ sở dữ liệu, tạm khóa thao tác ghi.',
+    });
+  }
+  return next();
+});
+
 // Mount modular API and Health routes
 app.use(routes);
 
@@ -56,13 +70,17 @@ export async function startServer(port = config.port) {
       console.warn(`[Database] Neon PostgreSQL connection warning: ${dbHealth.error}`);
     }
 
-    // Initialize Telegram Bot without interruption
-    try {
-      await setupTelegramBot();
-      await startBotPolling();
-      console.log('[Telegram Bot] Bot initialized and polling started');
-    } catch (err: any) {
-      console.error('[Telegram Bot] Failed to initialize bot:', err.message);
+    // Initialize Telegram Bot without interruption (skip polling during cutover write-lock)
+    if (process.env.MAINTENANCE_WRITE_LOCK === 'true') {
+      console.log('[Telegram Bot] Polling skipped: MAINTENANCE_WRITE_LOCK=true');
+    } else {
+      try {
+        await setupTelegramBot();
+        await startBotPolling();
+        console.log('[Telegram Bot] Bot initialized and polling started');
+      } catch (err: any) {
+        console.error('[Telegram Bot] Failed to initialize bot:', err.message);
+      }
     }
   });
 
