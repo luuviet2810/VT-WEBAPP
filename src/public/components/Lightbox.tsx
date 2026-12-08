@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Image as ImageIcon, X } from 'lucide-react'
 import type { PublicVehicleImage } from '../publicApi'
+import {
+  buildLoopSlides,
+  normalizeEdgeCloneIfResting,
+  teleportTrackTo,
+  toRealIndex,
+  toTrackIndex,
+} from './carouselLoop'
 
 /**
  * Fullscreen Lightbox:
@@ -31,7 +38,10 @@ export default function Lightbox({
   const trackRef = useRef<HTMLDivElement>(null)
   const savedScrollY = useRef(0)
   const programmaticScrollRef = useRef(false)
-  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const snapCleanupRef = useRef<(() => void) | null>(null)
+  const touchSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isTouchDraggingRef = useRef(false)
+  const pendingTrackTargetRef = useRef<number | null>(null)
   const lastTapRef = useRef<number>(0)
   const pinchStartDistRef = useRef<number | null>(null)
   const pinchStartScaleRef = useRef<number>(1)
@@ -42,12 +52,12 @@ export default function Lightbox({
   const scaleRef = useRef(1)
   const translateRef = useRef({ x: 0, y: 0 })
   const onCloseRef = useRef(onClose)
-  const goToRef = useRef<(nextIndex: number) => void>(() => {})
+  const goByStepRef = useRef<(delta: -1 | 1) => void>(() => {})
   const mouseDragRef = useRef<{
     startX: number
     startY: number
     startScrollLeft: number
-    startSlideIndex: number
+    startTrackIndex: number
     lastX: number
     tx: number
     ty: number
@@ -60,48 +70,149 @@ export default function Lightbox({
   translateRef.current = translate
   onCloseRef.current = onClose
 
-  function clearSnapTimer() {
-    if (snapTimerRef.current) {
-      clearTimeout(snapTimerRef.current)
-      snapTimerRef.current = null
+  const isLoop = images.length > 1
+  const slides = useMemo(() => buildLoopSlides(images), [images])
+
+  function clearSnapCleanup() {
+    if (snapCleanupRef.current) {
+      snapCleanupRef.current()
+      snapCleanupRef.current = null
     }
   }
 
-  useEffect(() => clearSnapTimer, [])
+  function clearTouchSettleTimer() {
+    if (touchSettleTimerRef.current) {
+      clearTimeout(touchSettleTimerRef.current)
+      touchSettleTimerRef.current = null
+    }
+  }
 
-  function scrollTrackTo(clamped: number, behavior: ScrollBehavior = 'smooth') {
+  function settleCloneAfterSnap(el: HTMLDivElement, arrivedTrack: number) {
+    if (!isLoop || el.clientWidth <= 0) return
+    if (arrivedTrack <= 0) {
+      teleportTrackTo(el, images.length)
+    } else if (arrivedTrack >= images.length + 1) {
+      teleportTrackTo(el, 1)
+    }
+  }
+
+  function scheduleTouchSettleReset() {
+    clearTouchSettleTimer()
+    if (!isLoop || scaleRef.current > 1) return
+    touchSettleTimerRef.current = setTimeout(() => {
+      touchSettleTimerRef.current = null
+      const el = trackRef.current
+      if (
+        !el ||
+        el.clientWidth <= 0 ||
+        scaleRef.current > 1 ||
+        isTouchDraggingRef.current ||
+        mouseDragRef.current ||
+        programmaticScrollRef.current
+      ) {
+        return
+      }
+      const trackIdx = Math.round(el.scrollLeft / el.clientWidth)
+      if ((trackIdx <= 0 && el.scrollLeft <= 2) || (trackIdx >= images.length + 1 && el.scrollLeft >= (images.length + 1) * el.clientWidth - 2)) {
+        programmaticScrollRef.current = true
+        settleCloneAfterSnap(el, trackIdx)
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = false
+        })
+      }
+    }, 140)
+  }
+
+  useEffect(() => {
+    return () => {
+      clearSnapCleanup()
+      clearTouchSettleTimer()
+    }
+  }, [])
+
+  function scrollTrackTo(targetTrack: number, behavior: ScrollBehavior = 'smooth') {
     const el = trackRef.current
-    if (!el || images.length === 0) return
-    const targetLeft = clamped * el.clientWidth
-    clearSnapTimer()
-    if (behavior === 'smooth') {
+    if (!el || images.length === 0 || el.clientWidth <= 0) return
+    const maxTrack = isLoop ? images.length + 1 : 0
+    const clampedTrack = Math.min(Math.max(targetTrack, 0), maxTrack)
+    const targetLeft = clampedTrack * el.clientWidth
+
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+
+    if (behavior === 'smooth' && Math.abs(el.scrollLeft - targetLeft) > 2) {
+      pendingTrackTargetRef.current = clampedTrack
       programmaticScrollRef.current = true
       setIsSnapping(true)
-      el.scrollTo({ left: targetLeft, behavior: 'smooth' })
-      snapTimerRef.current = setTimeout(() => {
-        if (trackRef.current) {
-          trackRef.current.scrollLeft = clamped * trackRef.current.clientWidth
+
+      let finished = false
+      let timerId: ReturnType<typeof setTimeout> | null = null
+
+      const finalize = () => {
+        if (finished) return
+        finished = true
+        cleanup()
+        snapCleanupRef.current = null
+        pendingTrackTargetRef.current = null
+
+        const node = trackRef.current
+        if (node && node.clientWidth > 0) {
+          node.scrollLeft = clampedTrack * node.clientWidth
+          settleCloneAfterSnap(node, clampedTrack)
         }
-        programmaticScrollRef.current = false
         setIsSnapping(false)
-      }, 360)
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = false
+        })
+      }
+
+      const onScrollEnd = () => {
+        const node = trackRef.current
+        if (!node || node.clientWidth <= 0) return
+        if (Math.abs(node.scrollLeft - clampedTrack * node.clientWidth) <= 4) {
+          finalize()
+        }
+      }
+
+      const cleanup = () => {
+        if (timerId !== null) {
+          clearTimeout(timerId)
+          timerId = null
+        }
+        el.removeEventListener('scrollend', onScrollEnd)
+      }
+
+      snapCleanupRef.current = cleanup
+      el.addEventListener('scrollend', onScrollEnd)
+      el.scrollTo({ left: targetLeft, behavior: 'smooth' })
+      timerId = setTimeout(finalize, 380)
     } else {
-      el.scrollLeft = targetLeft
-      programmaticScrollRef.current = false
+      pendingTrackTargetRef.current = null
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, clampedTrack)
+      settleCloneAfterSnap(el, clampedTrack)
       setIsSnapping(false)
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
     }
   }
 
-  // Jump to initial index immediately on open
-  useEffect(() => {
+  // Jump to initial slide immediately before first paint (trackIndex = index + 1 when looping)
+  useLayoutEffect(() => {
     setCurrent(index)
     setScale(1)
     setTranslate({ x: 0, y: 0 })
     const el = trackRef.current
-    if (el) {
-      el.scrollLeft = index * el.clientWidth
+    if (el && el.clientWidth > 0) {
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, toTrackIndex(index, images.length))
+      lastClientWidthRef.current = el.clientWidth
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
     }
-  }, [index])
+  }, [index, images.length])
 
   // Keep slide alignment exact on viewport resize & mobile orientation changes
   useEffect(() => {
@@ -114,7 +225,7 @@ export default function Lightbox({
       if (!node || node.clientWidth <= 0) return
       lastClientWidthRef.current = node.clientWidth
       programmaticScrollRef.current = true
-      node.scrollLeft = currentRef.current * node.clientWidth
+      teleportTrackTo(node, toTrackIndex(currentRef.current, images.length))
       requestAnimationFrame(() => {
         programmaticScrollRef.current = false
       })
@@ -142,10 +253,12 @@ export default function Lightbox({
     }
   }, [])
 
-  // Preload adjacent high-res images once per URL
+  // Preload adjacent high-res images once per URL (handles wrap-around first/last too)
   useEffect(() => {
-    const adjacent = [current - 1, current + 1].filter((i) => i >= 0 && i < images.length)
-    for (const i of adjacent) {
+    if (images.length <= 1) return
+    const prevIdx = (current - 1 + images.length) % images.length
+    const nextIdx = (current + 1) % images.length
+    for (const i of [prevIdx, nextIdx]) {
       const url = images[i].url
       if (url && !preloadedUrlsRef.current.has(url)) {
         preloadedUrlsRef.current.add(url)
@@ -155,24 +268,45 @@ export default function Lightbox({
     }
   }, [current, images])
 
-  function goTo(nextIndex: number) {
-    const clamped = Math.min(Math.max(nextIndex, 0), images.length - 1)
+  function goByStep(delta: -1 | 1) {
+    if (images.length <= 1) return
+    const el = trackRef.current
+    if (!el || el.clientWidth <= 0) return
+
     setScale(1)
     setTranslate({ x: 0, y: 0 })
-    scrollTrackTo(clamped, 'smooth')
-    if (clamped !== currentRef.current) {
-      setCurrent(clamped)
-      onIndexChange(clamped)
+
+    let baseTrack =
+      pendingTrackTargetRef.current !== null
+        ? pendingTrackTargetRef.current
+        : Math.round(el.scrollLeft / el.clientWidth)
+
+    if (baseTrack <= 0) {
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, images.length)
+      baseTrack = images.length
+    } else if (baseTrack >= images.length + 1) {
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, 1)
+      baseTrack = 1
+    }
+
+    const nextTrack = Math.min(Math.max(baseTrack + delta, 0), images.length + 1)
+    const nextReal = toRealIndex(nextTrack, images.length)
+    scrollTrackTo(nextTrack, 'smooth')
+    if (nextReal !== currentRef.current) {
+      setCurrent(nextReal)
+      onIndexChange(nextReal)
     }
   }
-  goToRef.current = goTo
+  goByStepRef.current = goByStep
 
   // Keyboard navigation (ArrowLeft, ArrowRight, Escape)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onCloseRef.current()
-      else if (e.key === 'ArrowLeft') goToRef.current(currentRef.current - 1)
-      else if (e.key === 'ArrowRight') goToRef.current(currentRef.current + 1)
+      else if (e.key === 'ArrowLeft') goByStepRef.current(-1)
+      else if (e.key === 'ArrowRight') goByStepRef.current(1)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -190,6 +324,14 @@ export default function Lightbox({
   }
 
   function toggleZoom() {
+    const el = trackRef.current
+    if (el && isLoop) {
+      programmaticScrollRef.current = true
+      normalizeEdgeCloneIfResting(el, images.length)
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
+    }
     if (scale > 1) {
       setScale(1)
       setTranslate({ x: 0, y: 0 })
@@ -210,31 +352,48 @@ export default function Lightbox({
     const el = e.currentTarget
     if (el.clientWidth <= 0) return
     if (lastClientWidthRef.current > 0 && el.clientWidth !== lastClientWidthRef.current) return
-    const next = Math.min(Math.max(Math.round(el.scrollLeft / el.clientWidth), 0), images.length - 1)
-    if (next !== current) {
-      setCurrent(next)
-      onIndexChange(next)
+
+    const trackIdx = Math.round(el.scrollLeft / el.clientWidth)
+    const nextReal = toRealIndex(trackIdx, images.length)
+    if (nextReal !== currentRef.current) {
+      setCurrent(nextReal)
+      onIndexChange(nextReal)
+    }
+    if (!isTouchDraggingRef.current) {
+      scheduleTouchSettleReset()
     }
   }
 
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
-    clearSnapTimer()
-    programmaticScrollRef.current = false
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+    pendingTrackTargetRef.current = null
     setIsSnapping(false)
 
+    const el = trackRef.current
+    if (el && isLoop && scaleRef.current === 1) {
+      programmaticScrollRef.current = true
+      normalizeEdgeCloneIfResting(el, images.length)
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
+    } else {
+      programmaticScrollRef.current = false
+    }
+
     if (e.touches.length === 2) {
+      isTouchDraggingRef.current = false
       panStartRef.current = null
       pinchStartDistRef.current = getTouchDistance(e.touches)
       pinchStartScaleRef.current = scaleRef.current
-      // Keep active slide centered if finger 1 nudged scrollLeft before finger 2 landed
-      const el = trackRef.current
       if (el) {
-        el.scrollLeft = currentRef.current * el.clientWidth
+        teleportTrackTo(el, toTrackIndex(currentRef.current, images.length))
       }
       return
     }
 
     if (e.touches.length === 1) {
+      isTouchDraggingRef.current = true
       const now = Date.now()
       if (now - lastTapRef.current < 280) {
         lastTapRef.current = 0
@@ -273,6 +432,8 @@ export default function Lightbox({
     }
     if (e.touches.length === 0) {
       panStartRef.current = null
+      isTouchDraggingRef.current = false
+      scheduleTouchSettleReset()
     }
   }
 
@@ -311,17 +472,19 @@ export default function Lightbox({
       const elapsed = Math.max(Date.now() - drag.startTime, 1)
       const velocity = Math.abs(dx) / elapsed
       const width = el.clientWidth
+      const maxTrack = images.length > 1 ? images.length + 1 : 0
 
-      let targetIndex = Math.round(el.scrollLeft / width)
+      let targetTrack = Math.round(el.scrollLeft / width)
       if (velocity > 0.35 && Math.abs(dx) > 25) {
-        targetIndex = dx < 0 ? drag.startSlideIndex + 1 : drag.startSlideIndex - 1
+        targetTrack = dx < 0 ? drag.startTrackIndex + 1 : drag.startTrackIndex - 1
       }
-      targetIndex = Math.min(Math.max(targetIndex, 0), images.length - 1)
+      targetTrack = Math.min(Math.max(targetTrack, 0), maxTrack)
+      const targetReal = toRealIndex(targetTrack, images.length)
 
-      scrollTrackTo(targetIndex, 'smooth')
-      if (targetIndex !== currentRef.current) {
-        setCurrent(targetIndex)
-        onIndexChange(targetIndex)
+      scrollTrackTo(targetTrack, 'smooth')
+      if (targetReal !== currentRef.current) {
+        setCurrent(targetReal)
+        onIndexChange(targetReal)
       }
     }
 
@@ -339,23 +502,34 @@ export default function Lightbox({
   function handleMouseDown(e: React.MouseEvent<HTMLDivElement>) {
     if (e.button !== 0) return
     const el = trackRef.current
-    if (!el) return
+    if (!el || el.clientWidth <= 0) return
     const wasSnapping = programmaticScrollRef.current
-    clearSnapTimer()
+    const pendingTarget = pendingTrackTargetRef.current
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+    pendingTrackTargetRef.current = null
     programmaticScrollRef.current = false
     setIsSnapping(false)
+
     if (scaleRef.current === 1) {
+      if (isLoop) normalizeEdgeCloneIfResting(el, images.length)
       el.scrollLeft = el.scrollLeft
     }
+
+    const resolvedStartTrack =
+      wasSnapping && pendingTarget !== null
+        ? pendingTarget <= 0
+          ? images.length
+          : pendingTarget >= images.length + 1
+            ? 1
+            : pendingTarget
+        : Math.round(el.scrollLeft / el.clientWidth)
+
     mouseDragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
       startScrollLeft: el.scrollLeft,
-      startSlideIndex: wasSnapping
-        ? currentRef.current
-        : el.clientWidth > 0
-          ? Math.round(el.scrollLeft / el.clientWidth)
-          : 0,
+      startTrackIndex: resolvedStartTrack,
       lastX: e.clientX,
       tx: translateRef.current.x,
       ty: translateRef.current.y,
@@ -412,13 +586,15 @@ export default function Lightbox({
                     : 'overflow-x-auto overflow-y-hidden snap-x snap-mandatory cursor-grab'
             }`}
           >
-            {images.map((img, i) => {
-              const isActive = i === current
-              const isError = failedMap[img.id]
+            {slides.map((slide) => {
+              const isActiveReal = !slide.cloneKind && slide.realIndex === current
+              const isError = failedMap[slide.img.id]
               return (
                 <div
-                  key={img.id}
-                  data-lightbox-slide={i}
+                  key={slide.key}
+                  data-lightbox-slide={slide.cloneKind ? undefined : slide.realIndex}
+                  data-lightbox-clone={slide.cloneKind}
+                  aria-hidden={slide.cloneKind ? true : undefined}
                   className="flex h-full w-full min-w-full shrink-0 grow-0 basis-full snap-center snap-always items-center justify-center px-2"
                 >
                   {isError ? (
@@ -428,11 +604,11 @@ export default function Lightbox({
                     </div>
                   ) : (
                     <img
-                      src={img.url}
+                      src={slide.img.url}
                       alt=""
                       className="pointer-events-none max-h-[82vh] max-w-full h-auto w-auto object-contain object-center select-none"
                       style={
-                        isActive
+                        isActiveReal
                           ? {
                               transform: `translate3d(${translate.x}px, ${translate.y}px, 0) scale(${scale})`,
                               transition: pinchStartDistRef.current || panStartRef.current || isMouseDragging ? 'none' : 'transform 180ms ease-out',
@@ -441,7 +617,7 @@ export default function Lightbox({
                       }
                       draggable={false}
                       onDragStart={(e) => e.preventDefault()}
-                      onError={() => setFailedMap((prev) => ({ ...prev, [img.id]: true }))}
+                      onError={() => setFailedMap((prev) => ({ ...prev, [slide.img.id]: true }))}
                     />
                   )}
                 </div>
@@ -453,19 +629,17 @@ export default function Lightbox({
             <>
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); goTo(current - 1) }}
-                disabled={current === 0}
+                onClick={(e) => { e.stopPropagation(); goByStep(-1) }}
                 aria-label="Ảnh trước"
-                className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25 disabled:pointer-events-none disabled:opacity-25"
+                className="absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25"
               >
                 <ChevronLeft size={22} />
               </button>
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); goTo(current + 1) }}
-                disabled={current === images.length - 1}
+                onClick={(e) => { e.stopPropagation(); goByStep(1) }}
                 aria-label="Ảnh tiếp theo"
-                className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25 disabled:pointer-events-none disabled:opacity-25"
+                className="absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25"
               >
                 <ChevronRight size={22} />
               </button>

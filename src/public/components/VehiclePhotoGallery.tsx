@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Image as ImageIcon, LayoutGrid, X } from 'lucide-react'
 import type { PublicVehicleImage } from '../publicApi'
+import {
+  buildLoopSlides,
+  normalizeEdgeCloneIfResting,
+  teleportTrackTo,
+  toRealIndex,
+  toTrackIndex,
+} from './carouselLoop'
 
 interface Props {
   images: PublicVehicleImage[]
@@ -75,10 +82,12 @@ export default function VehiclePhotoGallery({
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([])
   const savedScrollRef = useRef<number>(0)
   const programmaticScrollRef = useRef(false)
-  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const snapCleanupRef = useRef<(() => void) | null>(null)
+  const touchSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const clickResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isTouchDraggingRef = useRef(false)
   const indexFromTrackRef = useRef<number | null>(null)
+  const pendingTrackTargetRef = useRef<number | null>(null)
   const lastClientWidthRef = useRef<number>(0)
   const preloadedUrlsRef = useRef<Set<string>>(new Set())
   const safeIndexRef = useRef(0)
@@ -86,7 +95,7 @@ export default function VehiclePhotoGallery({
     startX: number
     startY: number
     startScrollLeft: number
-    startSlideIndex: number
+    startTrackIndex: number
     lastX: number
     startTime: number
     moved: boolean
@@ -95,48 +104,149 @@ export default function VehiclePhotoGallery({
 
   const safeIndex = images.length > 0 ? Math.min(Math.max(activeIndex, 0), images.length - 1) : 0
   safeIndexRef.current = safeIndex
+  const isLoop = images.length > 1
+  const slides = useMemo(() => buildLoopSlides(images), [images])
 
-  function clearSnapTimer() {
-    if (snapTimerRef.current) {
-      clearTimeout(snapTimerRef.current)
-      snapTimerRef.current = null
+  function clearSnapCleanup() {
+    if (snapCleanupRef.current) {
+      snapCleanupRef.current()
+      snapCleanupRef.current = null
     }
   }
 
-  function scrollTrackTo(targetIndex: number, behavior: ScrollBehavior = 'smooth') {
-    const el = trackRef.current
-    if (!el || images.length === 0) return
-    const clamped = Math.min(Math.max(targetIndex, 0), images.length - 1)
-    const targetLeft = clamped * el.clientWidth
+  function clearTouchSettleTimer() {
+    if (touchSettleTimerRef.current) {
+      clearTimeout(touchSettleTimerRef.current)
+      touchSettleTimerRef.current = null
+    }
+  }
 
-    clearSnapTimer()
-    if (behavior === 'smooth') {
+  function settleCloneAfterSnap(el: HTMLDivElement, arrivedTrack: number) {
+    if (!isLoop || el.clientWidth <= 0) return
+    if (arrivedTrack <= 0) {
+      teleportTrackTo(el, images.length)
+    } else if (arrivedTrack >= images.length + 1) {
+      teleportTrackTo(el, 1)
+    }
+  }
+
+  function scheduleTouchSettleReset() {
+    clearTouchSettleTimer()
+    if (!isLoop) return
+    touchSettleTimerRef.current = setTimeout(() => {
+      touchSettleTimerRef.current = null
+      const el = trackRef.current
+      if (
+        !el ||
+        el.clientWidth <= 0 ||
+        isTouchDraggingRef.current ||
+        mouseDragRef.current ||
+        programmaticScrollRef.current
+      ) {
+        return
+      }
+      const trackIdx = Math.round(el.scrollLeft / el.clientWidth)
+      if ((trackIdx <= 0 && el.scrollLeft <= 2) || (trackIdx >= images.length + 1 && el.scrollLeft >= (images.length + 1) * el.clientWidth - 2)) {
+        programmaticScrollRef.current = true
+        settleCloneAfterSnap(el, trackIdx)
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = false
+        })
+      }
+    }, 140)
+  }
+
+  function scrollTrackTo(targetTrack: number, behavior: ScrollBehavior = 'smooth') {
+    const el = trackRef.current
+    if (!el || images.length === 0 || el.clientWidth <= 0) return
+    const maxTrack = isLoop ? images.length + 1 : 0
+    const clampedTrack = Math.min(Math.max(targetTrack, 0), maxTrack)
+    const targetLeft = clampedTrack * el.clientWidth
+
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+
+    if (behavior === 'smooth' && Math.abs(el.scrollLeft - targetLeft) > 2) {
+      pendingTrackTargetRef.current = clampedTrack
       programmaticScrollRef.current = true
       setIsSnapping(true)
-      el.scrollTo({ left: targetLeft, behavior: 'smooth' })
-      snapTimerRef.current = setTimeout(() => {
-        if (trackRef.current) {
-          trackRef.current.scrollLeft = clamped * trackRef.current.clientWidth
+
+      let finished = false
+      let timerId: ReturnType<typeof setTimeout> | null = null
+
+      const finalize = () => {
+        if (finished) return
+        finished = true
+        cleanup()
+        snapCleanupRef.current = null
+        pendingTrackTargetRef.current = null
+
+        const node = trackRef.current
+        if (node && node.clientWidth > 0) {
+          node.scrollLeft = clampedTrack * node.clientWidth
+          settleCloneAfterSnap(node, clampedTrack)
         }
-        programmaticScrollRef.current = false
         setIsSnapping(false)
-      }, 360)
+        requestAnimationFrame(() => {
+          programmaticScrollRef.current = false
+        })
+      }
+
+      const onScrollEnd = () => {
+        const node = trackRef.current
+        if (!node || node.clientWidth <= 0) return
+        if (Math.abs(node.scrollLeft - clampedTrack * node.clientWidth) <= 4) {
+          finalize()
+        }
+      }
+
+      const cleanup = () => {
+        if (timerId !== null) {
+          clearTimeout(timerId)
+          timerId = null
+        }
+        el.removeEventListener('scrollend', onScrollEnd)
+      }
+
+      snapCleanupRef.current = cleanup
+      el.addEventListener('scrollend', onScrollEnd)
+      el.scrollTo({ left: targetLeft, behavior: 'smooth' })
+      timerId = setTimeout(finalize, 380)
     } else {
-      el.scrollLeft = targetLeft
-      programmaticScrollRef.current = false
+      pendingTrackTargetRef.current = null
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, clampedTrack)
+      settleCloneAfterSnap(el, clampedTrack)
       setIsSnapping(false)
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
     }
   }
 
   useEffect(() => {
     return () => {
-      clearSnapTimer()
+      clearSnapCleanup()
+      clearTouchSettleTimer()
       if (clickResetTimerRef.current) {
         clearTimeout(clickResetTimerRef.current)
         clickResetTimerRef.current = null
       }
     }
   }, [])
+
+  // Position initial track onto real slide 1 (track index 1 when looping) before first paint
+  useLayoutEffect(() => {
+    const el = trackRef.current
+    if (!el || images.length === 0 || el.clientWidth <= 0) return
+    const targetTrack = toTrackIndex(safeIndexRef.current, images.length)
+    programmaticScrollRef.current = true
+    teleportTrackTo(el, targetTrack)
+    lastClientWidthRef.current = el.clientWidth
+    requestAnimationFrame(() => {
+      programmaticScrollRef.current = false
+    })
+  }, [images.length])
 
   // Sync horizontal track position only when activeIndex changes externally (e.g. from Lightbox)
   useEffect(() => {
@@ -148,11 +258,11 @@ export default function VehiclePhotoGallery({
     if (mouseDragRef.current || isTouchDraggingRef.current) return
 
     const el = trackRef.current
-    if (!el) return
-    const targetLeft = safeIndex * el.clientWidth
-    if (Math.abs(el.scrollLeft - targetLeft) > 2) {
-      scrollTrackTo(safeIndex, 'smooth')
-    }
+    if (!el || el.clientWidth <= 0) return
+    const curReal = toRealIndex(Math.round(el.scrollLeft / el.clientWidth), images.length)
+    if (curReal === safeIndex) return
+    const targetTrack = toTrackIndex(safeIndex, images.length)
+    scrollTrackTo(targetTrack, 'smooth')
   }, [safeIndex, images.length])
 
   // Keep slide alignment exact on viewport resize & mobile orientation changes
@@ -166,7 +276,7 @@ export default function VehiclePhotoGallery({
       if (!node || node.clientWidth <= 0) return
       lastClientWidthRef.current = node.clientWidth
       programmaticScrollRef.current = true
-      node.scrollLeft = safeIndexRef.current * node.clientWidth
+      teleportTrackTo(node, toTrackIndex(safeIndexRef.current, images.length))
       requestAnimationFrame(() => {
         programmaticScrollRef.current = false
       })
@@ -193,13 +303,12 @@ export default function VehiclePhotoGallery({
     }
   }, [safeIndex])
 
-  // Preload adjacent high-res images once per URL
+  // Preload adjacent high-res images once per URL (handles wrap-around first/last too)
   useEffect(() => {
     if (images.length <= 1) return
-    const preloadIndices = [safeIndex - 1, safeIndex + 1].filter(
-      (i) => i >= 0 && i < images.length
-    )
-    for (const i of preloadIndices) {
+    const prevIdx = (safeIndex - 1 + images.length) % images.length
+    const nextIdx = (safeIndex + 1) % images.length
+    for (const i of [prevIdx, nextIdx]) {
       const url = images[i].url
       if (url && !preloadedUrlsRef.current.has(url)) {
         preloadedUrlsRef.current.add(url)
@@ -226,32 +335,65 @@ export default function VehiclePhotoGallery({
     }
   }, [allPhotosOpen])
 
-  function goTo(index: number) {
+  function goToReal(index: number) {
     if (images.length === 0) return
-    const next = Math.min(Math.max(index, 0), images.length - 1)
-    indexFromTrackRef.current = next
-    scrollTrackTo(next, 'smooth')
-    if (next !== safeIndex) {
-      onIndexChange(next)
+    const nextReal = ((index % images.length) + images.length) % images.length
+    const el = trackRef.current
+    if (el && isLoop) {
+      programmaticScrollRef.current = true
+      normalizeEdgeCloneIfResting(el, images.length)
+    }
+    indexFromTrackRef.current = nextReal
+    scrollTrackTo(toTrackIndex(nextReal, images.length), 'smooth')
+    if (nextReal !== safeIndex) {
+      onIndexChange(nextReal)
+    }
+  }
+
+  function goByStep(delta: -1 | 1) {
+    if (images.length <= 1) return
+    const el = trackRef.current
+    if (!el || el.clientWidth <= 0) return
+
+    let baseTrack =
+      pendingTrackTargetRef.current !== null
+        ? pendingTrackTargetRef.current
+        : Math.round(el.scrollLeft / el.clientWidth)
+
+    if (baseTrack <= 0) {
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, images.length)
+      baseTrack = images.length
+    } else if (baseTrack >= images.length + 1) {
+      programmaticScrollRef.current = true
+      teleportTrackTo(el, 1)
+      baseTrack = 1
+    }
+
+    const nextTrack = Math.min(Math.max(baseTrack + delta, 0), images.length + 1)
+    const nextReal = toRealIndex(nextTrack, images.length)
+    indexFromTrackRef.current = nextReal
+    scrollTrackTo(nextTrack, 'smooth')
+    if (nextReal !== safeIndexRef.current) {
+      onIndexChange(nextReal)
     }
   }
 
   function handleTrackScroll(e: React.UIEvent<HTMLDivElement>) {
     if (programmaticScrollRef.current) return
-    // During active desktop mouse drag, wait until release before switching active slide index
-    // so mid-drag state stays pure 1:1 follow-finger/cursor; touch updates smoothly on snap settle.
     if (mouseDragRef.current) return
     const el = e.currentTarget
     if (el.clientWidth <= 0) return
-    // Ignore transient layout-shift scroll events before ResizeObserver realigns scrollLeft
     if (lastClientWidthRef.current > 0 && el.clientWidth !== lastClientWidthRef.current) return
-    const next = Math.min(
-      Math.max(Math.round(el.scrollLeft / el.clientWidth), 0),
-      images.length - 1
-    )
-    if (next !== safeIndex) {
-      indexFromTrackRef.current = next
-      onIndexChange(next)
+
+    const trackIdx = Math.round(el.scrollLeft / el.clientWidth)
+    const nextReal = toRealIndex(trackIdx, images.length)
+    if (nextReal !== safeIndex) {
+      indexFromTrackRef.current = nextReal
+      onIndexChange(nextReal)
+    }
+    if (!isTouchDraggingRef.current) {
+      scheduleTouchSettleReset()
     }
   }
 
@@ -286,18 +428,19 @@ export default function VehiclePhotoGallery({
       const elapsed = Math.max(Date.now() - drag.startTime, 1)
       const velocity = Math.abs(dx) / elapsed
       const width = el.clientWidth
+      const maxTrack = images.length > 1 ? images.length + 1 : 0
 
-      let targetIndex = Math.round(el.scrollLeft / width)
-      // Fast flick (> 0.35 px/ms) advances one slide in flick direction
+      let targetTrack = Math.round(el.scrollLeft / width)
       if (velocity > 0.35 && Math.abs(dx) > 25) {
-        targetIndex = dx < 0 ? drag.startSlideIndex + 1 : drag.startSlideIndex - 1
+        targetTrack = dx < 0 ? drag.startTrackIndex + 1 : drag.startTrackIndex - 1
       }
-      targetIndex = Math.min(Math.max(targetIndex, 0), images.length - 1)
+      targetTrack = Math.min(Math.max(targetTrack, 0), maxTrack)
+      const targetReal = toRealIndex(targetTrack, images.length)
 
-      indexFromTrackRef.current = targetIndex
-      scrollTrackTo(targetIndex, 'smooth')
-      if (targetIndex !== safeIndexRef.current) {
-        onIndexChange(targetIndex)
+      indexFromTrackRef.current = targetReal
+      scrollTrackTo(targetTrack, 'smooth')
+      if (targetReal !== safeIndexRef.current) {
+        onIndexChange(targetReal)
       }
 
       if (clickResetTimerRef.current) clearTimeout(clickResetTimerRef.current)
@@ -320,22 +463,34 @@ export default function VehiclePhotoGallery({
   function handleMouseDown(e: React.MouseEvent<HTMLDivElement>) {
     if (e.button !== 0 || images.length <= 1) return
     const el = trackRef.current
-    if (!el) return
+    if (!el || el.clientWidth <= 0) return
     const wasSnapping = programmaticScrollRef.current
-    clearSnapTimer()
+    const pendingTarget = pendingTrackTargetRef.current
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+    pendingTrackTargetRef.current = null
     programmaticScrollRef.current = false
     setIsSnapping(false)
+
+    // Normalize silently if resting on a boundary clone before starting drag
+    normalizeEdgeCloneIfResting(el, images.length)
     // Cancel any active smooth scroll immediately so drag follows cursor 1:1
     el.scrollLeft = el.scrollLeft
+
+    const resolvedStartTrack =
+      wasSnapping && pendingTarget !== null
+        ? pendingTarget <= 0
+          ? images.length
+          : pendingTarget >= images.length + 1
+            ? 1
+            : pendingTarget
+        : Math.round(el.scrollLeft / el.clientWidth)
+
     mouseDragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
       startScrollLeft: el.scrollLeft,
-      startSlideIndex: wasSnapping
-        ? safeIndexRef.current
-        : el.clientWidth > 0
-          ? Math.round(el.scrollLeft / el.clientWidth)
-          : 0,
+      startTrackIndex: resolvedStartTrack,
       lastX: e.clientX,
       startTime: Date.now(),
       moved: false,
@@ -345,14 +500,26 @@ export default function VehiclePhotoGallery({
   }
 
   function handleTouchStart() {
-    clearSnapTimer()
-    programmaticScrollRef.current = false
+    clearSnapCleanup()
+    clearTouchSettleTimer()
+    pendingTrackTargetRef.current = null
     setIsSnapping(false)
+    const el = trackRef.current
+    if (el && isLoop) {
+      programmaticScrollRef.current = true
+      normalizeEdgeCloneIfResting(el, images.length)
+      requestAnimationFrame(() => {
+        programmaticScrollRef.current = false
+      })
+    } else {
+      programmaticScrollRef.current = false
+    }
     isTouchDraggingRef.current = true
   }
 
   function handleTouchEnd() {
     isTouchDraggingRef.current = false
+    scheduleTouchSettleReset()
   }
 
   if (images.length === 0) {
@@ -383,44 +550,52 @@ export default function VehiclePhotoGallery({
                 : 'cursor-grab snap-x snap-mandatory'
           }`}
         >
-          {images.map((img, i) => (
-            <div
-              key={img.id}
-              data-gallery-slide={i}
-              className="flex h-[52vh] max-h-[480px] min-h-[260px] w-full min-w-full shrink-0 grow-0 basis-full snap-center snap-always items-center justify-center"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  if (suppressClickRef.current) return
-                  onOpenLightbox(i)
-                }}
-                aria-label={`Xem ảnh ${i + 1} toàn màn hình`}
-                className="m-0 flex h-full w-full min-w-0 items-center justify-center border-0 bg-transparent p-0 focus:outline-none"
+          {slides.map((slide) => {
+            const dist = Math.min(
+              Math.abs(slide.realIndex - safeIndex),
+              images.length - Math.abs(slide.realIndex - safeIndex)
+            )
+            return (
+              <div
+                key={slide.key}
+                data-gallery-slide={slide.cloneKind ? undefined : slide.realIndex}
+                data-gallery-clone={slide.cloneKind}
+                aria-hidden={slide.cloneKind ? true : undefined}
+                className="flex h-[52vh] max-h-[480px] min-h-[260px] w-full min-w-full shrink-0 grow-0 basis-full snap-center snap-always items-center justify-center"
               >
-                <ImageWithFallback
-                  src={img.url}
-                  alt={`${vehicleModel} — ảnh ${i + 1}`}
-                  className="pointer-events-none h-full w-full select-none object-contain object-center"
-                  loading={Math.abs(i - safeIndex) <= 2 ? 'eager' : 'lazy'}
-                />
-              </button>
-            </div>
-          ))}
+                <button
+                  type="button"
+                  tabIndex={slide.cloneKind ? -1 : undefined}
+                  onClick={() => {
+                    if (suppressClickRef.current) return
+                    onOpenLightbox(slide.realIndex)
+                  }}
+                  aria-label={`Xem ảnh ${slide.realIndex + 1} toàn màn hình`}
+                  className="m-0 flex h-full w-full min-w-0 items-center justify-center border-0 bg-transparent p-0 focus:outline-none"
+                >
+                  <ImageWithFallback
+                    src={slide.img.url}
+                    alt={`${vehicleModel} — ảnh ${slide.realIndex + 1}`}
+                    className="pointer-events-none h-full w-full select-none object-contain object-center"
+                    loading={slide.cloneKind || dist <= 2 ? 'eager' : 'lazy'}
+                  />
+                </button>
+              </div>
+            )
+          })}
         </div>
 
-        {/* Prev / Next arrows */}
+        {/* Prev / Next arrows (always active in infinite loop when >= 2 images) */}
         {images.length > 1 && (
           <>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
-                goTo(safeIndex - 1)
+                goByStep(-1)
               }}
-              disabled={safeIndex === 0}
               aria-label="Ảnh trước"
-              className="absolute left-2.5 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow-sm backdrop-blur transition hover:bg-white disabled:pointer-events-none disabled:opacity-30"
+              className="absolute left-2.5 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow-sm backdrop-blur transition hover:bg-white"
             >
               <ChevronLeft size={20} />
             </button>
@@ -428,11 +603,10 @@ export default function VehiclePhotoGallery({
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
-                goTo(safeIndex + 1)
+                goByStep(1)
               }}
-              disabled={safeIndex === images.length - 1}
               aria-label="Ảnh tiếp theo"
-              className="absolute right-2.5 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow-sm backdrop-blur transition hover:bg-white disabled:pointer-events-none disabled:opacity-30"
+              className="absolute right-2.5 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-slate-800 shadow-sm backdrop-blur transition hover:bg-white"
             >
               <ChevronRight size={20} />
             </button>
@@ -459,7 +633,7 @@ export default function VehiclePhotoGallery({
                   key={img.id}
                   ref={(el) => { thumbRefs.current[i] = el }}
                   type="button"
-                  onClick={() => goTo(i)}
+                  onClick={() => goToReal(i)}
                   aria-label={`Chọn ảnh ${i + 1}`}
                   aria-current={isActive ? 'true' : undefined}
                   className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 bg-slate-100 transition-all ${
