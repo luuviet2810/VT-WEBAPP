@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
-import { query } from '../database/index.js';
+import { getDatabasePool, query } from '../database/index.js';
 import { AuthUser, JwtTokenPayload } from '../middleware/auth.middleware.js';
 import {
   checkLoginRateLimit,
@@ -9,6 +9,7 @@ import {
   clearFailedLogin,
 } from './rate-limit.service.js';
 import { logActivity } from './activity-log.service.js';
+import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
 
 export interface LoginResult {
   ok: boolean;
@@ -306,18 +307,40 @@ export async function register(
     };
   }
 
-  // 6. Lưu tài khoản mới vào cơ sở dữ liệu Neon PostgreSQL
+  // 6. Lưu tài khoản mới vào cơ sở dữ liệu trong transaction kèm outbox chờ duyệt (chỉ khi status = 'pending')
   // Luôn bắt buộc role = 'staff', is_admin = false, status = 'pending', disabled = false
   let newUser: any;
+  const pool = getDatabasePool();
+  const client = await pool.connect();
   try {
-    const result = await query<any>(
+    await client.query('BEGIN');
+
+    const result = await client.query<any>(
       `INSERT INTO users (name, email, password_hash, role, is_admin, status, disabled, created_at, updated_at)
        VALUES ($1, $2, $3, 'staff'::user_role, false, 'pending'::user_status, false, now(), now())
        RETURNING id, name, email, role, status, created_at;`,
       [trimmedName, normalizedEmail, passwordHash]
     );
     newUser = result.rows[0];
+
+    if (newUser?.status === 'pending') {
+      await enqueueNotificationSafely(
+        {
+          eventType: 'account.pending_approval',
+          entityId: newUser.id,
+          idempotencyKey: `account.pending_approval:${newUser.id}`,
+          payload: {
+            staffName: newUser.name,
+            occurredAt: new Date(newUser.created_at || Date.now()).toISOString(),
+          },
+        },
+        { tx: client },
+      );
+    }
+
+    await client.query('COMMIT');
   } catch (dbErr: any) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('[AuthService] Lỗi tạo tài khoản mới:', dbErr.message);
     return {
       ok: false,
@@ -325,6 +348,8 @@ export async function register(
       error: 'database_error',
       message: 'Lỗi cơ sở dữ liệu khi tạo tài khoản.',
     };
+  } finally {
+    client.release();
   }
 
   // 7. Ghi nhận activity log

@@ -1,7 +1,9 @@
+import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { query, getDatabasePool } from '../database/index.js';
 import { deleteObject, isR2Configured, R2BucketType } from '../storage/r2.service.js';
 import { normalizeDateToYYYYMMDD } from '../utils/date.js';
+import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
 
 export function fuelTypeFromDb(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
@@ -329,17 +331,55 @@ export async function createVehicle(req: Request, res: Response) {
       targetOptionsChecked,
     ];
 
-    const result = await query(insertSql, values);
-    const created = result.rows[0];
+    const pool = getDatabasePool();
+    const client = await pool.connect();
+    let created: any;
 
-    // Log initial position movement if assigned
-    if (targetPositionId) {
-      const userId = req.user?.id ?? null;
-      await query(
-        `INSERT INTO move_logs (vehicle_id, from_position_id, to_position_id, user_id, created_at)
-         VALUES ($1, NULL, $2, $3, now())`,
-        [created.id, targetPositionId, userId]
-      ).catch((e) => console.error('[Vehicles Controller] Move log error:', e.message));
+    try {
+      await client.query('BEGIN');
+
+      const result = await client.query(insertSql, values);
+      created = result.rows[0];
+
+      // Log initial position movement if assigned
+      if (targetPositionId) {
+        const userId = req.user?.id ?? null;
+        await client
+          .query(
+            `INSERT INTO move_logs (vehicle_id, from_position_id, to_position_id, user_id, created_at)
+             VALUES ($1, NULL, $2, $3, now())`,
+            [created.id, targetPositionId, userId]
+          )
+          .catch((e) => console.error('[Vehicles Controller] Move log error:', e.message));
+      }
+
+      // Chỉ gửi thông báo nhập xe mới, không phát thêm thông báo đổi giá ban đầu
+      await enqueueNotificationSafely(
+        {
+          eventType: 'vehicle.created',
+          entityId: created.id,
+          idempotencyKey: `vehicle.created:${created.id}`,
+          payload: {
+            model: created.model,
+            plate: created.plate,
+            year: created.year,
+            fuelType: fuelTypeFromDb(created.fuel_type),
+            mileage: created.mileage,
+            costPrice: Number(created.cost_price ?? 0),
+            sellPrice: Number(created.sell_price ?? 0),
+            actorName: req.user?.name || 'Hệ thống',
+            occurredAt: new Date(created.created_at || Date.now()).toISOString(),
+          },
+        },
+        { tx: client },
+      );
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
     }
 
     const data = mapVehicleRow(created, [], [], {});
@@ -362,6 +402,11 @@ export async function updateVehicle(req: Request, res: Response) {
   try {
     const { id } = req.params;
     const patch = req.body;
+    const rawIdemHeader = req.headers['idempotency-key'];
+    const headerSuffix =
+      typeof rawIdemHeader === 'string'
+        ? rawIdemHeader.trim().replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 60)
+        : '';
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -444,16 +489,122 @@ export async function updateVehicle(req: Request, res: Response) {
       RETURNING *
     `;
 
-    const updateRes = await query(updateSql, values);
-    if (updateRes.rows.length === 0) {
-      return res.status(404).json({
-        ok: false,
-        error: 'not_found',
-        message: 'Không tìm thấy xe để cập nhật',
-      });
-    }
+    const pool = getDatabasePool();
+    const client = await pool.connect();
+    let updated: any;
 
-    const updated = updateRes.rows[0];
+    try {
+      await client.query('BEGIN');
+
+      const beforeRes = await client.query('SELECT * FROM vehicles WHERE id = $1 FOR UPDATE', [id]);
+      if (beforeRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({
+          ok: false,
+          error: 'not_found',
+          message: 'Không tìm thấy xe để cập nhật',
+        });
+      }
+
+      const before = beforeRes.rows[0];
+      const updateRes = await client.query(updateSql, values);
+      updated = updateRes.rows[0];
+
+      const actorName = req.user?.name || 'Hệ thống';
+      const occurredAt = new Date().toISOString();
+      const transitionNonce = headerSuffix || crypto.randomUUID().slice(0, 12);
+
+      const prevStatus = String(before.status || 'available');
+      const nextStatus = String(updated.status || 'available');
+      const prevCost = Number(before.cost_price ?? 0);
+      const nextCost = Number(updated.cost_price ?? 0);
+      const prevSell = Number(before.sell_price ?? 0);
+      const nextSell = Number(updated.sell_price ?? 0);
+
+      // 1. Thay đổi trạng thái đặt cọc / đã bán (chỉ gửi khi thực sự đổi trạng thái)
+      if (prevStatus !== nextStatus && nextStatus === 'deposited') {
+        await enqueueNotificationSafely(
+          {
+            eventType: 'vehicle.deposited',
+            entityId: id,
+            idempotencyKey: `vehicle.deposited:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              sellPrice: nextSell,
+              actorName,
+              occurredAt,
+            },
+          },
+          { tx: client },
+        );
+      } else if (prevStatus !== nextStatus && nextStatus === 'sold') {
+        await enqueueNotificationSafely(
+          {
+            eventType: 'vehicle.sold',
+            entityId: id,
+            idempotencyKey: `vehicle.sold:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              costPrice: nextCost,
+              sellPrice: nextSell,
+              soldDate: normalizeDateToYYYYMMDD(updated.sold_date),
+              actorName,
+              occurredAt,
+            },
+          },
+          { tx: client },
+        );
+      }
+
+      // 2. Thay đổi giá nhập (chỉ gửi khi giá nhập thực sự thay đổi)
+      if (Number.isFinite(prevCost) && Number.isFinite(nextCost) && prevCost !== nextCost) {
+        await enqueueNotificationSafely(
+          {
+            eventType: 'vehicle.purchase_price_changed',
+            entityId: id,
+            idempotencyKey: `vehicle.purchase_price_changed:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              oldPriceKrw: prevCost,
+              newPriceKrw: nextCost,
+              actorName,
+              occurredAt,
+            },
+          },
+          { tx: client },
+        );
+      }
+
+      // 3. Thay đổi giá bán (chỉ gửi khi giá bán thực sự thay đổi)
+      if (Number.isFinite(prevSell) && Number.isFinite(nextSell) && prevSell !== nextSell) {
+        await enqueueNotificationSafely(
+          {
+            eventType: 'vehicle.selling_price_changed',
+            entityId: id,
+            idempotencyKey: `vehicle.selling_price_changed:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              oldPriceKrw: prevSell,
+              newPriceKrw: nextSell,
+              actorName,
+              occurredAt,
+            },
+          },
+          { tx: client },
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
 
     const [imagesRes, docsRes] = await Promise.all([
       query(
@@ -617,9 +768,9 @@ export async function deleteVehicle(req: Request, res: Response) {
       });
     }
 
-    // 2. Kiểm tra xe có tồn tại không
+    // 2. Kiểm tra xe có tồn tại không (lưu thêm status trước khi xóa)
     const vehicleRes = await query(
-      'SELECT id, plate, model FROM vehicles WHERE id = $1',
+      'SELECT id, plate, model, status FROM vehicles WHERE id = $1',
       [id]
     );
     if (vehicleRes.rows.length === 0) {
@@ -789,6 +940,23 @@ export async function deleteVehicle(req: Request, res: Response) {
           req.ip || null,
           req.get('user-agent') || null,
         ]
+      );
+
+      // 4.13. Ghi outbox xóa xe trong cùng transaction với dữ liệu tối thiểu (không link chi tiết)
+      await enqueueNotificationSafely(
+        {
+          eventType: 'vehicle.deleted',
+          entityId: id,
+          idempotencyKey: `vehicle.deleted:${id}`,
+          payload: {
+            model: vehicle.model,
+            plate: vehicle.plate,
+            previousStatus: vehicle.status,
+            actorName: req.user?.name || 'Admin',
+            occurredAt: new Date().toISOString(),
+          },
+        },
+        { tx: client },
       );
 
       await client.query('COMMIT');

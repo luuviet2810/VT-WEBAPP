@@ -10,6 +10,95 @@ import {
   type VehicleRequestStatus,
 } from '../utils/carCatalog.js';
 import { formatKoreanPhone, parseAndValidateKoreanPhone } from '../utils/phoneKr.js';
+import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
+
+function formatRequestSeatSummary(seats: ValidatedPublicCarRequestInput['seats']): string {
+  switch (seats) {
+    case '4-5':
+      return '4–5 chỗ';
+    case '7':
+      return '7 chỗ';
+    case '9':
+      return '9 chỗ';
+    case '11-12':
+      return '11–12 chỗ';
+    case 'any':
+      return 'Không quan trọng';
+    default:
+      return 'Chưa chọn';
+  }
+}
+
+function formatKrwCompact(krw: number): string {
+  if (krw === 0) return '0';
+  if (krw % 1_000_000 === 0) return `${krw / 1_000_000} triệu`;
+  if (krw % 100_000 === 0) return `${(krw / 1_000_000).toFixed(1).replace('.', ',')} triệu`;
+  return Math.round(krw).toLocaleString('vi-VN');
+}
+
+function formatRequestBudgetSummary(minKrw: number, maxKrw: number): string {
+  return `${formatKrwCompact(minKrw)} – ${formatKrwCompact(maxKrw)} ₩`;
+}
+
+function formatRequestFuelsSummary(fuels: string[]): string {
+  if (!fuels || fuels.length === 0) return 'Chưa chọn';
+  if (fuels.includes('any')) return 'Không quan trọng';
+  const labels: Record<string, string> = {
+    gasoline: 'Xăng',
+    diesel: 'Dầu',
+    lpg: 'Ga (LPG)',
+    hybrid: 'Hybrid',
+    electric: 'Điện',
+  };
+  return fuels.map((f) => labels[f] || f).join(', ');
+}
+
+function formatRequestPaymentSummary(
+  method: ValidatedPublicCarRequestInput['paymentMethod'],
+): string {
+  switch (method) {
+    case 'cash':
+      return 'Trả thẳng';
+    case 'installment':
+      return 'Trả góp';
+    case 'downpayment_installment':
+      return 'Trả trước + góp';
+    default:
+      return 'Chưa chọn';
+  }
+}
+
+function formatRequestBrandsModelsSummary(input: ValidatedPublicCarRequestInput): string {
+  const brandParts: string[] = [];
+  if (input.brands.includes('any')) {
+    brandParts.push('Không quan trọng');
+  } else {
+    for (const b of input.brands) {
+      if (b === 'other') {
+        brandParts.push(input.otherBrand ? `Hãng khác (${input.otherBrand})` : 'Hãng khác');
+      } else {
+        brandParts.push(BRAND_BY_ID[b]?.label || b.toUpperCase());
+      }
+    }
+  }
+
+  const modelParts: string[] = [];
+  if (input.models.includes('any')) {
+    modelParts.push('Dòng xe: Không quan trọng');
+  } else {
+    for (const m of input.models) {
+      if (m === 'other') {
+        modelParts.push(input.otherModel ? `Dòng khác (${input.otherModel})` : 'Dòng xe khác');
+      } else {
+        const parsed = parseModelKey(m);
+        modelParts.push(parsed ? parsed.modelName : m);
+      }
+    }
+  }
+
+  const bStr = brandParts.length > 0 ? brandParts.join(', ') : 'Chưa chọn hãng';
+  return modelParts.length > 0 ? `${bStr} | ${modelParts.join(', ')}` : bStr;
+}
 
 export interface ValidatedPublicCarRequestInput {
   seats: '4-5' | '7' | '9' | '11-12' | 'any' | null;
@@ -389,6 +478,26 @@ export async function createPublicVehicleRequest(
       )
       VALUES ($1, NULL, 'Khách hàng (Public Web)', 'created', 'new', NULL)`,
       [created.id],
+    );
+
+    // Ghi outbox thông báo khách tìm xe mới trong cùng transaction (TUYỆT ĐỐI KHÔNG gửi SĐT/tên/visa/ghi chú)
+    await enqueueNotificationSafely(
+      {
+        eventType: 'customer_request.created',
+        entityId: created.id,
+        idempotencyKey: `customer_request.created:${created.id}`,
+        payload: {
+          requestCode: created.request_code,
+          seatsSummary: formatRequestSeatSummary(input.seats),
+          brandsModelsSummary: formatRequestBrandsModelsSummary(input),
+          budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
+          fuelsSummary: formatRequestFuelsSummary(input.fuels),
+          paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
+          downPaymentKrw: input.downPaymentKrw,
+          occurredAt: new Date(created.created_at).toISOString(),
+        },
+      },
+      { tx: client },
     );
 
     await client.query('COMMIT');

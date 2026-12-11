@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import { Badge, EmptyState } from '../components/ui'
@@ -24,8 +24,19 @@ export default function VehicleDetail() {
 
   const canDelete = useCanDeleteVehicle()
   const vehiclePerms = useVehiclePermissions()
+  const [searchParams] = useSearchParams()
 
-  const [tab, setTab] = useState('info')
+  const [tab, setTab] = useState(() => {
+    const q = searchParams.get('tab')
+    return q && VEHICLE_DETAIL_TABS.some((t) => t.key === q) ? q : 'info'
+  })
+
+  useEffect(() => {
+    const q = searchParams.get('tab')
+    if (q && VEHICLE_DETAIL_TABS.some((t) => t.key === q)) {
+      setTab(q)
+    }
+  }, [searchParams])
   const [moveDialogOpen, setMoveDialogOpen] = useState(false)
   const [timelineLoading, setTimelineLoading] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)

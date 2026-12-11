@@ -1,10 +1,55 @@
 import { Request, Response } from 'express';
-import { query } from '../database/index.js';
+import type pg from 'pg';
+import { getDatabasePool, query } from '../database/index.js';
 import {
   generatePresignedDownloadUrl,
   deleteObject,
   isR2Configured,
 } from '../storage/r2.service.js';
+import {
+  extractVerifiedCheckSheetIssues,
+  isCheckSheetRowComplete,
+} from '../notifications/checksheetInspector.js';
+import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
+
+async function enqueueCheckSheetCompletedInTx(
+  tx: pg.PoolClient,
+  row: any,
+  fallbackUserName?: string,
+) {
+  const [vehRes, checkerRes] = await Promise.all([
+    tx.query<{ model: string; plate: string }>(
+      'SELECT model, plate FROM public.vehicles WHERE id = $1 LIMIT 1',
+      [row.vehicle_id],
+    ),
+    row.checker_id
+      ? tx.query<{ name: string }>('SELECT name FROM public.users WHERE id = $1 LIMIT 1', [row.checker_id])
+      : Promise.resolve({ rows: [] as Array<{ name: string }> }),
+  ]);
+
+  const vehicle = vehRes.rows[0] || { model: '', plate: '' };
+  const checkerName = checkerRes.rows[0]?.name || fallbackUserName || 'Chưa rõ';
+  const { issueCount, issueSummary } = extractVerifiedCheckSheetIssues(row);
+
+  await enqueueNotificationSafely(
+    {
+      eventType: 'checksheet.completed',
+      entityId: row.id,
+      idempotencyKey: `checksheet.completed:${row.id}`,
+      payload: {
+        vehicleId: row.vehicle_id,
+        model: vehicle.model,
+        plate: vehicle.plate,
+        checkType: row.type,
+        checkerName,
+        issueCount,
+        issueSummary,
+        occurredAt: new Date(row.updated_at || row.created_at || Date.now()).toISOString(),
+      },
+    },
+    { tx },
+  );
+}
 
 export function mapCheckSheetRow(row: any) {
   return {
@@ -277,8 +322,29 @@ export async function createCheckSheet(req: Request, res: Response) {
       body.outSmartkeyStatus ?? body.out_smartkey_status ?? null,
     ];
 
-    const result = await query(insertSql, values);
-    const data = mapCheckSheetRow(result.rows[0]);
+    const pool = getDatabasePool();
+    const client = await pool.connect();
+    let createdRow: any;
+
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(insertSql, values);
+      createdRow = result.rows[0];
+
+      // Chỉ thông báo nếu phiếu tạo ra đã hoàn thành đầy đủ (không gửi cho bản nháp rỗng)
+      if (isCheckSheetRowComplete(createdRow)) {
+        await enqueueCheckSheetCompletedInTx(client, createdRow, req.user?.name);
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
+
+    const data = mapCheckSheetRow(createdRow);
 
     return res.status(201).json({
       ok: true,
@@ -410,17 +476,44 @@ export async function updateCheckSheet(req: Request, res: Response) {
       RETURNING *
     `;
 
-    const result = await query(updateSql, values);
+    const pool = getDatabasePool();
+    const client = await pool.connect();
+    let updatedRow: any;
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({
-        ok: false,
-        error: 'not_found',
-        message: 'Không tìm thấy phiếu kiểm tra để cập nhật',
-      });
+    try {
+      await client.query('BEGIN');
+
+      const beforeRes = await client.query('SELECT * FROM public.check_sheets WHERE id = $1 FOR UPDATE', [id]);
+      if (beforeRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({
+          ok: false,
+          error: 'not_found',
+          message: 'Không tìm thấy phiếu kiểm tra để cập nhật',
+        });
+      }
+
+      const beforeRow = beforeRes.rows[0];
+      const result = await client.query(updateSql, values);
+      updatedRow = result.rows[0];
+
+      const wasComplete = isCheckSheetRowComplete(beforeRow);
+      const nowComplete = isCheckSheetRowComplete(updatedRow);
+
+      // Chỉ gửi thông báo đúng 1 lần khi chuyển từ nháp/chưa đủ -> hoàn thành đầy đủ
+      if (!wasComplete && nowComplete) {
+        await enqueueCheckSheetCompletedInTx(client, updatedRow, req.user?.name);
+      }
+
+      await client.query('COMMIT');
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
     }
 
-    const data = mapCheckSheetRow(result.rows[0]);
+    const data = mapCheckSheetRow(updatedRow);
     return res.status(200).json({
       ok: true,
       data,
