@@ -9,6 +9,7 @@ import VehicleFilterBar from '../components/VehicleFilterBar'
 import { formatCurrency } from '../utils/format'
 import { VehicleStatus, FuelLevel, CheckSheet, Vehicle } from '../types'
 import { classifyStatus, statusLabel } from '../utils/statusClassification'
+import * as vehicleService from '../services/vehicle.service'
 import * as vehicleMediaService from '../services/vehicleMedia.service'
 import { formatDisplayDate, toInputDateFormat } from '../utils/dateUtils'
 
@@ -42,8 +43,53 @@ if (typeof window !== 'undefined') {
   window.addEventListener('scroll', () => { gLastScrollAt = performance.now() }, { passive: true })
 }
 
-// Guard against infinite retry loops when a cover image URL fails or is expired
-const refreshedVehicleIds = new Set<string>()
+// Track failed/expired image URLs by exact URL string (NOT by vehicle.id), so
+// when a fresh Signed URL is received, retry state automatically resets for the
+// new URL while preventing infinite retry loops on the same failed URL.
+const retriedCoverUrls = new Set<string>()
+const BATCH_REFRESH_DEBOUNCE_MS = 60
+const BATCH_REFRESH_COOLDOWN_MS = 10_000
+let pendingBatchTimer: ReturnType<typeof setTimeout> | null = null
+let inFlightBatchPromise: Promise<void> | null = null
+let pendingWaiters: Array<() => void> = []
+let lastBatchCompletedAt = 0
+
+function scheduleBatchCoverRefresh(): Promise<void> {
+  if (inFlightBatchPromise) {
+    return inFlightBatchPromise
+  }
+  if (Date.now() - lastBatchCompletedAt < BATCH_REFRESH_COOLDOWN_MS) {
+    return Promise.resolve()
+  }
+
+  return new Promise<void>((resolve) => {
+    pendingWaiters.push(resolve)
+    if (pendingBatchTimer) return
+
+    pendingBatchTimer = setTimeout(() => {
+      pendingBatchTimer = null
+      const waiters = pendingWaiters
+      pendingWaiters = []
+
+      inFlightBatchPromise = vehicleService
+        .getVehicles()
+        .then((freshVehicles) => {
+          const store = useStore.getState()
+          for (const fv of freshVehicles) {
+            store.setVehicleImages(fv.id, fv.images, fv.thumbnails)
+          }
+          lastBatchCompletedAt = Date.now()
+        })
+        .catch(() => {
+          lastBatchCompletedAt = Date.now()
+        })
+        .finally(() => {
+          inFlightBatchPromise = null
+          for (const done of waiters) done()
+        })
+    }, BATCH_REFRESH_DEBOUNCE_MS)
+  })
+}
 
 function isValidRenderableSrc(src?: string | null): src is string {
   if (!src || typeof src !== 'string') return false
@@ -85,36 +131,26 @@ const VehicleCard = memo(function VehicleCard({
     setImgFailed(false)
   }, [coverSrc])
 
-  async function refreshExpiredCover() {
-    if (refreshedVehicleIds.has(v.id)) {
+  async function handleCoverFailure() {
+    const failedKey = coverSrc || `raw:${v.id}`
+    if (retriedCoverUrls.has(failedKey)) {
       setImgFailed(true)
       return
     }
-    refreshedVehicleIds.add(v.id)
-    try {
-      const rows = await vehicleMediaService.getVehicleImages(v.id)
-      const vehicleRows = rows
-        .filter((r) => r.category === 'vehicle' || !r.category)
-        .sort((a, b) => a.sort_order - b.sort_order)
-      if (vehicleRows.length === 0) {
-        setImgFailed(true)
-        return
-      }
-      const urls = vehicleRows.map((r) => r.downloadUrl || r.url)
-      const thumbs: Record<string, string> = {}
-      for (const r of vehicleRows) {
-        const displayUrl = r.downloadUrl || r.url
-        if (r.thumbnail) thumbs[displayUrl] = r.thumbnail
-      }
-      useStore.getState().setVehicleImages(v.id, urls, thumbs)
-    } catch {
+    retriedCoverUrls.add(failedKey)
+    await scheduleBatchCoverRefresh()
+
+    // Check if the store received a new Signed URL for this vehicle
+    const latest = useStore.getState().vehicles.find((item) => item.id === v.id)
+    const nextSrc = latest?.images[0] ? (latest.thumbnails?.[latest.images[0]] ?? latest.images[0]) : ''
+    if (!isValidRenderableSrc(nextSrc) || nextSrc === coverSrc) {
       setImgFailed(true)
     }
   }
 
   useEffect(() => {
     if (v.images[0] && !isValidRenderableSrc(coverSrc)) {
-      refreshExpiredCover()
+      handleCoverFailure()
     }
   }, [v.id, coverSrc])
 
@@ -138,7 +174,7 @@ const VehicleCard = memo(function VehicleCard({
             className="h-full w-full object-cover"
             loading="lazy"
             decoding="async"
-            onError={refreshExpiredCover}
+            onError={handleCoverFailure}
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-slate-300">
