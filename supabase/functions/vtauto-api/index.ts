@@ -1,0 +1,9053 @@
+// @ts-nocheck — Bundled Express Backend for Supabase Edge Runtime (Deno 2)
+
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
+// gara-bot-server/src/telegram/bot.edge.ts
+var bot_edge_exports = {};
+__export(bot_edge_exports, {
+  sendCallbackAnswer: () => sendCallbackAnswer,
+  sendTaskNotification: () => sendTaskNotification
+});
+async function sendTaskNotification(chatId, title, body, _buttons) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    return { ok: false, error: "telegram_bot_token_not_configured" };
+  }
+  const text = `${title}
+
+${body}`;
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text })
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, messageId: data?.result?.message_id };
+}
+async function sendCallbackAnswer(callbackQueryId, text) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    return { ok: false, error: "telegram_bot_token_not_configured" };
+  }
+  const res = await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callback_query_id: callbackQueryId, text })
+  });
+  return { ok: res.ok };
+}
+var init_bot_edge = __esm({
+  "gara-bot-server/src/telegram/bot.edge.ts"() {
+  }
+});
+
+// gara-bot-server/src/edge.ts
+import express from "npm:express@4.21.2";
+import cors from "npm:cors@2.8.5";
+
+// gara-bot-server/src/routes/index.ts
+import { Router as Router16 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/routes/health.routes.ts
+import { Router } from "npm:express@4.21.2";
+
+// gara-bot-server/src/database/index.ts
+import fs from "node:fs";
+import path2 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import pg from "npm:pg@8.13.1";
+
+// gara-bot-server/src/config/index.ts
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// edge-noop:dotenv-edge-noop
+var dotenv_edge_noop_default = { config: () => ({ parsed: {} }) };
+
+// gara-bot-server/src/config/index.ts
+var __filename = typeof import.meta.url === "string" && import.meta.url.startsWith("file:") ? fileURLToPath(import.meta.url) : "";
+var __dirname = __filename ? path.dirname(__filename) : process.cwd();
+var isEdgeRuntime = typeof globalThis.Deno !== "undefined" || process.env.EDGE_RUNTIME === "true";
+if (!isEdgeRuntime) {
+  try {
+    dotenv_edge_noop_default.config();
+    dotenv_edge_noop_default.config({ path: path.resolve(process.cwd(), ".env"), override: false });
+    dotenv_edge_noop_default.config({ path: path.resolve(process.cwd(), "../.env"), override: false });
+    dotenv_edge_noop_default.config({ path: path.resolve(process.cwd(), "gara-bot-server/.env"), override: false });
+    if (__dirname) {
+      dotenv_edge_noop_default.config({ path: path.resolve(__dirname, "../../.env"), override: false });
+      dotenv_edge_noop_default.config({ path: path.resolve(__dirname, "../../../.env"), override: false });
+    }
+  } catch {
+  }
+}
+var config = {
+  env: process.env.NODE_ENV || "development",
+  port: Number(process.env.PORT || 3001),
+  cors: {
+    frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173"
+  },
+  database: {
+    url: process.env.VT_DB_URL || process.env.DATABASE_URL || "",
+    urlUnpooled: process.env.DATABASE_URL_UNPOOLED || "",
+    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (process.env.EDGE_RUNTIME === "true" ? 3 : 10)),
+    idleTimeoutMillis: 3e4,
+    connectionTimeoutMillis: 5e3,
+    sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false",
+    sslCaPath: process.env.DB_SSL_CA || process.env.PGSSLROOTCERT || "",
+    sslCaPem: process.env.DB_SSL_CA_PEM || ""
+  },
+  jwt: {
+    secret: process.env.VT_JWT_SECRET || process.env.JWT_SECRET || "vtauto-backend-jwt-secret-key-change-in-prod-2026",
+    expiresIn: process.env.JWT_EXPIRES_IN || "7d"
+  },
+  r2: {
+    accountId: process.env.R2_ACCOUNT_ID || "80e789d50d0c2f3b097ab46200987613",
+    accessKeyId: process.env.R2_ACCESS_KEY_ID || "",
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || "",
+    endpoint: process.env.R2_ENDPOINT || (process.env.R2_ACCOUNT_ID ? `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : "https://80e789d50d0c2f3b097ab46200987613.r2.cloudflarestorage.com"),
+    buckets: {
+      images: process.env.R2_BUCKET_IMAGES || "vehicle-images",
+      documents: process.env.R2_BUCKET_DOCUMENTS || "vehicle-documents",
+      photos: process.env.R2_BUCKET_PHOTOS || "checksheet-photos"
+    },
+    presignedUrlExpiresIn: Number(process.env.R2_PRESIGNED_EXPIRES_IN || 900)
+    // 15 minutes
+  }
+};
+
+// gara-bot-server/src/database/index.ts
+var __filename2 = typeof import.meta.url === "string" && import.meta.url.startsWith("file:") ? fileURLToPath2(import.meta.url) : "";
+var __dirname2 = __filename2 ? path2.dirname(__filename2) : process.cwd();
+var { Pool } = pg;
+pg.types.setTypeParser(1082, (val) => val);
+var pool = null;
+function resolveCaPath(caPath) {
+  if (path2.isAbsolute(caPath)) {
+    return fs.existsSync(caPath) ? caPath : null;
+  }
+  const candidates = [
+    path2.resolve(process.cwd(), caPath),
+    path2.resolve(__dirname2, "../../", caPath),
+    path2.resolve(__dirname2, "../../../", caPath),
+    path2.resolve(__dirname2, "../../certs", path2.basename(caPath)),
+    path2.resolve(__dirname2, "../../../certs", path2.basename(caPath))
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+function buildSslOptions() {
+  const connUrl = config.database.url || "";
+  if (process.env.DB_SSL_DISABLED === "true" || connUrl.includes("sslmode=disable") || connUrl.includes("127.0.0.1") || connUrl.includes("@localhost:")) {
+    return false;
+  }
+  const caPem = config.database.sslCaPem;
+  if (caPem && caPem.includes("BEGIN CERTIFICATE")) {
+    return {
+      rejectUnauthorized: true,
+      ca: caPem.replace(/\\n/g, "\n")
+    };
+  }
+  const caPath = config.database.sslCaPath;
+  if (caPath) {
+    const resolved = resolveCaPath(caPath);
+    if (!resolved) {
+      throw new Error(`[Database] DB_SSL_CA file not found: ${caPath}`);
+    }
+    return {
+      rejectUnauthorized: true,
+      ca: fs.readFileSync(resolved, "utf8")
+    };
+  }
+  return {
+    rejectUnauthorized: config.database.sslRejectUnauthorized
+  };
+}
+function getDatabasePool() {
+  if (!pool) {
+    if (!config.database.url) {
+      throw new Error("[Database] DATABASE_URL is not configured in environment");
+    }
+    pool = new Pool({
+      connectionString: config.database.url,
+      ssl: buildSslOptions(),
+      max: config.database.maxConnections,
+      idleTimeoutMillis: config.database.idleTimeoutMillis,
+      connectionTimeoutMillis: 15e3,
+      keepAlive: true
+    });
+    pool.on("error", (err) => {
+      console.error("[Database Pool Error] Unexpected idle client error:", err.message);
+    });
+  }
+  return pool;
+}
+async function query(text, params) {
+  const p = getDatabasePool();
+  return p.query(text, params);
+}
+async function checkDatabaseHealth() {
+  const startTime = Date.now();
+  try {
+    const p = getDatabasePool();
+    const result = await p.query(
+      "SELECT version(), current_database()"
+    );
+    const latencyMs = Date.now() - startTime;
+    const row = result.rows[0];
+    return {
+      ok: true,
+      version: row ? row.version.split(" on ")[0] : "PostgreSQL",
+      database: row ? row.current_database : void 0,
+      latencyMs,
+      activeConnections: p.totalCount
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - startTime,
+      error: err.message || "Database connection failed"
+    };
+  }
+}
+
+// gara-bot-server/src/storage/r2.service.ts
+import {
+  S3Client,
+  HeadBucketCommand,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand
+} from "npm:@aws-sdk/client-s3@3.700.0";
+import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.700.0";
+import { randomUUID } from "node:crypto";
+import path3 from "node:path";
+var ALLOWED_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif"
+];
+var ALLOWED_DOC_MIME_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+];
+var MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024;
+var MAX_DOC_SIZE_BYTES = 25 * 1024 * 1024;
+var MIME_EXTENSION_MAP = {
+  "image/jpeg": ["jpg", "jpeg"],
+  "image/png": ["png"],
+  "image/webp": ["webp"],
+  "image/heic": ["heic"],
+  "image/heif": ["heif"],
+  "application/pdf": ["pdf"],
+  "application/msword": ["doc"],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["docx"]
+};
+var DANGEROUS_EXTENSIONS = /* @__PURE__ */ new Set([
+  "exe",
+  "bat",
+  "cmd",
+  "sh",
+  "bash",
+  "php",
+  "phtml",
+  "pl",
+  "cgi",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "html",
+  "htm",
+  "xhtml",
+  "vbs",
+  "jar",
+  "msi",
+  "com",
+  "scr",
+  "ps1",
+  "apk"
+]);
+var s3Client = null;
+function getR2Client() {
+  if (!s3Client) {
+    if (!config.r2.accessKeyId || !config.r2.secretAccessKey) {
+      throw new Error("[R2 Storage] R2 credentials (R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) are not configured");
+    }
+    s3Client = new S3Client({
+      region: "auto",
+      endpoint: config.r2.endpoint,
+      credentials: {
+        accessKeyId: config.r2.accessKeyId,
+        secretAccessKey: config.r2.secretAccessKey
+      },
+      forcePathStyle: true
+    });
+  }
+  return s3Client;
+}
+function isR2Configured() {
+  return Boolean(config.r2.accessKeyId && config.r2.secretAccessKey && config.r2.endpoint);
+}
+function resolveBucketName(bucketType) {
+  switch (bucketType) {
+    case "images":
+      return config.r2.buckets.images;
+    case "documents":
+      return config.r2.buckets.documents;
+    case "photos":
+      return config.r2.buckets.photos;
+    default:
+      throw new Error(`[R2 Storage] Unknown bucket type: ${bucketType}`);
+  }
+}
+function validateFileConstraints(bucketType, fileName, fileSize, mimeType) {
+  if (!fileName || typeof fileName !== "string") {
+    return { valid: false, error: "T\xEAn file kh\xF4ng h\u1EE3p l\u1EC7" };
+  }
+  if (fileName.includes("..") || fileName.includes("/") || fileName.includes("\\")) {
+    return { valid: false, error: "T\xEAn file ch\u1EE9a k\xFD t\u1EF1 \u0111i\u1EC1u h\u01B0\u1EDBng th\u01B0 m\u1EE5c kh\xF4ng an to\xE0n" };
+  }
+  const cleanBase = path3.basename(fileName);
+  const parts = cleanBase.split(".");
+  if (parts.length < 2) {
+    return { valid: false, error: "File ph\u1EA3i c\xF3 ph\u1EA7n m\u1EDF r\u1ED9ng h\u1EE3p l\u1EC7" };
+  }
+  const ext = parts.pop().toLowerCase();
+  if (DANGEROUS_EXTENSIONS.has(ext)) {
+    return { valid: false, error: `Ph\u1EA7n m\u1EDF r\u1ED9ng file (.${ext}) b\u1ECB c\u1EA5m v\xEC l\xFD do b\u1EA3o m\u1EADt` };
+  }
+  if (bucketType === "images" || bucketType === "photos") {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType)) {
+      return {
+        valid: false,
+        error: `MIME type "${mimeType}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho \u1EA3nh. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_IMAGE_MIME_TYPES.join(", ")}`
+      };
+    }
+    if (fileSize > MAX_IMAGE_SIZE_BYTES) {
+      return {
+        valid: false,
+        error: `Dung l\u01B0\u1EE3ng \u1EA3nh (${(fileSize / (1024 * 1024)).toFixed(2)} MB) v\u01B0\u1EE3t qu\xE1 gi\u1EDBi h\u1EA1n t\u1ED1i \u0111a 10 MB`
+      };
+    }
+  } else if (bucketType === "documents") {
+    if (!ALLOWED_DOC_MIME_TYPES.includes(mimeType)) {
+      return {
+        valid: false,
+        error: `MIME type "${mimeType}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho t\xE0i li\u1EC7u. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_DOC_MIME_TYPES.join(", ")}`
+      };
+    }
+    if (fileSize > MAX_DOC_SIZE_BYTES) {
+      return {
+        valid: false,
+        error: `Dung l\u01B0\u1EE3ng t\xE0i li\u1EC7u (${(fileSize / (1024 * 1024)).toFixed(2)} MB) v\u01B0\u1EE3t qu\xE1 gi\u1EDBi h\u1EA1n t\u1ED1i \u0111a 25 MB`
+      };
+    }
+  }
+  const allowedExtensions = MIME_EXTENSION_MAP[mimeType];
+  if (allowedExtensions && !allowedExtensions.includes(ext)) {
+    return {
+      valid: false,
+      error: `Ph\u1EA7n m\u1EDF r\u1ED9ng (.${ext}) kh\xF4ng kh\u1EDBp v\u1EDBi MIME type "${mimeType}" (ch\u1EA5p nh\u1EADn: .${allowedExtensions.join(", .")})`
+    };
+  }
+  return { valid: true };
+}
+function generateSafeObjectKey(bucketType, originalFileName, contextId, subPath) {
+  const cleanOriginal = path3.basename(originalFileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const ext = cleanOriginal.includes(".") ? cleanOriginal.split(".").pop().toLowerCase() : "bin";
+  if (DANGEROUS_EXTENSIONS.has(ext)) {
+    throw new Error(`\u0110\u1ECBnh d\u1EA1ng t\u1EC7p kh\xF4ng an to\xE0n (.${ext})`);
+  }
+  const uniqueSegment = `${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const sanitizedBase = cleanOriginal.replace(/\.[^.]+$/, "").slice(0, 30);
+  const finalFilename = `${uniqueSegment}_${sanitizedBase}.${ext}`;
+  const cleanContextId = contextId ? contextId.replace(/[^a-zA-Z0-9-]/g, "") : "general";
+  const cleanSubPath = subPath ? subPath.replace(/[^a-zA-Z0-9_-]/g, "") : "";
+  switch (bucketType) {
+    case "images":
+      return `vehicles/${cleanContextId}/${finalFilename}`;
+    case "documents":
+      return `documents/${cleanContextId}/${finalFilename}`;
+    case "photos":
+      return cleanSubPath ? `checksheets/${cleanContextId}/${cleanSubPath}/${finalFilename}` : `checksheets/${cleanContextId}/${finalFilename}`;
+    default:
+      return `uploads/${cleanContextId}/${finalFilename}`;
+  }
+}
+async function checkR2Health() {
+  if (!isR2Configured()) {
+    return {
+      ok: false,
+      configured: false,
+      buckets: {
+        [config.r2.buckets.images]: false,
+        [config.r2.buckets.documents]: false,
+        [config.r2.buckets.photos]: false
+      },
+      error: "R2 credentials not configured in environment"
+    };
+  }
+  const client = getR2Client();
+  const bucketNames = [
+    config.r2.buckets.images,
+    config.r2.buckets.documents,
+    config.r2.buckets.photos
+  ];
+  const bucketStatus = {};
+  let allOk = true;
+  let lastError;
+  for (const bucket of bucketNames) {
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: bucket }));
+      bucketStatus[bucket] = true;
+    } catch (err) {
+      allOk = false;
+      bucketStatus[bucket] = false;
+      lastError = err.message || `Bucket ${bucket} unreachable`;
+    }
+  }
+  return {
+    ok: allOk,
+    configured: true,
+    buckets: bucketStatus,
+    error: allOk ? void 0 : lastError
+  };
+}
+async function generatePresignedUploadUrl(bucketType, key, contentType, customMetadata, expiresInSeconds) {
+  const client = getR2Client();
+  const bucket = resolveBucketName(bucketType);
+  const expiresIn = expiresInSeconds || config.r2.presignedUrlExpiresIn;
+  const command = new PutObjectCommand({
+    Bucket: bucket,
+    Key: key,
+    ContentType: contentType || "application/octet-stream",
+    Metadata: customMetadata
+  });
+  const url = await getSignedUrl(client, command, { expiresIn });
+  return {
+    url,
+    key,
+    bucket,
+    bucketType,
+    expiresInSeconds: expiresIn
+  };
+}
+async function generatePresignedDownloadUrl(bucketType, key, expiresInSeconds) {
+  const client = getR2Client();
+  const bucket = resolveBucketName(bucketType);
+  const expiresIn = expiresInSeconds || config.r2.presignedUrlExpiresIn;
+  const command = new GetObjectCommand({
+    Bucket: bucket,
+    Key: key
+  });
+  const url = await getSignedUrl(client, command, { expiresIn });
+  return {
+    url,
+    key,
+    bucket,
+    bucketType,
+    expiresInSeconds: expiresIn
+  };
+}
+async function headObject(bucketType, key) {
+  const client = getR2Client();
+  const bucket = resolveBucketName(bucketType);
+  try {
+    const res = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return {
+      exists: true,
+      contentLength: res.ContentLength ?? null,
+      contentType: res.ContentType ?? null,
+      etag: res.ETag ?? null,
+      lastModified: res.LastModified ?? null,
+      metadata: res.Metadata ?? {}
+    };
+  } catch (err) {
+    if (err.name === "NotFound" || err.$metadata?.httpStatusCode === 404) {
+      return { exists: false };
+    }
+    throw err;
+  }
+}
+async function deleteObject(bucketType, key) {
+  const client = getR2Client();
+  const bucket = resolveBucketName(bucketType);
+  try {
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    return true;
+  } catch (err) {
+    console.error(`[R2 Storage] deleteObject error for ${bucket}/${key}:`, err.message);
+    throw err;
+  }
+}
+
+// gara-bot-server/src/services/health.service.ts
+async function getFullHealthReport() {
+  const [dbHealth, r2Health] = await Promise.all([
+    checkDatabaseHealth(),
+    checkR2Health()
+  ]);
+  const allOk = dbHealth.ok;
+  return {
+    ok: allOk,
+    service: "gara-bot-server",
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    database: dbHealth,
+    storage: r2Health
+  };
+}
+
+// gara-bot-server/src/controllers/health.controller.ts
+async function getBasicHealth(req, res) {
+  res.json({
+    ok: true,
+    service: "gara-bot-server",
+    uptimeSeconds: Math.floor(process.uptime()),
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+}
+async function getDatabaseHealth(req, res) {
+  const result = await checkDatabaseHealth();
+  const statusCode = result.ok ? 200 : 503;
+  res.status(statusCode).json({
+    ok: result.ok,
+    service: "neon-postgresql",
+    data: result
+  });
+}
+async function getStorageHealth(req, res) {
+  const result = await checkR2Health();
+  const statusCode = result.ok ? 200 : 503;
+  res.status(statusCode).json({
+    ok: result.ok,
+    service: "cloudflare-r2",
+    data: result
+  });
+}
+async function getFullHealth(req, res) {
+  const report = await getFullHealthReport();
+  const statusCode = report.ok ? 200 : 503;
+  res.status(statusCode).json(report);
+}
+
+// gara-bot-server/src/routes/health.routes.ts
+var router = Router();
+router.get("/", getBasicHealth);
+router.get("/db", getDatabaseHealth);
+router.get("/r2", getStorageHealth);
+router.get("/full", getFullHealth);
+var health_routes_default = router;
+
+// gara-bot-server/src/routes/storage.routes.ts
+import { Router as Router2 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/storage.controller.ts
+import { z } from "npm:zod@4.6.7";
+
+// gara-bot-server/src/utils/date.ts
+function normalizeDateToYYYYMMDD(input) {
+  if (!input) return null;
+  if (typeof input !== "string") {
+    if (input instanceof Date && !isNaN(input.getTime())) {
+      const y = input.getFullYear();
+      const m = String(input.getMonth() + 1).padStart(2, "0");
+      const d = String(input.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+    return null;
+  }
+  const str = input.trim();
+  if (!str) return null;
+  const ymdMatch = str.match(/(?:^|[^0-9])(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:$|[^0-9])/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const month = parseInt(ymdMatch[2], 10);
+    const day = parseInt(ymdMatch[3], 10);
+    if (year >= 1990 && year <= 2099 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  const dmyMatch = str.match(/(?:^|[^0-9])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:$|[^0-9])/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const month = parseInt(dmyMatch[2], 10);
+    const year = parseInt(dmyMatch[3], 10);
+    if (year >= 1990 && year <= 2099 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  const compactMatch = str.match(/(?:^|[^0-9])(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:$|[^0-9])/);
+  if (compactMatch) {
+    return `${compactMatch[1]}-${compactMatch[2]}-${compactMatch[3]}`;
+  }
+  if (str.includes("T")) {
+    const prefix = str.split("T")[0];
+    const prefixMatch = prefix.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (prefixMatch) {
+      return prefix;
+    }
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+  }
+  return null;
+}
+
+// gara-bot-server/src/controllers/vehicleMedia.controller.ts
+function isThumbnailRow(r) {
+  const p = String(r.path || r.url || "");
+  return p.includes("_thumb_") || p.includes("/thumb_") || p.startsWith("thumb_");
+}
+function mapImageRow(r) {
+  return {
+    id: r.id,
+    vehicleId: r.vehicle_id,
+    vehicle_id: r.vehicle_id,
+    path: r.path,
+    bucket: r.bucket,
+    url: r.url,
+    thumbnail: r.thumbnail ?? null,
+    category: r.category ?? "vehicle",
+    subtype: r.subtype ?? null,
+    resolved: Boolean(r.resolved),
+    songNungExpiryDate: normalizeDateToYYYYMMDD(r.song_nung_expiry_date),
+    song_nung_expiry_date: normalizeDateToYYYYMMDD(r.song_nung_expiry_date),
+    sizeBytes: r.size_bytes ? Number(r.size_bytes) : null,
+    size_bytes: r.size_bytes ? Number(r.size_bytes) : null,
+    mimeType: r.mime_type ?? null,
+    mime_type: r.mime_type ?? null,
+    sortOrder: Number(r.sort_order ?? 0),
+    sort_order: Number(r.sort_order ?? 0),
+    createdAt: r.created_at,
+    created_at: r.created_at
+  };
+}
+function mapDocRow(r) {
+  return {
+    id: r.id,
+    vehicleId: r.vehicle_id,
+    vehicle_id: r.vehicle_id,
+    label: r.label ?? null,
+    path: r.path,
+    bucket: r.bucket,
+    url: r.url,
+    sizeBytes: r.size_bytes ? Number(r.size_bytes) : null,
+    size_bytes: r.size_bytes ? Number(r.size_bytes) : null,
+    mimeType: r.mime_type ?? null,
+    mime_type: r.mime_type ?? null,
+    sortOrder: Number(r.sort_order ?? 0),
+    sort_order: Number(r.sort_order ?? 0),
+    createdAt: r.created_at,
+    created_at: r.created_at
+  };
+}
+async function getVehicleImages(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT * FROM vehicle_images WHERE vehicle_id = $1 ORDER BY sort_order ASC, created_at ASC`,
+      [id]
+    );
+    const physicalRows = result.rows.filter((row) => !isThumbnailRow(row));
+    const thumbRows = result.rows.filter((row) => isThumbnailRow(row));
+    for (const row of physicalRows) {
+      if (!row.thumbnail && thumbRows.length > 0) {
+        const origPath = String(row.path || "");
+        const origBase = origPath.split("/").pop() || "";
+        const matchedThumb = thumbRows.find((t) => {
+          const tPath = String(t.path || "");
+          return origBase && tPath.includes(origBase);
+        });
+        if (matchedThumb) {
+          row.thumbnail = matchedThumb.path;
+        }
+      }
+    }
+    const data = await Promise.all(
+      physicalRows.map(async (row) => {
+        const mapped = mapImageRow(row);
+        let downloadUrl = mapped.url;
+        const isLegacySupabase = typeof mapped.url === "string" && mapped.url.includes(".supabase.co");
+        if (isR2Configured() && mapped.path && !isLegacySupabase) {
+          try {
+            const presigned = await generatePresignedDownloadUrl("images", mapped.path);
+            downloadUrl = presigned.url;
+          } catch (err) {
+            console.error("[VehicleMedia] Failed to sign download URL:", err.message);
+          }
+        }
+        let thumbnailUrl = mapped.thumbnail;
+        if (mapped.thumbnail && isR2Configured()) {
+          const isFullUrl = mapped.thumbnail.startsWith("http://") || mapped.thumbnail.startsWith("https://");
+          if (!isFullUrl) {
+            try {
+              const presignedThumb = await generatePresignedDownloadUrl("images", mapped.thumbnail);
+              thumbnailUrl = presignedThumb.url;
+            } catch (err) {
+              console.warn("[VehicleMedia] Failed to sign thumbnail URL:", err.message);
+              thumbnailUrl = null;
+            }
+          }
+        }
+        const finalThumbnail = thumbnailUrl || downloadUrl;
+        return {
+          ...mapped,
+          downloadUrl,
+          thumbnail: finalThumbnail,
+          thumbnailUrl: finalThumbnail
+        };
+      })
+    );
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] getVehicleImages error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch h\xECnh \u1EA3nh c\u1EE7a xe"
+    });
+  }
+}
+async function addVehicleImage(req, res) {
+  try {
+    const { id } = req.params;
+    const {
+      path: path4,
+      bucket = "vehicle-images",
+      url,
+      thumbnail = null,
+      category = "vehicle",
+      songNungExpiryDate = null,
+      sizeBytes = null,
+      mimeType = null,
+      sortOrder = 0
+    } = req.body;
+    if (!path4 || !url) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu \u0111\u01B0\u1EDDng d\u1EABn (path) ho\u1EB7c URL c\u1EE7a \u1EA3nh"
+      });
+    }
+    const result = await query(
+      `INSERT INTO vehicle_images (
+        vehicle_id, path, bucket, url, thumbnail, category,
+        song_nung_expiry_date, size_bytes, mime_type, sort_order
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      RETURNING *`,
+      [
+        id,
+        path4,
+        bucket,
+        url,
+        thumbnail,
+        category,
+        songNungExpiryDate,
+        sizeBytes,
+        mimeType,
+        sortOrder
+      ]
+    );
+    return res.status(201).json({
+      ok: true,
+      data: mapImageRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] addVehicleImage error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 l\u01B0u th\xF4ng tin \u1EA3nh v\xE0o c\u01A1 s\u1EDF d\u1EEF li\u1EC7u"
+    });
+  }
+}
+async function deleteVehicleImage(req, res) {
+  try {
+    const { id } = req.params;
+    const imgCheck = await query(`SELECT id, path, bucket, thumbnail FROM vehicle_images WHERE id = $1`, [id]);
+    if (imgCheck.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y h\xECnh \u1EA3nh \u0111\u1EC3 x\xF3a"
+      });
+    }
+    const img = imgCheck.rows[0];
+    await query(`DELETE FROM vehicle_images WHERE id = $1`, [id]);
+    if (isR2Configured() && img.path) {
+      try {
+        await deleteObject("images", img.path);
+      } catch (r2Err) {
+        console.warn(`[VehicleMedia] Warning: could not delete ${img.path} from R2:`, r2Err.message);
+      }
+    }
+    if (isR2Configured() && typeof img.thumbnail === "string" && img.thumbnail.length > 0) {
+      const thumbStr = img.thumbnail;
+      let finalKey = thumbStr;
+      if (thumbStr.startsWith("http://") || thumbStr.startsWith("https://")) {
+        const match = thumbStr.match(/(?:vehicle-images\/)(vehicles\/[^?]+)/);
+        finalKey = match && match[1] ? match[1] : null;
+      }
+      if (finalKey) {
+        try {
+          await deleteObject("images", finalKey);
+        } catch (r2ThumbErr) {
+          console.warn(`[VehicleMedia] Warning: could not delete thumbnail ${finalKey} from R2:`, r2ThumbErr.message);
+        }
+        try {
+          await query(`DELETE FROM vehicle_images WHERE vehicle_id = $1 AND path = $2`, [img.vehicle_id || img.vehicleId, finalKey]);
+        } catch (dbThumbErr) {
+          console.warn(`[VehicleMedia] Warning: could not delete duplicate thumb row from DB:`, dbThumbErr.message);
+        }
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a b\u1EA3n ghi \u1EA3nh v\xE0 d\u1ECDn d\u1EB9p file l\u01B0u tr\u1EEF th\xE0nh c\xF4ng",
+      data: { id, path: img.path }
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] deleteVehicleImage error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a \u1EA3nh"
+    });
+  }
+}
+async function updateVehicleImageOrder(req, res) {
+  try {
+    const { id } = req.params;
+    const { sortOrder } = req.body;
+    const result = await query(
+      `UPDATE vehicle_images SET sort_order = $1 WHERE id = $2 RETURNING *`,
+      [Number(sortOrder ?? 0), id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y \u1EA3nh"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      data: mapImageRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] updateVehicleImageOrder error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt th\u1EE9 t\u1EF1 \u1EA3nh"
+    });
+  }
+}
+async function updateVehicleImageCategory(req, res) {
+  try {
+    const { id } = req.params;
+    const { category, sortOrder } = req.body;
+    const fields = [];
+    const values = [];
+    if (category !== void 0) {
+      values.push(category);
+      fields.push(`category = $${values.length}`);
+    }
+    if (sortOrder !== void 0) {
+      values.push(Number(sortOrder));
+      fields.push(`sort_order = $${values.length}`);
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u ph\xE2n lo\u1EA1i c\u1EADp nh\u1EADt"
+      });
+    }
+    values.push(id);
+    const result = await query(
+      `UPDATE vehicle_images SET ${fields.join(", ")} WHERE id = $${values.length} RETURNING *`,
+      values
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y \u1EA3nh"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      data: mapImageRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] updateVehicleImageCategory error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt danh m\u1EE5c \u1EA3nh"
+    });
+  }
+}
+async function updateVehicleImageExpiry(req, res) {
+  try {
+    const { id } = req.params;
+    const { expiryDate } = req.body;
+    const normalizedExpiry = normalizeDateToYYYYMMDD(expiryDate);
+    const result = await query(
+      `UPDATE vehicle_images SET song_nung_expiry_date = $1 WHERE id = $2 RETURNING *`,
+      [normalizedExpiry, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y \u1EA3nh"
+      });
+    }
+    const updatedRow = result.rows[0];
+    if (normalizedExpiry && (updatedRow.category === "song_nung" || !updatedRow.category)) {
+      await query(
+        `UPDATE vehicles SET song_nung_expiry_date = $1, updated_at = now() WHERE id = $2`,
+        [normalizedExpiry, updatedRow.vehicle_id]
+      );
+    }
+    return res.status(200).json({
+      ok: true,
+      data: mapImageRow(updatedRow)
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] updateVehicleImageExpiry error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt ng\xE0y h\u1EBFt h\u1EA1n"
+    });
+  }
+}
+async function getVehicleDocuments(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT * FROM vehicle_documents WHERE vehicle_id = $1 ORDER BY sort_order ASC`,
+      [id]
+    );
+    const data = await Promise.all(
+      result.rows.map(async (row) => {
+        const mapped = mapDocRow(row);
+        let downloadUrl = mapped.url;
+        const isLegacySupabase = typeof mapped.url === "string" && mapped.url.includes(".supabase.co");
+        if (isR2Configured() && mapped.path && !isLegacySupabase) {
+          try {
+            const presigned = await generatePresignedDownloadUrl("documents", mapped.path);
+            downloadUrl = presigned.url;
+          } catch {
+          }
+        }
+        return {
+          ...mapped,
+          downloadUrl
+        };
+      })
+    );
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] getVehicleDocuments error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch t\xE0i li\u1EC7u"
+    });
+  }
+}
+async function addVehicleDocument(req, res) {
+  try {
+    const { id } = req.params;
+    const {
+      path: path4,
+      bucket = "vehicle-documents",
+      url,
+      label = null,
+      sizeBytes = null,
+      mimeType = null,
+      sortOrder = 0
+    } = req.body;
+    if (!path4 || !url) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu \u0111\u01B0\u1EDDng d\u1EABn (path) ho\u1EB7c URL c\u1EE7a t\xE0i li\u1EC7u"
+      });
+    }
+    const result = await query(
+      `INSERT INTO vehicle_documents (
+        vehicle_id, path, bucket, url, label, size_bytes, mime_type, sort_order
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      RETURNING *`,
+      [id, path4, bucket, url, label, sizeBytes, mimeType, sortOrder]
+    );
+    return res.status(201).json({
+      ok: true,
+      data: mapDocRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] addVehicleDocument error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 l\u01B0u t\xE0i li\u1EC7u v\xE0o c\u01A1 s\u1EDF d\u1EEF li\u1EC7u"
+    });
+  }
+}
+async function deleteVehicleDocument(req, res) {
+  try {
+    const { id } = req.params;
+    const docCheck = await query(`SELECT id, path, bucket FROM vehicle_documents WHERE id = $1`, [id]);
+    if (docCheck.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y t\xE0i li\u1EC7u \u0111\u1EC3 x\xF3a"
+      });
+    }
+    const doc = docCheck.rows[0];
+    await query(`DELETE FROM vehicle_documents WHERE id = $1`, [id]);
+    if (isR2Configured() && doc.path) {
+      try {
+        await deleteObject("documents", doc.path);
+      } catch (r2Err) {
+        console.warn(`[VehicleMedia] Warning: could not delete ${doc.path} from R2:`, r2Err.message);
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a t\xE0i li\u1EC7u v\xE0 d\u1ECDn d\u1EB9p file l\u01B0u tr\u1EEF th\xE0nh c\xF4ng",
+      data: { id, path: doc.path }
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] deleteVehicleDocument error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a t\xE0i li\u1EC7u"
+    });
+  }
+}
+async function deleteAllVehicleMedia(req, res) {
+  try {
+    const { id } = req.params;
+    const [imagesRes, docsRes] = await Promise.all([
+      query(`SELECT path FROM vehicle_images WHERE vehicle_id = $1`, [id]),
+      query(`SELECT path FROM vehicle_documents WHERE vehicle_id = $1`, [id])
+    ]);
+    if (isR2Configured()) {
+      for (const img of imagesRes.rows) {
+        if (img.path) {
+          try {
+            await deleteObject("images", img.path);
+          } catch {
+          }
+        }
+      }
+      for (const doc of docsRes.rows) {
+        if (doc.path) {
+          try {
+            await deleteObject("documents", doc.path);
+          } catch {
+          }
+        }
+      }
+    }
+    await Promise.all([
+      query(`DELETE FROM vehicle_images WHERE vehicle_id = $1`, [id]),
+      query(`DELETE FROM vehicle_documents WHERE vehicle_id = $1`, [id])
+    ]);
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a to\xE0n b\u1ED9 media c\u1EE7a xe th\xE0nh c\xF4ng"
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] deleteAllVehicleMedia error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a media c\u1EE7a xe"
+    });
+  }
+}
+async function getWebsiteImages(req, res) {
+  try {
+    const result = await query(
+      `SELECT * FROM vehicle_images WHERE category = 'website' ORDER BY sort_order ASC, created_at ASC`
+    );
+    const physicalRows = result.rows.filter((row) => !isThumbnailRow(row));
+    const thumbRows = result.rows.filter((row) => isThumbnailRow(row));
+    for (const row of physicalRows) {
+      if (!row.thumbnail && thumbRows.length > 0) {
+        const origPath = String(row.path || "");
+        const origBase = origPath.split("/").pop() || "";
+        const matchedThumb = thumbRows.find((t) => {
+          const tPath = String(t.path || "");
+          return origBase && tPath.includes(origBase);
+        });
+        if (matchedThumb) {
+          row.thumbnail = matchedThumb.path;
+        }
+      }
+    }
+    const data = await Promise.all(
+      physicalRows.map(async (row) => {
+        const mapped = mapImageRow(row);
+        let downloadUrl = mapped.url;
+        const isLegacySupabase = typeof mapped.url === "string" && mapped.url.includes(".supabase.co");
+        if (isR2Configured() && mapped.path && !isLegacySupabase) {
+          try {
+            const presigned = await generatePresignedDownloadUrl("images", mapped.path);
+            downloadUrl = presigned.url;
+          } catch {
+          }
+        }
+        let thumbnailUrl = mapped.thumbnail;
+        if (mapped.thumbnail && isR2Configured()) {
+          const isFullUrl = mapped.thumbnail.startsWith("http://") || mapped.thumbnail.startsWith("https://");
+          if (!isFullUrl) {
+            try {
+              const presignedThumb = await generatePresignedDownloadUrl("images", mapped.thumbnail);
+              thumbnailUrl = presignedThumb.url;
+            } catch {
+              thumbnailUrl = null;
+            }
+          }
+        }
+        const finalThumbnail = thumbnailUrl || downloadUrl;
+        return {
+          ...mapped,
+          downloadUrl,
+          thumbnail: finalThumbnail,
+          thumbnailUrl: finalThumbnail
+        };
+      })
+    );
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] getWebsiteImages error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch \u1EA3nh website"
+    });
+  }
+}
+async function getMediaStats(req, res) {
+  try {
+    const [errorRes, catRes] = await Promise.all([
+      query(
+        `SELECT vehicle_id, COUNT(*)::int as count
+         FROM vehicle_images
+         WHERE category = 'error' AND resolved = false
+         GROUP BY vehicle_id`
+      ),
+      query(
+        `SELECT vehicle_id, category
+         FROM vehicle_images`
+      )
+    ]);
+    const errorImages = errorRes.rows.map((r) => ({
+      vehicleId: r.vehicle_id,
+      count: Number(r.count)
+    }));
+    const categoryImages = catRes.rows.map((r) => ({
+      vehicle_id: r.vehicle_id,
+      vehicleId: r.vehicle_id,
+      category: r.category
+    }));
+    return res.status(200).json({
+      ok: true,
+      data: {
+        errorImages,
+        totalErrors: errorImages.reduce((sum, item) => sum + item.count, 0),
+        categoryImages
+      }
+    });
+  } catch (err) {
+    console.error("[VehicleMedia Controller] getMediaStats error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i th\u1ED1ng k\xEA media"
+    });
+  }
+}
+
+// gara-bot-server/src/controllers/storage.controller.ts
+var presignedUploadSchema = z.object({
+  bucketType: z.enum(["images", "documents", "photos"]),
+  fileName: z.string().min(1).max(255),
+  fileSize: z.number().int().positive(),
+  mimeType: z.string().min(3).max(100),
+  vehicleId: z.string().uuid().optional().nullable(),
+  checksheetId: z.string().uuid().optional().nullable(),
+  spotKey: z.string().max(100).optional().nullable(),
+  expiresInSeconds: z.number().int().min(60).max(3600).optional().nullable()
+});
+var confirmUploadSchema = z.object({
+  bucketType: z.enum(["images", "documents", "photos"]),
+  key: z.string().min(3).max(500),
+  vehicleId: z.string().uuid().optional().nullable(),
+  checksheetId: z.string().uuid().optional().nullable(),
+  category: z.enum(["website", "documents", "error", "song_nung", "vehicle"]).optional().nullable(),
+  label: z.string().max(255).optional().nullable(),
+  spotKey: z.string().max(100).optional().nullable(),
+  sortOrder: z.number().int().optional().nullable(),
+  songNungExpiryDate: z.string().optional().nullable(),
+  thumbnail: z.string().optional().nullable(),
+  fileName: z.string().max(255).optional().nullable(),
+  mimeType: z.string().max(100).optional().nullable(),
+  fileSize: z.number().optional().nullable(),
+  sizeBytes: z.number().optional().nullable()
+});
+var presignedDownloadSchema = z.object({
+  bucketType: z.enum(["images", "documents", "photos"]),
+  key: z.string().min(3).max(500),
+  expiresInSeconds: z.number().int().min(60).max(86400).optional().nullable()
+});
+var deleteFileSchema = z.object({
+  bucketType: z.enum(["images", "documents", "photos"]),
+  key: z.string().min(3).max(500),
+  id: z.string().uuid().optional().nullable()
+});
+async function createPresignedUpload(req, res) {
+  if (!isR2Configured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "storage_not_configured",
+      message: "Cloudflare R2 storage credentials are not yet configured on this server"
+    });
+  }
+  const {
+    bucketType,
+    fileName,
+    fileSize,
+    mimeType,
+    vehicleId,
+    checksheetId,
+    spotKey,
+    expiresInSeconds
+  } = req.body;
+  const validation = validateFileConstraints(
+    bucketType,
+    fileName,
+    Number(fileSize),
+    mimeType
+  );
+  if (!validation.valid) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_file_constraints",
+      message: validation.error
+    });
+  }
+  try {
+    const contextId = checksheetId || vehicleId || req.user?.id || "general";
+    const key = generateSafeObjectKey(
+      bucketType,
+      fileName,
+      contextId,
+      spotKey
+    );
+    const result = await generatePresignedUploadUrl(
+      bucketType,
+      key,
+      mimeType,
+      {
+        originalname: fileName.replace(/[^a-zA-Z0-9._-]/g, "_"),
+        uploadedby: req.user?.id || "anonymous"
+      },
+      expiresInSeconds
+    );
+    return res.status(200).json({
+      ok: true,
+      data: {
+        ...result,
+        originalName: fileName,
+        mimeType,
+        fileSize
+      }
+    });
+  } catch (err) {
+    console.error("[Storage Controller] Error generating presigned upload URL:", err.message);
+    return res.status(500).json({
+      ok: false,
+      error: "presigned_url_generation_failed",
+      message: err.message || "Kh\xF4ng th\u1EC3 t\u1EA1o presigned URL t\u1EA3i l\xEAn R2"
+    });
+  }
+}
+async function confirmUpload(req, res) {
+  if (!isR2Configured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "storage_not_configured",
+      message: "Cloudflare R2 storage credentials are not yet configured on this server"
+    });
+  }
+  const {
+    bucketType,
+    key,
+    vehicleId,
+    checksheetId,
+    category,
+    label,
+    spotKey,
+    sortOrder,
+    songNungExpiryDate,
+    thumbnail
+  } = req.body;
+  const safeCategory = category && typeof category === "string" && category.trim() !== "" ? category : "vehicle";
+  const safeSortOrder = typeof sortOrder === "number" && !isNaN(sortOrder) ? sortOrder : 0;
+  const normalizedSongNungExpiry = safeCategory === "song_nung" ? normalizeDateToYYYYMMDD(songNungExpiryDate) : null;
+  const safeThumbnail = thumbnail && typeof thumbnail === "string" && thumbnail.trim() !== "" ? thumbnail.trim() : null;
+  const safeLabel = label && typeof label === "string" && label.trim() !== "" ? label.trim() : null;
+  try {
+    const bucket = resolveBucketName(bucketType);
+    const headInfo = await headObject(bucketType, key);
+    if (!headInfo.exists) {
+      return res.status(404).json({
+        ok: false,
+        error: "object_not_found_in_storage",
+        message: `Kh\xF4ng t\xECm th\u1EA5y file "${key}" tr\xEAn Cloudflare R2 bucket "${bucket}". Vui l\xF2ng ho\xE0n t\u1EA5t upload tr\u01B0\u1EDBc khi x\xE1c nh\u1EADn.`
+      });
+    }
+    const downloadInfo = await generatePresignedDownloadUrl(bucketType, key);
+    if (bucketType === "images") {
+      if (!vehicleId) {
+        return res.status(400).json({
+          ok: false,
+          error: "missing_vehicle_id",
+          message: "vehicleId l\xE0 b\u1EAFt bu\u1ED9c khi l\u01B0u \u1EA3nh xe"
+        });
+      }
+      const vCheck = await query("SELECT id FROM vehicles WHERE id = $1", [vehicleId]);
+      if (vCheck.rows.length === 0) {
+        return res.status(404).json({
+          ok: false,
+          error: "vehicle_not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y xe v\u1EDBi ID cung c\u1EA5p"
+        });
+      }
+      const insertRes = await query(
+        `INSERT INTO vehicle_images (
+          vehicle_id, path, bucket, url, thumbnail, size_bytes, mime_type,
+          category, sort_order, song_nung_expiry_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING *`,
+        [
+          vehicleId,
+          key,
+          bucket,
+          key,
+          // Store permanent key, NOT temporary expiring Presigned URL
+          safeThumbnail,
+          headInfo.contentLength,
+          headInfo.contentType,
+          safeCategory,
+          safeSortOrder,
+          normalizedSongNungExpiry
+        ]
+      );
+      if (safeCategory === "song_nung" && normalizedSongNungExpiry) {
+        await query(
+          `UPDATE vehicles SET song_nung_expiry_date = $1, updated_at = now() WHERE id = $2`,
+          [normalizedSongNungExpiry, vehicleId]
+        );
+      }
+      const mapped = mapImageRow(insertRes.rows[0]);
+      return res.status(201).json({
+        ok: true,
+        message: "L\u01B0u metadata \u1EA3nh v\xE0o c\u01A1 s\u1EDF d\u1EEF li\u1EC7u th\xE0nh c\xF4ng",
+        data: {
+          ...mapped,
+          downloadUrl: downloadInfo.url
+        }
+      });
+    } else if (bucketType === "documents") {
+      if (!vehicleId) {
+        return res.status(400).json({
+          ok: false,
+          error: "missing_vehicle_id",
+          message: "vehicleId l\xE0 b\u1EAFt bu\u1ED9c khi l\u01B0u t\xE0i li\u1EC7u xe"
+        });
+      }
+      const vCheck = await query("SELECT id FROM vehicles WHERE id = $1", [vehicleId]);
+      if (vCheck.rows.length === 0) {
+        return res.status(404).json({
+          ok: false,
+          error: "vehicle_not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y xe v\u1EDBi ID cung c\u1EA5p"
+        });
+      }
+      const insertRes = await query(
+        `INSERT INTO vehicle_documents (
+          vehicle_id, label, path, bucket, url, size_bytes, mime_type, sort_order
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        RETURNING *`,
+        [
+          vehicleId,
+          safeLabel,
+          key,
+          bucket,
+          key,
+          // Store permanent key, NOT temporary expiring Presigned URL
+          headInfo.contentLength,
+          headInfo.contentType,
+          safeSortOrder
+        ]
+      );
+      const mapped = mapDocRow(insertRes.rows[0]);
+      return res.status(201).json({
+        ok: true,
+        message: "L\u01B0u metadata t\xE0i li\u1EC7u v\xE0o c\u01A1 s\u1EDF d\u1EEF li\u1EC7u th\xE0nh c\xF4ng",
+        data: {
+          ...mapped,
+          downloadUrl: downloadInfo.url
+        }
+      });
+    } else if (bucketType === "photos") {
+      if (!checksheetId) {
+        return res.status(400).json({
+          ok: false,
+          error: "missing_checksheet_id",
+          message: "checksheetId l\xE0 b\u1EAFt bu\u1ED9c khi l\u01B0u \u1EA3nh checksheet"
+        });
+      }
+      const csCheck = await query("SELECT id, exterior_photos FROM check_sheets WHERE id = $1", [checksheetId]);
+      if (csCheck.rows.length === 0) {
+        return res.status(404).json({
+          ok: false,
+          error: "checksheet_not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra v\u1EDBi ID cung c\u1EA5p"
+        });
+      }
+      const spot = spotKey || "general";
+      const existingPhotos = csCheck.rows[0].exterior_photos || {};
+      const currentList = Array.isArray(existingPhotos[spot]) ? existingPhotos[spot] : [];
+      if (!currentList.includes(key)) {
+        currentList.push(key);
+      }
+      existingPhotos[spot] = currentList;
+      await query(
+        `UPDATE check_sheets SET exterior_photos = $1, updated_at = now() WHERE id = $2`,
+        [JSON.stringify(existingPhotos), checksheetId]
+      );
+      return res.status(200).json({
+        ok: true,
+        message: "C\u1EADp nh\u1EADt \u1EA3nh v\xE0o phi\u1EBFu ki\u1EC3m tra th\xE0nh c\xF4ng",
+        data: {
+          checksheetId,
+          spotKey: spot,
+          key,
+          downloadUrl: downloadInfo.url,
+          exteriorPhotos: existingPhotos
+        }
+      });
+    }
+  } catch (err) {
+    console.error("[Storage Controller] Error confirming upload:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "confirm_upload_failed",
+      message: err.message || "Kh\xF4ng th\u1EC3 x\xE1c nh\u1EADn v\xE0 l\u01B0u metadata upload"
+    });
+  }
+}
+async function createPresignedDownload(req, res) {
+  if (!isR2Configured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "storage_not_configured",
+      message: "Cloudflare R2 storage credentials are not yet configured on this server"
+    });
+  }
+  const { bucketType, key, expiresInSeconds } = req.body;
+  try {
+    const result = await generatePresignedDownloadUrl(
+      bucketType,
+      key,
+      expiresInSeconds
+    );
+    return res.json({
+      ok: true,
+      data: result
+    });
+  } catch (err) {
+    console.error("[Storage Controller] Error generating presigned download URL:", err.message);
+    return res.status(500).json({
+      ok: false,
+      error: "presigned_url_generation_failed",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o presigned download URL"
+    });
+  }
+}
+async function deleteStorageFile(req, res) {
+  if (!isR2Configured()) {
+    return res.status(503).json({
+      ok: false,
+      error: "storage_not_configured",
+      message: "Cloudflare R2 storage credentials are not yet configured on this server"
+    });
+  }
+  const { bucketType, key, id } = req.body;
+  try {
+    let r2Deleted = false;
+    try {
+      r2Deleted = await deleteObject(bucketType, key);
+    } catch (r2Err) {
+      console.warn(`[Storage Controller] Warning: Could not delete ${key} from R2:`, r2Err.message);
+    }
+    let dbDeleted = false;
+    if (bucketType === "images") {
+      const dbRes = id ? await query("DELETE FROM vehicle_images WHERE id = $1 RETURNING id", [id]) : await query("DELETE FROM vehicle_images WHERE path = $1 RETURNING id", [key]);
+      dbDeleted = dbRes.rows.length > 0;
+    } else if (bucketType === "documents") {
+      const dbRes = id ? await query("DELETE FROM vehicle_documents WHERE id = $1 RETURNING id", [id]) : await query("DELETE FROM vehicle_documents WHERE path = $1 RETURNING id", [key]);
+      dbDeleted = dbRes.rows.length > 0;
+    } else if (bucketType === "photos") {
+      const sheets = await query(
+        `SELECT id, exterior_photos FROM check_sheets WHERE exterior_photos::text LIKE $1`,
+        [`%${key}%`]
+      );
+      for (const row of sheets.rows) {
+        const photos = row.exterior_photos || {};
+        let modified = false;
+        for (const spot of Object.keys(photos)) {
+          if (Array.isArray(photos[spot])) {
+            const initialLen = photos[spot].length;
+            photos[spot] = photos[spot].filter((k) => k !== key);
+            if (photos[spot].length !== initialLen) {
+              modified = true;
+            }
+          }
+        }
+        if (modified) {
+          await query(
+            `UPDATE check_sheets SET exterior_photos = $1, updated_at = now() WHERE id = $2`,
+            [JSON.stringify(photos), row.id]
+          );
+          dbDeleted = true;
+        }
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\u1EED l\xFD x\xF3a t\u1EC7p l\u01B0u tr\u1EEF v\xE0 d\u1ECDn d\u1EB9p metadata",
+      data: {
+        bucketType,
+        key,
+        r2Deleted,
+        dbDeleted
+      }
+    });
+  } catch (err) {
+    console.error("[Storage Controller] Error deleting file:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "delete_file_failed",
+      message: err.message || "Kh\xF4ng th\u1EC3 x\xF3a t\u1EC7p l\u01B0u tr\u1EEF"
+    });
+  }
+}
+
+// gara-bot-server/src/middleware/auth.middleware.ts
+import jwt from "npm:jsonwebtoken@9.0.2";
+async function authenticateJwt(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      message: "Thi\u1EBFu header Authorization"
+    });
+  }
+  const [scheme, token] = authHeader.split(" ");
+  if (scheme !== "Bearer" || !token) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      message: "\u0110\u1ECBnh d\u1EA1ng Authorization kh\xF4ng h\u1EE3p l\u1EC7. K\u1EF3 v\u1ECDng: Bearer <token>"
+    });
+  }
+  let decoded;
+  try {
+    decoded = jwt.verify(token, config.jwt.secret);
+  } catch (err) {
+    if (err.name === "TokenExpiredError") {
+      return res.status(401).json({
+        ok: false,
+        error: "token_expired",
+        message: "Phi\xEAn \u0111\u0103ng nh\u1EADp \u0111\xE3 h\u1EBFt h\u1EA1n. Vui l\xF2ng \u0111\u0103ng nh\u1EADp l\u1EA1i."
+      });
+    }
+    return res.status(401).json({
+      ok: false,
+      error: "invalid_token",
+      message: "M\xE3 x\xE1c th\u1EF1c JWT kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 b\u1ECB can thi\u1EC7p."
+    });
+  }
+  if (!decoded || !decoded.id) {
+    return res.status(401).json({
+      ok: false,
+      error: "invalid_token",
+      message: "M\xE3 x\xE1c th\u1EF1c kh\xF4ng ch\u1EE9a th\xF4ng tin \u0111\u1ECBnh danh h\u1EE3p l\u1EC7."
+    });
+  }
+  try {
+    const userRes = await query(
+      `SELECT id, name, email, role, status, disabled, phone, avatar
+       FROM users
+       WHERE id = $1
+       LIMIT 1;`,
+      [decoded.id]
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(401).json({
+        ok: false,
+        error: "user_not_found",
+        message: "T\xE0i kho\u1EA3n kh\xF4ng t\u1ED3n t\u1EA1i ho\u1EB7c \u0111\xE3 b\u1ECB x\xF3a."
+      });
+    }
+    const liveUser = userRes.rows[0];
+    if (liveUser.disabled === true) {
+      return res.status(403).json({
+        ok: false,
+        error: "account_disabled",
+        message: "T\xE0i kho\u1EA3n \u0111\xE3 b\u1ECB v\xF4 hi\u1EC7u h\xF3a. Vui l\xF2ng li\xEAn h\u1EC7 Qu\u1EA3n tr\u1ECB vi\xEAn."
+      });
+    }
+    if (liveUser.status !== "approved") {
+      return res.status(403).json({
+        ok: false,
+        error: "account_inactive",
+        message: "T\xE0i kho\u1EA3n ch\u01B0a \u0111\u01B0\u1EE3c ph\xEA duy\u1EC7t ho\u1EB7c \u0111\xE3 b\u1ECB t\u1EEB ch\u1ED1i."
+      });
+    }
+    req.user = {
+      id: liveUser.id,
+      name: liveUser.name,
+      email: liveUser.email,
+      role: liveUser.role,
+      // Live role from Neon
+      status: liveUser.status,
+      // Live status from Neon
+      disabled: Boolean(liveUser.disabled),
+      phone: liveUser.phone || null,
+      avatar: liveUser.avatar || null
+    };
+    next();
+  } catch (dbErr) {
+    return res.status(500).json({
+      ok: false,
+      error: "database_error",
+      message: "Kh\xF4ng th\u1EC3 x\xE1c th\u1EF1c tr\u1EA1ng th\xE1i t\xE0i kho\u1EA3n v\xE0o th\u1EDDi \u0111i\u1EC3m n\xE0y."
+    });
+  }
+}
+
+// gara-bot-server/src/middleware/rbac.middleware.ts
+function requireAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      message: "Y\xEAu c\u1EA7u \u0111\u0103ng nh\u1EADp \u0111\u1EC3 th\u1EF1c hi\u1EC7n t\xE1c v\u1EE5 n\xE0y."
+    });
+  }
+  if (req.user.role !== "admin") {
+    return res.status(403).json({
+      ok: false,
+      error: "forbidden",
+      message: "T\xE1c v\u1EE5 n\xE0y ch\u1EC9 d\xE0nh ri\xEAng cho Qu\u1EA3n tr\u1ECB vi\xEAn (Admin)."
+    });
+  }
+  next();
+}
+function requireStaffOrAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      message: "Y\xEAu c\u1EA7u \u0111\u0103ng nh\u1EADp \u0111\u1EC3 th\u1EF1c hi\u1EC7n t\xE1c v\u1EE5 n\xE0y."
+    });
+  }
+  if (req.user.role !== "admin" && req.user.role !== "staff") {
+    return res.status(403).json({
+      ok: false,
+      error: "forbidden",
+      message: "Quy\u1EC1n truy c\u1EADp b\u1ECB t\u1EEB ch\u1ED1i. Y\xEAu c\u1EA7u quy\u1EC1n Nh\xE2n vi\xEAn ho\u1EB7c Qu\u1EA3n tr\u1ECB vi\xEAn."
+    });
+  }
+  next();
+}
+
+// gara-bot-server/src/middleware/validate.middleware.ts
+import { ZodError } from "npm:zod@4.6.7";
+function validateBody(schema) {
+  return (req, res, next) => {
+    try {
+      req.body = schema.parse(req.body);
+      next();
+    } catch (err) {
+      if (err instanceof ZodError) {
+        const issuesSummary = err.issues.map((e) => `${e.path.join(".") || "body"}: ${e.message}`).join("; ");
+        console.warn(`[Validation Middleware] Body validation failed on ${req.method} ${req.originalUrl}:`, issuesSummary);
+        return res.status(400).json({
+          ok: false,
+          error: "validation_error",
+          message: `D\u1EEF li\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7: ${issuesSummary}`,
+          errors: err.issues.map((e) => ({
+            field: e.path.join("."),
+            message: e.message
+          }))
+        });
+      }
+      return res.status(400).json({
+        ok: false,
+        error: "invalid_request",
+        message: "Request body validation failed"
+      });
+    }
+  };
+}
+
+// gara-bot-server/src/routes/storage.routes.ts
+var router2 = Router2();
+router2.post(
+  "/presigned-upload",
+  authenticateJwt,
+  requireStaffOrAdmin,
+  validateBody(presignedUploadSchema),
+  createPresignedUpload
+);
+router2.post(
+  "/confirm-upload",
+  authenticateJwt,
+  requireStaffOrAdmin,
+  validateBody(confirmUploadSchema),
+  confirmUpload
+);
+router2.post(
+  "/presigned-download",
+  authenticateJwt,
+  requireStaffOrAdmin,
+  validateBody(presignedDownloadSchema),
+  createPresignedDownload
+);
+router2.delete(
+  "/file",
+  authenticateJwt,
+  requireStaffOrAdmin,
+  validateBody(deleteFileSchema),
+  deleteStorageFile
+);
+var storage_routes_default = router2;
+
+// gara-bot-server/src/routes/auth.routes.ts
+import { Router as Router3 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/auth.controller.ts
+import { z as z2 } from "npm:zod@4.6.7";
+
+// gara-bot-server/src/services/auth.service.ts
+import jwt2 from "npm:jsonwebtoken@9.0.2";
+import bcrypt from "npm:bcryptjs@3.0.3";
+
+// gara-bot-server/src/services/rate-limit.service.ts
+var MAX_FAILED_ATTEMPTS = 5;
+var WINDOW_MINUTES = 15;
+var WINDOW_SECONDS = WINDOW_MINUTES * 60;
+var memoryStore = /* @__PURE__ */ new Map();
+function cleanMemoryStore() {
+  const now = Date.now();
+  for (const [key, val] of memoryStore.entries()) {
+    if (now - val.firstAttempt > WINDOW_SECONDS * 1e3) {
+      memoryStore.delete(key);
+    }
+  }
+}
+async function checkLoginRateLimit(ip, normalizedEmail) {
+  const ipKey = `ip:${ip}`;
+  const emailKey = `email:${normalizedEmail}`;
+  try {
+    const result = await query(
+      `SELECT identifier, COUNT(*) as failed_count, MAX(attempted_at) as last_attempt
+       FROM auth_login_attempts
+       WHERE identifier IN ($1, $2)
+         AND attempted_at > NOW() - INTERVAL '15 minutes'
+       GROUP BY identifier;`,
+      [ipKey, emailKey]
+    );
+    let maxAttempts = 0;
+    let latestAttemptTime = null;
+    for (const row of result.rows) {
+      const count = parseInt(row.failed_count, 10) || 0;
+      if (count > maxAttempts) {
+        maxAttempts = count;
+      }
+      if (row.last_attempt) {
+        const time = new Date(row.last_attempt).getTime();
+        if (!latestAttemptTime || time > latestAttemptTime) {
+          latestAttemptTime = time;
+        }
+      }
+    }
+    if (maxAttempts >= MAX_FAILED_ATTEMPTS) {
+      const now = Date.now();
+      const elapsedSeconds = latestAttemptTime ? Math.floor((now - latestAttemptTime) / 1e3) : 0;
+      const retryAfterSeconds = Math.max(1, WINDOW_SECONDS - elapsedSeconds);
+      return { blocked: true, retryAfterSeconds };
+    }
+    return { blocked: false, retryAfterSeconds: 0 };
+  } catch (err) {
+    cleanMemoryStore();
+    const now = Date.now();
+    for (const key of [ipKey, emailKey]) {
+      const mem = memoryStore.get(key);
+      if (mem && mem.count >= MAX_FAILED_ATTEMPTS && now - mem.firstAttempt < WINDOW_SECONDS * 1e3) {
+        const retryAfterSeconds = Math.max(1, WINDOW_SECONDS - Math.floor((now - mem.firstAttempt) / 1e3));
+        return { blocked: true, retryAfterSeconds };
+      }
+    }
+    return { blocked: false, retryAfterSeconds: 0 };
+  }
+}
+async function recordFailedLogin(ip, normalizedEmail) {
+  const ipKey = `ip:${ip}`;
+  const emailKey = `email:${normalizedEmail}`;
+  const now = Date.now();
+  for (const key of [ipKey, emailKey]) {
+    const mem = memoryStore.get(key);
+    if (!mem || now - mem.firstAttempt > WINDOW_SECONDS * 1e3) {
+      memoryStore.set(key, { count: 1, firstAttempt: now });
+    } else {
+      mem.count += 1;
+    }
+  }
+  try {
+    await query(
+      `INSERT INTO auth_login_attempts (identifier) VALUES ($1), ($2);`,
+      [ipKey, emailKey]
+    );
+    query(`DELETE FROM auth_login_attempts WHERE attempted_at < NOW() - INTERVAL '1 hour';`).catch(() => {
+    });
+  } catch (err) {
+    console.warn("[RateLimit] Database log failed, memory fallback active:", err.message);
+  }
+}
+async function clearFailedLogin(ip, normalizedEmail) {
+  const ipKey = `ip:${ip}`;
+  const emailKey = `email:${normalizedEmail}`;
+  memoryStore.delete(ipKey);
+  memoryStore.delete(emailKey);
+  try {
+    await query(
+      `DELETE FROM auth_login_attempts WHERE identifier IN ($1, $2);`,
+      [ipKey, emailKey]
+    );
+  } catch (err) {
+    console.warn("[RateLimit] Database clear failed:", err.message);
+  }
+}
+
+// gara-bot-server/src/services/activity-log.service.ts
+async function logActivity(params) {
+  try {
+    await query(
+      `INSERT INTO activity_logs (user_id, action, entity_type, entity_id, description, metadata, ip_address, user_agent, created_at)
+       VALUES ($1, $2::activity_action, $3, $4, $5, $6, $7, $8, now())`,
+      [
+        params.userId || null,
+        params.action,
+        params.entityType,
+        params.entityId || null,
+        params.description || null,
+        params.metadata ? JSON.stringify(params.metadata) : null,
+        params.ipAddress || null,
+        params.userAgent || null
+      ]
+    );
+  } catch (err) {
+    console.error("[ActivityLog] L\u1ED7i khi ghi activity log:", err.message);
+  }
+}
+
+// gara-bot-server/src/notifications/notificationDispatcher.ts
+import crypto from "node:crypto";
+
+// gara-bot-server/src/notifications/eventRegistry.ts
+var EVENT_REGISTRY = {
+  // 1. Mua bán xe (TOPIC_VEHICLES)
+  "vehicle.created": {
+    eventType: "vehicle.created",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi th\xEAm xe m\u1EDBi v\xE0o kho b\xE3i."
+  },
+  "vehicle.deposited": {
+    eventType: "vehicle.deposited",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi xe chuy\u1EC3n tr\u1EA1ng th\xE1i \u0111\u1EB7t c\u1ECDc."
+  },
+  "vehicle.sold": {
+    eventType: "vehicle.sold",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi xe ho\xE0n t\u1EA5t giao d\u1ECBch \u0111\xE3 b\xE1n."
+  },
+  "vehicle.purchase_price_changed": {
+    eventType: "vehicle.purchase_price_changed",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi c\u1EADp nh\u1EADt gi\xE1 nh\u1EADp xe."
+  },
+  "vehicle.selling_price_changed": {
+    eventType: "vehicle.selling_price_changed",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi c\u1EADp nh\u1EADt gi\xE1 b\xE1n ni\xEAm y\u1EBFt c\u1EE7a xe."
+  },
+  "vehicle.deleted": {
+    eventType: "vehicle.deleted",
+    topicKey: "vehicles",
+    topicLabel: "Mua b\xE1n xe",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o khi x\xF3a h\u1ED3 s\u01A1 xe kh\u1ECFi h\u1EC7 th\u1ED1ng."
+  },
+  // 2. Khách hàng (TOPIC_CUSTOMERS)
+  "customer_request.created": {
+    eventType: "customer_request.created",
+    topicKey: "customers",
+    topicLabel: "KH\xC1CH T\xCCM XE",
+    entityType: "vehicle_request",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: false,
+    description: "Th\xF4ng b\xE1o khi c\xF3 y\xEAu c\u1EA7u t\xECm xe m\u1EDBi t\u1EEB kh\xE1ch (kh\xF4ng g\u1ED3m S\u0110T/visa)."
+  },
+  // 3. Nhân viên (TOPIC_STAFF)
+  "attendance.clock_in": {
+    eventType: "attendance.clock_in",
+    topicKey: "staff",
+    topicLabel: "NH\xC2N VI\xCAN",
+    entityType: "attendance",
+    defaultEnabled: true,
+    defaultSoundMode: "silent",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o nh\xE2n vi\xEAn ch\u1EA5m c\xF4ng v\xE0o ca."
+  },
+  "attendance.clock_out": {
+    eventType: "attendance.clock_out",
+    topicKey: "staff",
+    topicLabel: "NH\xC2N VI\xCAN",
+    entityType: "attendance",
+    defaultEnabled: true,
+    defaultSoundMode: "silent",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o nh\xE2n vi\xEAn ch\u1EA5m c\xF4ng tan ca."
+  },
+  "task.overdue": {
+    eventType: "task.overdue",
+    topicKey: "staff",
+    topicLabel: "NH\xC2N VI\xCAN",
+    entityType: "task",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o c\xF4ng vi\u1EC7c/nhi\u1EC7m v\u1EE5 b\u1ECB qu\xE1 h\u1EA1n."
+  },
+  "checksheet.completed": {
+    eventType: "checksheet.completed",
+    topicKey: "staff",
+    topicLabel: "NH\xC2N VI\xCAN",
+    entityType: "check_sheet",
+    defaultEnabled: true,
+    defaultSoundMode: "silent",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o ho\xE0n t\u1EA5t phi\u1EBFu ki\u1EC3m tra xe \u0111\u1EA7u v\xE0o/\u0111\u1EA7u ra."
+  },
+  "account.pending_approval": {
+    eventType: "account.pending_approval",
+    topicKey: "staff",
+    topicLabel: "NH\xC2N VI\xCAN",
+    entityType: "user",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Th\xF4ng b\xE1o c\xF3 t\xE0i kho\u1EA3n nh\xE2n vi\xEAn m\u1EDBi \u0111\u0103ng k\xFD ch\u1EDD Admin duy\u1EC7t."
+  },
+  // 4. Nhắc nhở (TOPIC_REMINDERS)
+  "reminder.songnung_expiring": {
+    eventType: "reminder.songnung_expiring",
+    topicKey: "reminders",
+    topicLabel: "NH\u1EAEC NH\u1EDE",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Nh\u1EAFc nh\u1EDF xe s\u1EAFp \u0111\u1EBFn h\u1EA1n Song n\u01B0ng."
+  },
+  "reminder.inspection_expiring": {
+    eventType: "reminder.inspection_expiring",
+    topicKey: "reminders",
+    topicLabel: "NH\u1EAEC NH\u1EDE",
+    entityType: "vehicle",
+    defaultEnabled: true,
+    defaultSoundMode: "normal",
+    respectsQuietHours: true,
+    description: "Nh\u1EAFc nh\u1EDF xe s\u1EAFp \u0111\u1EBFn h\u1EA1n \u0111\u0103ng ki\u1EC3m."
+  },
+  // 5. Báo cáo (TOPIC_REPORTS)
+  "report.daily": {
+    eventType: "report.daily",
+    topicKey: "reports",
+    topicLabel: "B\xC1O C\xC1O",
+    entityType: "daily_report",
+    defaultEnabled: true,
+    defaultSoundMode: "silent",
+    respectsQuietHours: true,
+    description: "B\xE1o c\xE1o t\u1ED5ng h\u1EE3p v\u1EADn h\xE0nh cu\u1ED1i ng\xE0y."
+  }
+};
+var ALL_NOTIFICATION_EVENTS = Object.keys(EVENT_REGISTRY);
+function isRegisteredEventType(eventType) {
+  return Object.prototype.hasOwnProperty.call(EVENT_REGISTRY, eventType);
+}
+function getEventDefinition(eventType) {
+  const def = EVENT_REGISTRY[eventType];
+  if (!def) {
+    throw new Error(`Unregistered notification event type: ${String(eventType)}`);
+  }
+  return def;
+}
+var BLOCKED_PAYLOAD_KEYS = /* @__PURE__ */ new Set([
+  "phone",
+  "phonenumber",
+  "phoneraw",
+  "phonenormalized",
+  "tel",
+  "visa",
+  "visatype",
+  "othervisa",
+  "customvisa",
+  "fullname",
+  "customername",
+  "customernote",
+  "othernotes",
+  "email",
+  "password",
+  "passwordhash",
+  "jwt",
+  "token",
+  "bottoken",
+  "secret",
+  "authorization",
+  "cookie",
+  "address",
+  "base64",
+  "imagebase64",
+  "imagedata",
+  "avatar"
+]);
+function sanitizeValue(value, depth = 0) {
+  if (depth > 4 || value === void 0 || value === null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (/^data:image\//i.test(trimmed) || trimmed.length > 500 && /^[A-Za-z0-9+/=]+$/.test(trimmed)) {
+      return "[OMITTED_BINARY]";
+    }
+    return trimmed.length > 400 ? `${trimmed.slice(0, 397)}...` : trimmed;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "boolean") return value;
+  if (Array.isArray(value)) {
+    return value.slice(0, 20).map((item) => sanitizeValue(item, depth + 1));
+  }
+  if (typeof value === "object") {
+    const cleanObj = {};
+    for (const [k, v] of Object.entries(value)) {
+      const normalizedKey = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (BLOCKED_PAYLOAD_KEYS.has(normalizedKey)) continue;
+      cleanObj[k] = sanitizeValue(v, depth + 1);
+    }
+    return cleanObj;
+  }
+  return String(value).slice(0, 200);
+}
+function sanitizeNotificationPayload(rawPayload) {
+  const sanitized = sanitizeValue(rawPayload, 0);
+  const result = sanitized && typeof sanitized === "object" && !Array.isArray(sanitized) ? sanitized : {};
+  const byteSize = Buffer.byteLength(JSON.stringify(result), "utf8");
+  if (byteSize > 8e3) {
+    throw new Error(`Notification payload exceeds minimal 8KB limit (${byteSize} bytes)`);
+  }
+  return result;
+}
+
+// gara-bot-server/src/notifications/notificationSettings.service.ts
+function isNotificationHubEnabled(env = process.env) {
+  return env.ENABLE_TELEGRAM_NOTIFICATION_HUB === "true";
+}
+var DEFAULT_NOTIFICATION_SETTINGS = {
+  id: 1,
+  enabled: true,
+  silentHoursEnabled: false,
+  silentStartHour: 22,
+  silentEndHour: 7,
+  defaultSoundMode: "normal",
+  timezone: "Asia/Seoul",
+  eventConfigs: {}
+};
+async function getNotificationSettings(db = getDatabasePool()) {
+  const res = await db.query(
+    `SELECT id, enabled, silent_hours_enabled, silent_start_hour, silent_end_hour,
+            default_sound_mode, timezone, event_configs, updated_at
+     FROM public.notification_settings
+     WHERE id = 1`
+  );
+  const row = res.rows[0];
+  if (!row) {
+    return { ...DEFAULT_NOTIFICATION_SETTINGS };
+  }
+  return {
+    id: Number(row.id),
+    enabled: Boolean(row.enabled),
+    silentHoursEnabled: Boolean(row.silent_hours_enabled),
+    silentStartHour: Number(row.silent_start_hour ?? 22),
+    silentEndHour: Number(row.silent_end_hour ?? 7),
+    defaultSoundMode: row.default_sound_mode || "normal",
+    timezone: row.timezone || "Asia/Seoul",
+    eventConfigs: row.event_configs && typeof row.event_configs === "object" ? row.event_configs : {},
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : void 0
+  };
+}
+function isEventEnabledInSettings(eventType, settings) {
+  if (!settings.enabled) return false;
+  const override = settings.eventConfigs?.[eventType];
+  if (override && typeof override.enabled === "boolean") {
+    return override.enabled;
+  }
+  return getEventDefinition(eventType).defaultEnabled;
+}
+function getHourInTimezone(date, timeZone) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hour12: false,
+      timeZone
+    }).formatToParts(date);
+    const hourStr = parts.find((p) => p.type === "hour")?.value;
+    const h = Number(hourStr);
+    if (Number.isFinite(h)) return h === 24 ? 0 : h;
+  } catch {
+  }
+  return (date.getUTCHours() + 9) % 24;
+}
+function isWithinSilentHours(settings, now = /* @__PURE__ */ new Date()) {
+  if (!settings.silentHoursEnabled) return false;
+  const hour = getHourInTimezone(now, settings.timezone || "Asia/Seoul");
+  const start = settings.silentStartHour;
+  const end = settings.silentEndHour;
+  if (start === end) return false;
+  if (start < end) {
+    return hour >= start && hour < end;
+  }
+  return hour >= start || hour < end;
+}
+function resolveSilentDelivery(eventType, settings, now = /* @__PURE__ */ new Date()) {
+  const def = getEventDefinition(eventType);
+  const override = settings.eventConfigs?.[eventType];
+  if (override?.soundMode === "silent") {
+    return { disableNotification: true, reason: "event_silent_override" };
+  }
+  if (override?.soundMode === "normal") {
+    const useQuiet = override.respectQuietHours ?? def.respectsQuietHours;
+    if (useQuiet && isWithinSilentHours(settings, now)) {
+      return { disableNotification: true, reason: "quiet_hours" };
+    }
+    return { disableNotification: false, reason: "event_normal_override" };
+  }
+  if (settings.defaultSoundMode === "silent" || def.defaultSoundMode === "silent") {
+    return { disableNotification: true, reason: "default_silent" };
+  }
+  if ((settings.defaultSoundMode === "respect_quiet_hours" || def.respectsQuietHours) && isWithinSilentHours(settings, now)) {
+    return { disableNotification: true, reason: "quiet_hours" };
+  }
+  return { disableNotification: false, reason: "normal" };
+}
+
+// gara-bot-server/src/notifications/telegramTransport.ts
+function sanitizeTelegramError(raw, secretToken) {
+  let msg = String(raw ?? "unknown_error").trim();
+  if (secretToken && secretToken.length >= 6) {
+    msg = msg.split(secretToken).join("[REDACTED]");
+  }
+  msg = msg.replace(/bot\d+:[A-Za-z0-9_-]+/gi, "bot[REDACTED]");
+  msg = msg.replace(/\d{8,12}:[A-Za-z0-9_-]{20,}/g, "[REDACTED_TOKEN]");
+  msg = msg.replace(/\b01[016789][-\s]?\d{3,4}[-\s]?\d{4}\b/g, "[REDACTED_PHONE]");
+  msg = msg.replace(/\s+/g, " ");
+  return msg.length > 180 ? `${msg.slice(0, 177)}...` : msg;
+}
+var FetchTelegramTransport = class {
+  defaultTimeoutMs;
+  constructor(defaultTimeoutMs = 1e4) {
+    this.defaultTimeoutMs = defaultTimeoutMs;
+  }
+  async sendMessage(input) {
+    if (!input.botToken) {
+      return {
+        outcome: "permanent_error",
+        httpStatus: 401,
+        errorCode: "bot_token_missing"
+      };
+    }
+    if (!Number.isSafeInteger(input.chatId) || input.chatId >= 0) {
+      return {
+        outcome: "permanent_error",
+        httpStatus: 400,
+        errorCode: "invalid_chat_id"
+      };
+    }
+    if (!Number.isSafeInteger(input.messageThreadId) || input.messageThreadId <= 1) {
+      return {
+        outcome: "permanent_error",
+        httpStatus: 400,
+        errorCode: "invalid_topic_id"
+      };
+    }
+    const controller = new AbortController();
+    const timeoutMs = input.timeoutMs ?? this.defaultTimeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const bodyPayload = {
+      chat_id: input.chatId,
+      message_thread_id: input.messageThreadId,
+      text: input.text,
+      parse_mode: input.parseMode,
+      disable_notification: input.disableNotification,
+      disable_web_page_preview: true
+    };
+    if (input.inlineButton) {
+      bodyPayload.reply_markup = {
+        inline_keyboard: [[{ text: input.inlineButton.text, url: input.inlineButton.url }]]
+      };
+    }
+    try {
+      const url = `https://api.telegram.org/bot${input.botToken}/sendMessage`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+        signal: controller.signal
+      });
+      const httpStatus = response.status;
+      let parsed = null;
+      try {
+        parsed = await response.json();
+      } catch {
+        parsed = null;
+      }
+      if (response.ok && parsed?.ok === true && parsed?.result?.message_id) {
+        return {
+          outcome: "sent",
+          httpStatus: 200,
+          messageId: Number(parsed.result.message_id)
+        };
+      }
+      if (httpStatus === 429) {
+        const retryAfterRaw = Number(parsed?.parameters?.retry_after);
+        const retryAfterSeconds = Number.isFinite(retryAfterRaw) && retryAfterRaw > 0 ? Math.ceil(retryAfterRaw) : 30;
+        return {
+          outcome: "rate_limited",
+          httpStatus: 429,
+          retryAfterSeconds,
+          errorCode: `tg_429_retry_after_${retryAfterSeconds}`
+        };
+      }
+      const description = sanitizeTelegramError(
+        parsed?.description || `http_${httpStatus}`,
+        input.botToken
+      );
+      if (httpStatus >= 400 && httpStatus < 500) {
+        return {
+          outcome: "permanent_error",
+          httpStatus,
+          errorCode: `tg_${httpStatus}:${description}`.slice(0, 180)
+        };
+      }
+      return {
+        outcome: "transient_error",
+        httpStatus,
+        errorCode: `tg_${httpStatus}:${description}`.slice(0, 180)
+      };
+    } catch (err) {
+      if (err?.name === "AbortError" || /timeout|aborted/i.test(String(err?.message || ""))) {
+        return {
+          outcome: "uncertain",
+          httpStatus: null,
+          errorCode: "telegram_response_timeout"
+        };
+      }
+      return {
+        outcome: "transient_error",
+        httpStatus: null,
+        errorCode: sanitizeTelegramError(err?.code || err?.message || "network_error", input.botToken)
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
+
+// gara-bot-server/src/notifications/notificationDispatcher.ts
+function buildDeterministicIdempotencyKey(eventType, entityId, revisionToken) {
+  const base = revisionToken ? `${eventType}:${entityId}:${revisionToken}` : `${eventType}:${entityId}`;
+  if (base.length >= 8 && base.length <= 150 && /^[A-Za-z0-9._:-]+$/.test(base)) {
+    return base;
+  }
+  return `nh_${crypto.createHash("sha256").update(base).digest("hex").slice(0, 48)}`;
+}
+async function enqueueNotification(input, options = {}) {
+  if (!isNotificationHubEnabled(options.env)) {
+    return {
+      enqueued: false,
+      deduplicated: false,
+      skippedReason: "hub_disabled"
+    };
+  }
+  if (!isRegisteredEventType(input.eventType)) {
+    throw new Error(`Unsupported notification event type: ${String(input.eventType)}`);
+  }
+  const def = getEventDefinition(input.eventType);
+  const cleanEntityId = String(input.entityId || "").trim();
+  if (!cleanEntityId) {
+    throw new Error(`Missing entityId for notification event ${input.eventType}`);
+  }
+  const sanitizedPayload = sanitizeNotificationPayload(input.payload || {});
+  const idempotencyKey = (input.idempotencyKey?.trim() || buildDeterministicIdempotencyKey(input.eventType, cleanEntityId)).slice(0, 160);
+  if (idempotencyKey.length < 8) {
+    throw new Error("idempotencyKey must be at least 8 characters");
+  }
+  const maxAttempts = Math.min(20, Math.max(1, Math.floor(input.maxAttempts ?? 5)));
+  const delaySeconds = Math.max(0, Math.floor(input.delaySeconds ?? 0));
+  const executor = options.tx ?? options.db ?? getDatabasePool();
+  const res = await executor.query(
+    `INSERT INTO public.notification_outbox (
+       event_type, topic_key, entity_type, entity_id, payload,
+       idempotency_key, status, max_attempts, next_retry_at
+     )
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'pending', $7, now() + ($8 * interval '1 second'))
+     ON CONFLICT (idempotency_key) DO NOTHING
+     RETURNING id, idempotency_key`,
+    [
+      input.eventType,
+      def.topicKey,
+      input.entityType || def.entityType,
+      cleanEntityId,
+      JSON.stringify(sanitizedPayload),
+      idempotencyKey,
+      maxAttempts,
+      delaySeconds
+    ]
+  );
+  if (res.rows.length === 0) {
+    return {
+      enqueued: false,
+      deduplicated: true,
+      idempotencyKey
+    };
+  }
+  return {
+    enqueued: true,
+    deduplicated: false,
+    outboxId: res.rows[0].id,
+    idempotencyKey: res.rows[0].idempotency_key
+  };
+}
+var recentOutboxMisses = [];
+var totalOutboxMissCount = 0;
+function recordOutboxMiss(input, err) {
+  totalOutboxMissCount += 1;
+  const miss = {
+    eventType: input.eventType,
+    entityId: String(input.entityId || "unknown").slice(0, 80),
+    pgCode: typeof err?.code === "string" ? err.code : null,
+    errorCode: sanitizeTelegramError(err?.message || "outbox_enqueue_failed"),
+    occurredAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  recentOutboxMisses.push(miss);
+  if (recentOutboxMisses.length > 50) recentOutboxMisses.shift();
+  console.error("[NotificationHub:OUTBOX_MISSED]", JSON.stringify(miss));
+}
+async function enqueueNotificationSafely(input, options = {}) {
+  if (!isNotificationHubEnabled(options.env)) {
+    return {
+      enqueued: false,
+      deduplicated: false,
+      skippedReason: "hub_disabled"
+    };
+  }
+  const tx = options.tx;
+  if (!tx) {
+    try {
+      return await enqueueNotification(input, options);
+    } catch (err) {
+      recordOutboxMiss(input, err);
+      return null;
+    }
+  }
+  const spName = "sp_vt_notif_outbox";
+  try {
+    await tx.query(`SAVEPOINT ${spName}`);
+    const result = await enqueueNotification(input, options);
+    await tx.query(`RELEASE SAVEPOINT ${spName}`);
+    return result;
+  } catch (err) {
+    await tx.query(`ROLLBACK TO SAVEPOINT ${spName}`).catch(() => {
+    });
+    recordOutboxMiss(input, err);
+    return null;
+  }
+}
+
+// gara-bot-server/src/services/auth.service.ts
+function signAuthToken(user) {
+  const payload = {
+    id: user.id,
+    email: user.email,
+    name: user.name
+  };
+  return jwt2.sign(payload, config.jwt.secret, {
+    algorithm: "HS256",
+    expiresIn: config.jwt.expiresIn
+  });
+}
+function verifyAuthToken(token) {
+  return jwt2.verify(token, config.jwt.secret);
+}
+async function login(rawEmail, rawPassword, clientIp) {
+  const normalizedEmail = (rawEmail || "").trim().toLowerCase();
+  const rateLimitStatus = await checkLoginRateLimit(clientIp, normalizedEmail);
+  if (rateLimitStatus.blocked) {
+    const minutesLeft = Math.ceil(rateLimitStatus.retryAfterSeconds / 60);
+    return {
+      ok: false,
+      statusCode: 429,
+      error: "too_many_requests",
+      message: `Qu\xE1 nhi\u1EC1u l\u1EA7n th\u1EED \u0111\u0103ng nh\u1EADp th\u1EA5t b\u1EA1i. Vui l\xF2ng th\u1EED l\u1EA1i sau ${minutesLeft} ph\xFAt.`
+    };
+  }
+  let userRow = null;
+  try {
+    const result = await query(
+      `SELECT id, name, email, role, status, disabled, password_hash, phone, avatar
+       FROM users
+       WHERE LOWER(TRIM(email)) = $1
+       LIMIT 1;`,
+      [normalizedEmail]
+    );
+    if (result.rows.length > 0) {
+      userRow = result.rows[0];
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "database_error",
+      message: "L\u1ED7i truy v\u1EA5n c\u01A1 s\u1EDF d\u1EEF li\u1EC7u khi \u0111\u0103ng nh\u1EADp."
+    };
+  }
+  if (!userRow) {
+    await recordFailedLogin(clientIp, normalizedEmail);
+    return {
+      ok: false,
+      statusCode: 401,
+      error: "invalid_credentials",
+      message: "Email ho\u1EB7c m\u1EADt kh\u1EA9u kh\xF4ng \u0111\xFAng."
+    };
+  }
+  if (userRow.disabled === true) {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: "account_disabled",
+      message: "T\xE0i kho\u1EA3n \u0111\xE3 b\u1ECB v\xF4 hi\u1EC7u h\xF3a. Vui l\xF2ng li\xEAn h\u1EC7 Qu\u1EA3n tr\u1ECB vi\xEAn."
+    };
+  }
+  if (userRow.status === "rejected") {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: "account_rejected",
+      message: "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111\xE3 b\u1ECB t\u1EEB ch\u1ED1i ph\xEA duy\u1EC7t. Vui l\xF2ng li\xEAn h\u1EC7 Qu\u1EA3n tr\u1ECB vi\xEAn."
+    };
+  }
+  if (userRow.status !== "approved") {
+    return {
+      ok: false,
+      statusCode: 403,
+      error: "account_pending",
+      message: "T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111ang ch\u1EDD Admin ph\xEA duy\u1EC7t. B\u1EA1n s\u1EBD c\xF3 th\u1EC3 \u0111\u0103ng nh\u1EADp sau khi \u0111\u01B0\u1EE3c duy\u1EC7t."
+    };
+  }
+  if (!userRow.password_hash) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "password_not_set",
+      message: "T\xE0i kho\u1EA3n ch\u01B0a \u0111\u01B0\u1EE3c thi\u1EBFt l\u1EADp m\u1EADt kh\u1EA9u."
+    };
+  }
+  let isPasswordValid = false;
+  try {
+    isPasswordValid = await bcrypt.compare(rawPassword, userRow.password_hash);
+  } catch (bcryptErr) {
+    console.error("[AuthService] L\u1ED7i khi ki\u1EC3m tra bcrypt hash:", bcryptErr.message);
+  }
+  if (!isPasswordValid) {
+    await recordFailedLogin(clientIp, normalizedEmail);
+    return {
+      ok: false,
+      statusCode: 401,
+      error: "invalid_credentials",
+      message: "Email ho\u1EB7c m\u1EADt kh\u1EA9u kh\xF4ng \u0111\xFAng."
+    };
+  }
+  await clearFailedLogin(clientIp, normalizedEmail);
+  const token = signAuthToken({
+    id: userRow.id,
+    email: userRow.email,
+    name: userRow.name
+  });
+  return {
+    ok: true,
+    statusCode: 200,
+    data: {
+      token,
+      user: {
+        id: userRow.id,
+        name: userRow.name,
+        email: userRow.email,
+        role: userRow.role,
+        status: userRow.status,
+        phone: userRow.phone || null,
+        avatar: userRow.avatar || null
+      }
+    }
+  };
+}
+async function register(fullName, rawEmail, rawPassword, clientIp, userAgent) {
+  const normalizedEmail = (rawEmail || "").trim().toLowerCase();
+  const trimmedName = (fullName || "").trim();
+  if (!trimmedName || trimmedName.length < 2) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "invalid_name",
+      message: "H\u1ECD v\xE0 t\xEAn ph\u1EA3i c\xF3 \xEDt nh\u1EA5t 2 k\xFD t\u1EF1."
+    };
+  }
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!normalizedEmail || !emailRegex.test(normalizedEmail)) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "invalid_email",
+      message: "\u0110\u1ECBnh d\u1EA1ng email kh\xF4ng h\u1EE3p l\u1EC7."
+    };
+  }
+  if (!rawPassword || rawPassword.length < 6) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "weak_password",
+      message: "M\u1EADt kh\u1EA9u ph\u1EA3i c\xF3 \u0111\u1ED9 d\xE0i t\u1ED1i thi\u1EC3u 6 k\xFD t\u1EF1."
+    };
+  }
+  try {
+    const existing = await query(
+      `SELECT id FROM users WHERE LOWER(TRIM(email)) = $1 LIMIT 1;`,
+      [normalizedEmail]
+    );
+    if (existing.rows.length > 0) {
+      return {
+        ok: false,
+        statusCode: 409,
+        error: "email_exists",
+        message: "Email n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng. Vui l\xF2ng \u0111\u0103ng nh\u1EADp ho\u1EB7c s\u1EED d\u1EE5ng email kh\xE1c."
+      };
+    }
+  } catch (err) {
+    console.error("[AuthService] L\u1ED7i ki\u1EC3m tra email t\u1ED3n t\u1EA1i:", err.message);
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "database_error",
+      message: "L\u1ED7i truy v\u1EA5n c\u01A1 s\u1EDF d\u1EEF li\u1EC7u khi ki\u1EC3m tra email."
+    };
+  }
+  let passwordHash;
+  try {
+    passwordHash = await bcrypt.hash(rawPassword, 10);
+  } catch (bcryptErr) {
+    console.error("[AuthService] L\u1ED7i b\u0103m m\u1EADt kh\u1EA9u:", bcryptErr.message);
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "encryption_error",
+      message: "L\u1ED7i h\u1EC7 th\u1ED1ng khi m\xE3 h\xF3a m\u1EADt kh\u1EA9u."
+    };
+  }
+  let newUser;
+  const pool2 = getDatabasePool();
+  const client = await pool2.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(
+      `INSERT INTO users (name, email, password_hash, role, is_admin, status, disabled, created_at, updated_at)
+       VALUES ($1, $2, $3, 'staff'::user_role, false, 'pending'::user_status, false, now(), now())
+       RETURNING id, name, email, role, status, created_at;`,
+      [trimmedName, normalizedEmail, passwordHash]
+    );
+    newUser = result.rows[0];
+    if (newUser?.status === "pending") {
+      await enqueueNotificationSafely(
+        {
+          eventType: "account.pending_approval",
+          entityId: newUser.id,
+          idempotencyKey: `account.pending_approval:${newUser.id}`,
+          payload: {
+            staffName: newUser.name,
+            occurredAt: new Date(newUser.created_at || Date.now()).toISOString()
+          }
+        },
+        { tx: client }
+      );
+    }
+    await client.query("COMMIT");
+  } catch (dbErr) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    console.error("[AuthService] L\u1ED7i t\u1EA1o t\xE0i kho\u1EA3n m\u1EDBi:", dbErr.message);
+    return {
+      ok: false,
+      statusCode: 500,
+      error: "database_error",
+      message: "L\u1ED7i c\u01A1 s\u1EDF d\u1EEF li\u1EC7u khi t\u1EA1o t\xE0i kho\u1EA3n."
+    };
+  } finally {
+    client.release();
+  }
+  await logActivity({
+    userId: newUser.id,
+    action: "register",
+    entityType: "user",
+    entityId: newUser.id,
+    description: `Ng\u01B0\u1EDDi d\xF9ng ${trimmedName} (${normalizedEmail}) \u0111\u0103ng k\xFD t\xE0i kho\u1EA3n m\u1EDBi (ch\u1EDD duy\u1EC7t)`,
+    ipAddress: clientIp || null,
+    userAgent: userAgent || null
+  });
+  return {
+    ok: true,
+    statusCode: 201,
+    message: "\u0110\u0103ng k\xFD th\xE0nh c\xF4ng! T\xE0i kho\u1EA3n c\u1EE7a b\u1EA1n \u0111ang ch\u1EDD Admin ph\xEA duy\u1EC7t. B\u1EA1n s\u1EBD c\xF3 th\u1EC3 \u0111\u0103ng nh\u1EADp sau khi \u0111\u01B0\u1EE3c duy\u1EC7t.",
+    data: {
+      user: {
+        id: newUser.id,
+        name: newUser.name,
+        email: newUser.email,
+        role: newUser.role,
+        status: newUser.status,
+        createdAt: newUser.created_at
+      }
+    }
+  };
+}
+
+// gara-bot-server/src/controllers/auth.controller.ts
+var loginSchema = z2.object({
+  email: z2.string().trim().email("\u0110\u1ECBnh d\u1EA1ng email kh\xF4ng h\u1EE3p l\u1EC7"),
+  password: z2.string().min(1, "Vui l\xF2ng nh\u1EADp m\u1EADt kh\u1EA9u")
+});
+var registerSchema = z2.object({
+  fullName: z2.string().trim().min(2, "H\u1ECD v\xE0 t\xEAn ph\u1EA3i c\xF3 \xEDt nh\u1EA5t 2 k\xFD t\u1EF1").max(100, "H\u1ECD v\xE0 t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
+  email: z2.string().trim().email("\u0110\u1ECBnh d\u1EA1ng email kh\xF4ng h\u1EE3p l\u1EC7"),
+  password: z2.string().min(6, "M\u1EADt kh\u1EA9u ph\u1EA3i c\xF3 t\u1ED1i thi\u1EC3u 6 k\xFD t\u1EF1"),
+  confirmPassword: z2.string().min(1, "Vui l\xF2ng x\xE1c nh\u1EADn m\u1EADt kh\u1EA9u")
+}).refine((data) => data.password === data.confirmPassword, {
+  message: "M\u1EADt kh\u1EA9u x\xE1c nh\u1EADn kh\xF4ng kh\u1EDBp",
+  path: ["confirmPassword"]
+});
+var tokenVerifySchema = z2.object({
+  token: z2.string().min(10, "Token kh\xF4ng h\u1EE3p l\u1EC7")
+});
+async function registerController(req, res) {
+  const { fullName, email, password } = req.body;
+  const forwarded = req.headers["x-forwarded-for"];
+  const clientIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "127.0.0.1";
+  const userAgent = req.headers["user-agent"] || void 0;
+  const result = await register(fullName, email, password, clientIp, userAgent);
+  if (!result.ok) {
+    return res.status(result.statusCode).json({
+      ok: false,
+      error: result.error,
+      message: result.message
+    });
+  }
+  return res.status(result.statusCode).json({
+    ok: true,
+    message: result.message,
+    data: result.data
+  });
+}
+async function loginController(req, res) {
+  const { email, password } = req.body;
+  const forwarded = req.headers["x-forwarded-for"];
+  const clientIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "127.0.0.1";
+  const result = await login(email, password, clientIp);
+  if (!result.ok) {
+    return res.status(result.statusCode).json({
+      ok: false,
+      error: result.error,
+      message: result.message
+    });
+  }
+  return res.status(200).json({
+    ok: true,
+    data: result.data
+  });
+}
+async function getCurrentUser(req, res) {
+  if (!req.user) {
+    return res.status(401).json({
+      ok: false,
+      error: "unauthorized",
+      message: "Kh\xF4ng t\xECm th\u1EA5y phi\xEAn l\xE0m vi\u1EC7c ng\u01B0\u1EDDi d\xF9ng."
+    });
+  }
+  res.json({
+    ok: true,
+    data: {
+      user: {
+        id: req.user.id,
+        name: req.user.name,
+        email: req.user.email,
+        role: req.user.role,
+        status: req.user.status,
+        phone: req.user.phone || null,
+        avatar: req.user.avatar || null
+      }
+    }
+  });
+}
+async function logoutController(req, res) {
+  res.json({
+    ok: true,
+    message: "\u0110\u0103ng xu\u1EA5t th\xE0nh c\xF4ng. Vui l\xF2ng x\xF3a m\xE3 x\xE1c th\u1EF1c (token) \u1EDF ph\xEDa client."
+  });
+}
+async function verifyTokenEndpoint(req, res) {
+  const { token } = req.body;
+  try {
+    const payload = verifyAuthToken(token);
+    res.json({
+      ok: true,
+      data: {
+        valid: true,
+        user: payload
+      }
+    });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      data: {
+        valid: false
+      },
+      error: "invalid_token",
+      message: err.message || "M\xE3 x\xE1c th\u1EF1c kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
+    });
+  }
+}
+
+// gara-bot-server/src/routes/auth.routes.ts
+var router3 = Router3();
+router3.post("/register", validateBody(registerSchema), registerController);
+router3.post("/login", validateBody(loginSchema), loginController);
+router3.get("/me", authenticateJwt, getCurrentUser);
+router3.get("/admin-check", authenticateJwt, requireAdmin, (req, res) => {
+  res.json({
+    ok: true,
+    message: "Quy\u1EC1n Qu\u1EA3n tr\u1ECB vi\xEAn \u0111\xE3 \u0111\u01B0\u1EE3c x\xE1c th\u1EF1c th\xE0nh c\xF4ng.",
+    user: req.user
+  });
+});
+router3.post("/logout", authenticateJwt, logoutController);
+router3.post("/verify", validateBody(tokenVerifySchema), verifyTokenEndpoint);
+var auth_routes_default = router3;
+
+// gara-bot-server/src/routes/positions.routes.ts
+import { Router as Router4 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/positions.controller.ts
+async function getPositions(req, res) {
+  try {
+    const result = await query(`
+      SELECT id, name, sort_order, created_at, updated_at
+      FROM positions
+      ORDER BY sort_order ASC, created_at ASC
+    `);
+    const data = result.rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      order: row.sort_order,
+      sort_order: row.sort_order,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Positions Controller] getPositions error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch v\u1ECB tr\xED b\xE3i \u0111\u1ED7"
+    });
+  }
+}
+async function getPositionById(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, name, sort_order, created_at, updated_at FROM positions WHERE id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y v\u1ECB tr\xED"
+      });
+    }
+    const row = result.rows[0];
+    return res.status(200).json({
+      ok: true,
+      data: {
+        id: row.id,
+        name: row.name,
+        order: row.sort_order,
+        sort_order: row.sort_order,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }
+    });
+  } catch (err) {
+    console.error("[Positions Controller] getPositionById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "L\u1ED7i khi t\xECm v\u1ECB tr\xED"
+    });
+  }
+}
+async function createPosition(req, res) {
+  try {
+    const { name, sort_order, order } = req.body;
+    if (!name || typeof name !== "string" || !name.trim()) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "T\xEAn v\u1ECB tr\xED b\xE3i \u0111\u1ED7 l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    let targetOrder = sort_order ?? order;
+    if (targetOrder === void 0 || targetOrder === null) {
+      const maxOrderRes = await query("SELECT MAX(sort_order) as max_order FROM positions");
+      targetOrder = (maxOrderRes.rows[0]?.max_order ?? -1) + 1;
+    }
+    const insertRes = await query(
+      `INSERT INTO positions (name, sort_order, created_at, updated_at)
+       VALUES ($1, $2, now(), now())
+       RETURNING *`,
+      [name.trim(), Number(targetOrder) || 0]
+    );
+    const row = insertRes.rows[0];
+    return res.status(201).json({
+      ok: true,
+      data: {
+        id: row.id,
+        name: row.name,
+        order: row.sort_order,
+        sort_order: row.sort_order,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }
+    });
+  } catch (err) {
+    console.error("[Positions Controller] createPosition error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o m\u1EDBi v\u1ECB tr\xED b\xE3i \u0111\u1ED7"
+    });
+  }
+}
+async function updatePosition(req, res) {
+  try {
+    const { id } = req.params;
+    const { name, sort_order, order } = req.body;
+    const fields = [];
+    const values = [];
+    if (name !== void 0) {
+      values.push(name.trim());
+      fields.push(`name = $${values.length}`);
+    }
+    const targetOrder = sort_order ?? order;
+    if (targetOrder !== void 0) {
+      values.push(Number(targetOrder));
+      fields.push(`sort_order = $${values.length}`);
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    fields.push("updated_at = now()");
+    values.push(id);
+    const updateRes = await query(
+      `UPDATE positions SET ${fields.join(", ")} WHERE id = $${values.length} RETURNING *`,
+      values
+    );
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y v\u1ECB tr\xED \u0111\u1EC3 c\u1EADp nh\u1EADt"
+      });
+    }
+    const row = updateRes.rows[0];
+    return res.status(200).json({
+      ok: true,
+      data: {
+        id: row.id,
+        name: row.name,
+        order: row.sort_order,
+        sort_order: row.sort_order,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }
+    });
+  } catch (err) {
+    console.error("[Positions Controller] updatePosition error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt v\u1ECB tr\xED b\xE3i \u0111\u1ED7"
+    });
+  }
+}
+async function deletePosition(req, res) {
+  try {
+    const { id } = req.params;
+    const checkVehicles = await query("SELECT count(*) FROM vehicles WHERE position_id = $1", [id]);
+    const vehicleCount = parseInt(checkVehicles.rows[0]?.count || "0", 10);
+    if (vehicleCount > 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "position_in_use",
+        message: `Kh\xF4ng th\u1EC3 x\xF3a v\u1ECB tr\xED n\xE0y v\xEC \u0111ang c\xF3 ${vehicleCount} xe \u0111\u1ED7 t\u1EA1i \u0111\xE2y.`
+      });
+    }
+    const deleteRes = await query("DELETE FROM positions WHERE id = $1 RETURNING id, name", [id]);
+    if (deleteRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y v\u1ECB tr\xED \u0111\u1EC3 x\xF3a"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      message: `\u0110\xE3 x\xF3a v\u1ECB tr\xED ${deleteRes.rows[0].name} th\xE0nh c\xF4ng`
+    });
+  } catch (err) {
+    console.error("[Positions Controller] deletePosition error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a v\u1ECB tr\xED b\xE3i \u0111\u1ED7"
+    });
+  }
+}
+async function reorderPositions(req, res) {
+  try {
+    const { items } = req.body;
+    if (!Array.isArray(items)) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "items ph\u1EA3i l\xE0 m\u1EA3ng { id, sort_order }"
+      });
+    }
+    for (const item of items) {
+      if (item.id && typeof item.sort_order === "number") {
+        await query("UPDATE positions SET sort_order = $1, updated_at = now() WHERE id = $2", [
+          item.sort_order,
+          item.id
+        ]);
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 c\u1EADp nh\u1EADt th\u1EE9 t\u1EF1 v\u1ECB tr\xED th\xE0nh c\xF4ng"
+    });
+  } catch (err) {
+    console.error("[Positions Controller] reorderPositions error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 s\u1EAFp x\u1EBFp l\u1EA1i v\u1ECB tr\xED"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/positions.routes.ts
+var router4 = Router4();
+router4.get("/", authenticateJwt, requireStaffOrAdmin, getPositions);
+router4.get("/:id", authenticateJwt, requireStaffOrAdmin, getPositionById);
+router4.post("/", authenticateJwt, requireStaffOrAdmin, createPosition);
+router4.put("/reorder", authenticateJwt, requireStaffOrAdmin, reorderPositions);
+router4.put("/:id", authenticateJwt, requireStaffOrAdmin, updatePosition);
+router4.delete("/:id", authenticateJwt, requireStaffOrAdmin, deletePosition);
+var positions_routes_default = router4;
+
+// gara-bot-server/src/routes/vehicles.routes.ts
+import { Router as Router5 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/vehicles.controller.ts
+import crypto2 from "node:crypto";
+function fuelTypeFromDb(value) {
+  if (typeof value !== "string" || !value.trim()) return void 0;
+  const aliases = {
+    gasoline: "X\u0103ng",
+    diesel: "D\u1EA7u",
+    lpg: "Ga",
+    hybrid: "Hybrid",
+    electric: "\u0110i\u1EC7n"
+  };
+  return aliases[value.trim().toLowerCase()] ?? value.trim();
+}
+function mapVehicleRow(v, images = [], documents = [], thumbnails = {}) {
+  return {
+    id: v.id,
+    plate: v.plate,
+    model: v.model,
+    brand: v.brand ?? void 0,
+    year: v.year ?? void 0,
+    fuelType: fuelTypeFromDb(v.fuel_type),
+    fuel_type: v.fuel_type,
+    displacement: v.displacement ?? void 0,
+    mileage: v.mileage ?? void 0,
+    color: v.color ?? void 0,
+    costPrice: v.cost_price ? Number(v.cost_price) : 0,
+    cost_price: v.cost_price ? Number(v.cost_price) : 0,
+    sellPrice: v.sell_price ? Number(v.sell_price) : 0,
+    sell_price: v.sell_price ? Number(v.sell_price) : 0,
+    status: v.status,
+    positionId: v.position_id ?? null,
+    position_id: v.position_id ?? null,
+    assigneeId: v.assignee_id ?? null,
+    assignee_id: v.assignee_id ?? null,
+    note: v.note ?? "",
+    images,
+    thumbnails,
+    documents,
+    createdAt: v.created_at,
+    created_at: v.created_at,
+    updatedAt: v.updated_at,
+    updated_at: v.updated_at,
+    soldDate: v.sold_date ?? void 0,
+    sold_date: v.sold_date ?? void 0,
+    yardPosition: v.yard_position ?? void 0,
+    yard_position: v.yard_position ?? void 0,
+    imagesDeletedAt: v.images_deleted_at ?? void 0,
+    songNungExpiryDate: normalizeDateToYYYYMMDD(v.song_nung_expiry_date),
+    registrationExpiryDate: normalizeDateToYYYYMMDD(v.registration_expiry_date),
+    isPublic: v.is_public ?? false,
+    isComingSoon: v.is_coming_soon ?? false,
+    is_coming_soon: v.is_coming_soon ?? false,
+    publicSortOrder: v.public_sort_order ?? null,
+    options: v.options ?? void 0,
+    optionsChecked: v.options_checked ?? null
+  };
+}
+function isThumbnailKeyOrUrl(value) {
+  const p = String(value || "");
+  return p.includes("_thumb_") || p.includes("/thumb_") || p.startsWith("thumb_");
+}
+function isPermanentHttpUrl(value) {
+  return typeof value === "string" && (value.startsWith("http://") || value.startsWith("https://"));
+}
+async function resolveCoverImageUrls(imagesRows) {
+  const imagesByVehicle = {};
+  const thumbnailsByVehicle = {};
+  const thumbByVehicle = /* @__PURE__ */ new Map();
+  const physicalRows = [];
+  for (const row of imagesRows) {
+    if (isThumbnailKeyOrUrl(row.path || row.url)) {
+      const list = thumbByVehicle.get(row.vehicle_id) ?? [];
+      list.push(row);
+      thumbByVehicle.set(row.vehicle_id, list);
+    } else {
+      physicalRows.push(row);
+    }
+  }
+  const coverIndexSet = /* @__PURE__ */ new Set();
+  const seenVehicle = /* @__PURE__ */ new Set();
+  physicalRows.forEach((row, idx) => {
+    if (!seenVehicle.has(row.vehicle_id)) {
+      seenVehicle.add(row.vehicle_id);
+      coverIndexSet.add(idx);
+    }
+  });
+  const signedCache = /* @__PURE__ */ new Map();
+  const signKeyOnce = async (key) => {
+    if (signedCache.has(key)) return signedCache.get(key);
+    const res = await generatePresignedDownloadUrl("images", key);
+    signedCache.set(key, res.url);
+    return res.url;
+  };
+  await Promise.all(
+    physicalRows.map(async (img, idx) => {
+      const vid = img.vehicle_id;
+      let displayUrl = img.url;
+      let thumbRaw = img.thumbnail ?? null;
+      if (!thumbRaw) {
+        const vehThumbs = thumbByVehicle.get(vid);
+        if (vehThumbs && vehThumbs.length > 0) {
+          const origBase = String(img.path || "").split("/").pop() || "";
+          const matched = vehThumbs.find((t) => origBase && String(t.path || "").includes(origBase));
+          if (matched) thumbRaw = matched.path || matched.url;
+        }
+      }
+      if (coverIndexSet.has(idx) && isR2Configured()) {
+        const origKey = img.path || (!isPermanentHttpUrl(img.url) ? img.url : "");
+        const isLegacySupabase = typeof img.url === "string" && img.url.includes(".supabase.co");
+        if (origKey && !isLegacySupabase) {
+          try {
+            displayUrl = await signKeyOnce(origKey);
+          } catch (err) {
+            console.warn("[Vehicles Controller] Failed to sign cover image:", err.message);
+          }
+        }
+        if (thumbRaw && !isPermanentHttpUrl(thumbRaw)) {
+          try {
+            thumbRaw = await signKeyOnce(thumbRaw);
+          } catch (err) {
+            console.warn("[Vehicles Controller] Failed to sign cover thumbnail:", err.message);
+            thumbRaw = null;
+          }
+        }
+      }
+      if (!imagesByVehicle[vid]) imagesByVehicle[vid] = [];
+      imagesByVehicle[vid].push(displayUrl);
+      const finalThumb = thumbRaw || (isPermanentHttpUrl(displayUrl) ? displayUrl : null);
+      if (finalThumb) {
+        if (!thumbnailsByVehicle[vid]) thumbnailsByVehicle[vid] = {};
+        thumbnailsByVehicle[vid][displayUrl] = finalThumb;
+      }
+    })
+  );
+  return { imagesByVehicle, thumbnailsByVehicle };
+}
+async function getVehicles(req, res) {
+  try {
+    const { status, search } = req.query;
+    let sql = "SELECT * FROM vehicles";
+    const params = [];
+    const conditions = [];
+    if (status && typeof status === "string" && status !== "all") {
+      params.push(status);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (search && typeof search === "string" && search.trim()) {
+      params.push(`%${search.trim()}%`);
+      conditions.push(`(plate ILIKE $${params.length} OR model ILIKE $${params.length})`);
+    }
+    if (conditions.length > 0) {
+      sql += " WHERE " + conditions.join(" AND ");
+    }
+    sql += " ORDER BY created_at DESC";
+    const [vehiclesRes, imagesRes, docsRes] = await Promise.all([
+      query(sql, params),
+      query(`
+        SELECT vehicle_id, path, url, thumbnail, sort_order
+        FROM vehicle_images
+        WHERE category = 'vehicle' OR category IS NULL
+        ORDER BY sort_order ASC, created_at ASC
+      `),
+      query(`
+        SELECT vehicle_id, url, sort_order
+        FROM vehicle_documents
+        ORDER BY sort_order ASC
+      `)
+    ]);
+    const { imagesByVehicle, thumbnailsByVehicle } = await resolveCoverImageUrls(imagesRes.rows);
+    const docsByVehicle = {};
+    for (const doc of docsRes.rows) {
+      const vid = doc.vehicle_id;
+      if (!docsByVehicle[vid]) docsByVehicle[vid] = [];
+      docsByVehicle[vid].push(doc.url);
+    }
+    const data = vehiclesRes.rows.map(
+      (row) => mapVehicleRow(
+        row,
+        imagesByVehicle[row.id] ?? [],
+        docsByVehicle[row.id] ?? [],
+        thumbnailsByVehicle[row.id] ?? {}
+      )
+    );
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] getVehicles error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe t\u1EEB Neon"
+    });
+  }
+}
+async function getVehicleById(req, res) {
+  try {
+    const { id } = req.params;
+    const vehicleRes = await query("SELECT * FROM vehicles WHERE id = $1", [id]);
+    if (vehicleRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y xe"
+      });
+    }
+    const [imagesRes, docsRes] = await Promise.all([
+      query(
+        `SELECT vehicle_id, path, url, thumbnail, sort_order FROM vehicle_images WHERE vehicle_id = $1 AND (category = 'vehicle' OR category IS NULL) ORDER BY sort_order ASC, created_at ASC`,
+        [id]
+      ),
+      query(
+        `SELECT vehicle_id, url, sort_order FROM vehicle_documents WHERE vehicle_id = $1 ORDER BY sort_order ASC`,
+        [id]
+      )
+    ]);
+    const { imagesByVehicle, thumbnailsByVehicle } = await resolveCoverImageUrls(imagesRes.rows);
+    const documents = docsRes.rows.map((r) => r.url);
+    const data = mapVehicleRow(
+      vehicleRes.rows[0],
+      imagesByVehicle[id] ?? [],
+      documents,
+      thumbnailsByVehicle[id] ?? {}
+    );
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] getVehicleById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\xECm th\xF4ng tin xe"
+    });
+  }
+}
+async function getVehicleByPlate(req, res) {
+  try {
+    const { plate } = req.params;
+    const vehicleRes = await query(
+      "SELECT * FROM vehicles WHERE plate = $1 ORDER BY created_at DESC LIMIT 1",
+      [plate.trim()]
+    );
+    if (vehicleRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: `Kh\xF4ng t\xECm th\u1EA5y xe bi\u1EC3n s\u1ED1 ${plate}`
+      });
+    }
+    const id = vehicleRes.rows[0].id;
+    const [imagesRes, docsRes] = await Promise.all([
+      query(
+        `SELECT url, thumbnail FROM vehicle_images WHERE vehicle_id = $1 AND (category = 'vehicle' OR category IS NULL) ORDER BY sort_order ASC`,
+        [id]
+      ),
+      query(`SELECT url FROM vehicle_documents WHERE vehicle_id = $1 ORDER BY sort_order ASC`, [id])
+    ]);
+    const images = imagesRes.rows.map((r) => r.url);
+    const thumbnails = {};
+    for (const img of imagesRes.rows) {
+      if (img.thumbnail) thumbnails[img.url] = img.thumbnail;
+    }
+    const documents = docsRes.rows.map((r) => r.url);
+    const data = mapVehicleRow(vehicleRes.rows[0], images, documents, thumbnails);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] getVehicleByPlate error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\xECm xe theo bi\u1EC3n s\u1ED1"
+    });
+  }
+}
+async function createVehicle(req, res) {
+  try {
+    const body = req.body;
+    const {
+      plate,
+      model,
+      brand,
+      year,
+      fuelType,
+      fuel_type,
+      displacement,
+      mileage,
+      color,
+      costPrice,
+      cost_price,
+      sellPrice,
+      sell_price,
+      status = "available",
+      positionId,
+      position_id,
+      assigneeId,
+      assignee_id,
+      note,
+      yardPosition,
+      yard_position,
+      songNungExpiryDate,
+      registrationExpiryDate,
+      options,
+      optionsChecked
+    } = body;
+    if (!plate || !model) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "Bi\u1EC3n s\u1ED1 xe v\xE0 d\xF2ng xe l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    const targetPositionId = positionId ?? position_id ?? null;
+    const targetAssigneeId = assigneeId ?? assignee_id ?? null;
+    const targetCost = costPrice ?? cost_price ?? 0;
+    const targetSell = sellPrice ?? sell_price ?? 0;
+    const targetFuel = fuelType ?? fuel_type ?? null;
+    const targetYard = yardPosition ?? yard_position ?? null;
+    const targetOptions = options ? JSON.stringify(options) : null;
+    const targetOptionsChecked = optionsChecked ?? false;
+    const insertSql = `
+      INSERT INTO vehicles (
+        plate, model, brand, year, fuel_type, displacement, mileage, color,
+        cost_price, sell_price, status, position_id, assignee_id, note,
+        yard_position, song_nung_expiry_date, registration_expiry_date,
+        options, options_checked, created_at, updated_at
+      )
+      VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13, $14,
+        $15, $16, $17,
+        $18, $19, now(), now()
+      )
+      RETURNING *
+    `;
+    const values = [
+      plate.trim(),
+      model.trim(),
+      brand ?? null,
+      year ? Number(year) : null,
+      targetFuel,
+      displacement ?? null,
+      mileage ?? null,
+      color ?? null,
+      Number(targetCost) || 0,
+      Number(targetSell) || 0,
+      status || "available",
+      targetPositionId,
+      targetAssigneeId,
+      note ?? "",
+      targetYard,
+      normalizeDateToYYYYMMDD(songNungExpiryDate),
+      normalizeDateToYYYYMMDD(registrationExpiryDate),
+      targetOptions,
+      targetOptionsChecked
+    ];
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    let created;
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(insertSql, values);
+      created = result.rows[0];
+      if (targetPositionId) {
+        const userId = req.user?.id ?? null;
+        await client.query(
+          `INSERT INTO move_logs (vehicle_id, from_position_id, to_position_id, user_id, created_at)
+             VALUES ($1, NULL, $2, $3, now())`,
+          [created.id, targetPositionId, userId]
+        ).catch((e) => console.error("[Vehicles Controller] Move log error:", e.message));
+      }
+      await enqueueNotificationSafely(
+        {
+          eventType: "vehicle.created",
+          entityId: created.id,
+          idempotencyKey: `vehicle.created:${created.id}`,
+          payload: {
+            model: created.model,
+            plate: created.plate,
+            year: created.year,
+            fuelType: fuelTypeFromDb(created.fuel_type),
+            mileage: created.mileage,
+            costPrice: Number(created.cost_price ?? 0),
+            sellPrice: Number(created.sell_price ?? 0),
+            actorName: req.user?.name || "H\u1EC7 th\u1ED1ng",
+            occurredAt: new Date(created.created_at || Date.now()).toISOString()
+          }
+        },
+        { tx: client }
+      );
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    const data = mapVehicleRow(created, [], [], {});
+    return res.status(201).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] createVehicle error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o m\u1EDBi th\xF4ng tin xe"
+    });
+  }
+}
+async function updateVehicle(req, res) {
+  try {
+    const { id } = req.params;
+    const patch = req.body;
+    const rawIdemHeader = req.headers["idempotency-key"];
+    const headerSuffix = typeof rawIdemHeader === "string" ? rawIdemHeader.trim().replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 60) : "";
+    const fields = [];
+    const values = [];
+    const fieldMap = {
+      plate: "plate",
+      model: "model",
+      brand: "brand",
+      year: "year",
+      fuelType: "fuel_type",
+      fuel_type: "fuel_type",
+      displacement: "displacement",
+      mileage: "mileage",
+      color: "color",
+      costPrice: "cost_price",
+      cost_price: "cost_price",
+      sellPrice: "sell_price",
+      sell_price: "sell_price",
+      status: "status",
+      positionId: "position_id",
+      position_id: "position_id",
+      assigneeId: "assignee_id",
+      assignee_id: "assignee_id",
+      note: "note",
+      soldDate: "sold_date",
+      sold_date: "sold_date",
+      yardPosition: "yard_position",
+      yard_position: "yard_position",
+      songNungExpiryDate: "song_nung_expiry_date",
+      song_nung_expiry_date: "song_nung_expiry_date",
+      registrationExpiryDate: "registration_expiry_date",
+      registration_expiry_date: "registration_expiry_date",
+      isPublic: "is_public",
+      is_public: "is_public",
+      isComingSoon: "is_coming_soon",
+      is_coming_soon: "is_coming_soon",
+      publicSortOrder: "public_sort_order",
+      public_sort_order: "public_sort_order",
+      optionsChecked: "options_checked",
+      options_checked: "options_checked",
+      imagesDeletedAt: "images_deleted_at",
+      images_deleted_at: "images_deleted_at"
+    };
+    for (const [key, col] of Object.entries(fieldMap)) {
+      if (patch[key] !== void 0) {
+        if (!fields.some((f) => f.startsWith(`${col} =`))) {
+          let val = patch[key];
+          if (col === "year" && val !== null) val = Number(val);
+          if ((col === "cost_price" || col === "sell_price") && val !== null) val = Number(val);
+          if ((col === "song_nung_expiry_date" || col === "registration_expiry_date") && val !== null) {
+            val = normalizeDateToYYYYMMDD(val);
+          }
+          values.push(val);
+          fields.push(`${col} = $${values.length}`);
+        }
+      }
+    }
+    if (patch.options !== void 0) {
+      values.push(patch.options ? JSON.stringify(patch.options) : null);
+      fields.push(`options = $${values.length}`);
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 tr\u01B0\u1EDDng d\u1EEF li\u1EC7u n\xE0o c\u1EA7n c\u1EADp nh\u1EADt"
+      });
+    }
+    fields.push("updated_at = now()");
+    values.push(id);
+    const updateSql = `
+      UPDATE vehicles
+      SET ${fields.join(", ")}
+      WHERE id = $${values.length}
+      RETURNING *
+    `;
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    let updated;
+    try {
+      await client.query("BEGIN");
+      const beforeRes = await client.query("SELECT * FROM vehicles WHERE id = $1 FOR UPDATE", [id]);
+      if (beforeRes.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({
+          ok: false,
+          error: "not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y xe \u0111\u1EC3 c\u1EADp nh\u1EADt"
+        });
+      }
+      const before = beforeRes.rows[0];
+      const updateRes = await client.query(updateSql, values);
+      updated = updateRes.rows[0];
+      const actorName = req.user?.name || "H\u1EC7 th\u1ED1ng";
+      const occurredAt = (/* @__PURE__ */ new Date()).toISOString();
+      const transitionNonce = headerSuffix || crypto2.randomUUID().slice(0, 12);
+      const prevStatus = String(before.status || "available");
+      const nextStatus = String(updated.status || "available");
+      const prevCost = Number(before.cost_price ?? 0);
+      const nextCost = Number(updated.cost_price ?? 0);
+      const prevSell = Number(before.sell_price ?? 0);
+      const nextSell = Number(updated.sell_price ?? 0);
+      if (prevStatus !== nextStatus && nextStatus === "deposited") {
+        await enqueueNotificationSafely(
+          {
+            eventType: "vehicle.deposited",
+            entityId: id,
+            idempotencyKey: `vehicle.deposited:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              sellPrice: nextSell,
+              actorName,
+              occurredAt
+            }
+          },
+          { tx: client }
+        );
+      } else if (prevStatus !== nextStatus && nextStatus === "sold") {
+        await enqueueNotificationSafely(
+          {
+            eventType: "vehicle.sold",
+            entityId: id,
+            idempotencyKey: `vehicle.sold:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              costPrice: nextCost,
+              sellPrice: nextSell,
+              soldDate: normalizeDateToYYYYMMDD(updated.sold_date),
+              actorName,
+              occurredAt
+            }
+          },
+          { tx: client }
+        );
+      }
+      if (Number.isFinite(prevCost) && Number.isFinite(nextCost) && prevCost !== nextCost) {
+        await enqueueNotificationSafely(
+          {
+            eventType: "vehicle.purchase_price_changed",
+            entityId: id,
+            idempotencyKey: `vehicle.purchase_price_changed:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              oldPriceKrw: prevCost,
+              newPriceKrw: nextCost,
+              actorName,
+              occurredAt
+            }
+          },
+          { tx: client }
+        );
+      }
+      if (Number.isFinite(prevSell) && Number.isFinite(nextSell) && prevSell !== nextSell) {
+        await enqueueNotificationSafely(
+          {
+            eventType: "vehicle.selling_price_changed",
+            entityId: id,
+            idempotencyKey: `vehicle.selling_price_changed:${id}:${transitionNonce}`,
+            payload: {
+              model: updated.model,
+              plate: updated.plate,
+              oldPriceKrw: prevSell,
+              newPriceKrw: nextSell,
+              actorName,
+              occurredAt
+            }
+          },
+          { tx: client }
+        );
+      }
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    const [imagesRes, docsRes] = await Promise.all([
+      query(
+        `SELECT url, thumbnail FROM vehicle_images WHERE vehicle_id = $1 AND (category = 'vehicle' OR category IS NULL) ORDER BY sort_order ASC`,
+        [id]
+      ),
+      query(`SELECT url FROM vehicle_documents WHERE vehicle_id = $1 ORDER BY sort_order ASC`, [id])
+    ]);
+    const images = imagesRes.rows.map((r) => r.url);
+    const thumbnails = {};
+    for (const img of imagesRes.rows) {
+      if (img.thumbnail) thumbnails[img.url] = img.thumbnail;
+    }
+    const documents = docsRes.rows.map((r) => r.url);
+    const data = mapVehicleRow(updated, images, documents, thumbnails);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] updateVehicle error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt th\xF4ng tin xe"
+    });
+  }
+}
+async function moveVehicle(req, res) {
+  try {
+    const { id } = req.params;
+    const { toPositionId, to_position_id } = req.body;
+    const targetToPositionId = toPositionId ?? to_position_id ?? null;
+    const currentRes = await query("SELECT id, position_id FROM vehicles WHERE id = $1", [id]);
+    if (currentRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y xe"
+      });
+    }
+    const current = currentRes.rows[0];
+    const fromPositionId = current.position_id;
+    const updateRes = await query(
+      `UPDATE vehicles SET position_id = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+      [targetToPositionId, id]
+    );
+    if (fromPositionId !== targetToPositionId && targetToPositionId) {
+      const userId = req.user?.id ?? null;
+      await query(
+        `INSERT INTO move_logs (vehicle_id, from_position_id, to_position_id, user_id, created_at)
+         VALUES ($1, $2, $3, $4, now())`,
+        [id, fromPositionId, targetToPositionId, userId]
+      ).catch((e) => console.error("[Vehicles Controller] Move log insert error:", e.message));
+    }
+    const updated = updateRes.rows[0];
+    const data = mapVehicleRow(updated, [], [], {});
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] moveVehicle error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 di chuy\u1EC3n v\u1ECB tr\xED xe"
+    });
+  }
+}
+function extractR2KeyFromUrlOrPath(val, prefix) {
+  if (!val || typeof val !== "string") return null;
+  const str = val.trim();
+  if (!str) return null;
+  if (str.startsWith("http://") || str.startsWith("https://")) {
+    if (prefix) {
+      const idx = str.indexOf(prefix);
+      if (idx !== -1) {
+        return str.substring(idx).split("?")[0].split("#")[0];
+      }
+    }
+    const match = str.match(/(?:vehicles|documents|checksheets)\/[^?#]+/);
+    if (match) return match[0];
+    return null;
+  }
+  return str.split("?")[0].split("#")[0];
+}
+function collectCheckSheetPhotoKeys(rawPhotos) {
+  const keys = [];
+  if (!rawPhotos) return keys;
+  let parsed = rawPhotos;
+  if (typeof rawPhotos === "string") {
+    try {
+      parsed = JSON.parse(rawPhotos);
+    } catch {
+      const k = extractR2KeyFromUrlOrPath(rawPhotos, "checksheets/");
+      if (k) keys.push(k);
+      return keys;
+    }
+  }
+  function traverse(obj) {
+    if (!obj) return;
+    if (typeof obj === "string") {
+      const k = extractR2KeyFromUrlOrPath(obj, "checksheets/");
+      if (k) keys.push(k);
+    } else if (Array.isArray(obj)) {
+      for (const item of obj) {
+        traverse(item);
+      }
+    } else if (typeof obj === "object") {
+      for (const val of Object.values(obj)) {
+        traverse(val);
+      }
+    }
+  }
+  traverse(parsed);
+  return keys;
+}
+var UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function deleteVehicle(req, res) {
+  try {
+    const { id } = req.params;
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({
+        ok: false,
+        error: "forbidden",
+        message: "Ch\u1EC9 Qu\u1EA3n tr\u1ECB vi\xEAn (Admin) m\u1EDBi c\xF3 quy\u1EC1n x\xF3a v\u0129nh vi\u1EC5n xe v\xE0 d\u1EEF li\u1EC7u li\xEAn quan."
+      });
+    }
+    if (!id || !UUID_REGEX.test(id)) {
+      return res.status(400).json({
+        ok: false,
+        error: "invalid_id",
+        message: "ID xe kh\xF4ng h\u1EE3p l\u1EC7 (y\xEAu c\u1EA7u \u0111\u1ECBnh d\u1EA1ng UUID)."
+      });
+    }
+    const vehicleRes = await query(
+      "SELECT id, plate, model, status FROM vehicles WHERE id = $1",
+      [id]
+    );
+    if (vehicleRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y xe \u0111\u1EC3 x\xF3a trong h\u1EC7 th\u1ED1ng."
+      });
+    }
+    const vehicle = vehicleRes.rows[0];
+    const [imagesRes, docsRes, checkSheetsRes] = await Promise.all([
+      query("SELECT path, thumbnail FROM vehicle_images WHERE vehicle_id = $1", [id]),
+      query("SELECT path FROM vehicle_documents WHERE vehicle_id = $1", [id]),
+      query("SELECT exterior_photos FROM check_sheets WHERE vehicle_id = $1", [id])
+    ]);
+    const r2Targets = [];
+    for (const img of imagesRes.rows) {
+      const origKey = extractR2KeyFromUrlOrPath(img.path, "vehicles/");
+      if (origKey) r2Targets.push({ bucketType: "images", key: origKey });
+      const thumbKey = extractR2KeyFromUrlOrPath(img.thumbnail, "vehicles/");
+      if (thumbKey) r2Targets.push({ bucketType: "images", key: thumbKey });
+    }
+    for (const doc of docsRes.rows) {
+      const docKey = extractR2KeyFromUrlOrPath(doc.path, "documents/");
+      if (docKey) r2Targets.push({ bucketType: "documents", key: docKey });
+    }
+    for (const cs of checkSheetsRes.rows) {
+      const photoKeys = collectCheckSheetPhotoKeys(cs.exterior_photos);
+      for (const pk of photoKeys) {
+        r2Targets.push({ bucketType: "photos", key: pk });
+      }
+    }
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    const deletedCounts = {
+      taskActivityLogs: 0,
+      tasks: 0,
+      checksheetLogs: 0,
+      checkSheets: 0,
+      vehicleImages: 0,
+      vehicleDocuments: 0,
+      moveLogs: 0,
+      vehicleWorkflowLogs: 0,
+      activityLogs: 0,
+      notifications: 0
+    };
+    try {
+      await client.query("BEGIN");
+      const taskLogsRes = await client.query(
+        `DELETE FROM task_activity_logs WHERE task_id IN (SELECT id FROM tasks WHERE vehicle_id = $1)`,
+        [id]
+      );
+      deletedCounts.taskActivityLogs = taskLogsRes.rowCount ?? 0;
+      const tasksRes = await client.query(
+        `DELETE FROM tasks WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.tasks = tasksRes.rowCount ?? 0;
+      const csLogsRes = await client.query(
+        `DELETE FROM checksheet_logs WHERE checksheet_id IN (SELECT id FROM check_sheets WHERE vehicle_id = $1)`,
+        [id]
+      );
+      deletedCounts.checksheetLogs = csLogsRes.rowCount ?? 0;
+      const csRes = await client.query(
+        `DELETE FROM check_sheets WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.checkSheets = csRes.rowCount ?? 0;
+      const imgRes = await client.query(
+        `DELETE FROM vehicle_images WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.vehicleImages = imgRes.rowCount ?? 0;
+      const docRes = await client.query(
+        `DELETE FROM vehicle_documents WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.vehicleDocuments = docRes.rowCount ?? 0;
+      const moveRes = await client.query(
+        `DELETE FROM move_logs WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.moveLogs = moveRes.rowCount ?? 0;
+      const wfRes = await client.query(
+        `DELETE FROM vehicle_workflow_logs WHERE vehicle_id = $1`,
+        [id]
+      );
+      deletedCounts.vehicleWorkflowLogs = wfRes.rowCount ?? 0;
+      const actRes = await client.query(
+        `DELETE FROM activity_logs 
+         WHERE (entity_type = 'vehicle' AND entity_id = $1)
+            OR (metadata->>'vehicle_id' = $1::text)
+            OR (metadata->>'vehicleId' = $1::text)`,
+        [id]
+      );
+      deletedCounts.activityLogs = actRes.rowCount ?? 0;
+      const notifRes = await client.query(
+        `DELETE FROM notifications 
+         WHERE (data->>'vehicle_id' = $1::text)
+            OR (data->>'vehicleId' = $1::text)`,
+        [id]
+      );
+      deletedCounts.notifications = notifRes.rowCount ?? 0;
+      await client.query(`DELETE FROM vehicles WHERE id = $1`, [id]);
+      const adminId = req.user?.id || null;
+      const auditSummary = {
+        vehicleId: id,
+        plate: vehicle.plate,
+        model: vehicle.model,
+        deletedCounts,
+        deletedBy: {
+          id: adminId,
+          name: req.user?.name || "Admin",
+          email: req.user?.email || null
+        },
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await client.query(
+        `INSERT INTO activity_logs (
+          user_id, action, entity_type, entity_id, description, metadata, ip_address, user_agent, created_at
+        ) VALUES ($1, 'delete', 'vehicle', $2, $3, $4, $5, $6, NOW())`,
+        [
+          adminId,
+          id,
+          `Qu\u1EA3n tr\u1ECB vi\xEAn \u0111\xE3 x\xF3a v\u0129nh vi\u1EC5n xe ${vehicle.plate} (${vehicle.model || "Kh\xF4ng r\xF5"}) c\xF9ng to\xE0n b\u1ED9 d\u1EEF li\u1EC7u l\u1ECBch s\u1EED v\xE0 media.`,
+          JSON.stringify(auditSummary),
+          req.ip || null,
+          req.get("user-agent") || null
+        ]
+      );
+      await enqueueNotificationSafely(
+        {
+          eventType: "vehicle.deleted",
+          entityId: id,
+          idempotencyKey: `vehicle.deleted:${id}`,
+          payload: {
+            model: vehicle.model,
+            plate: vehicle.plate,
+            previousStatus: vehicle.status,
+            actorName: req.user?.name || "Admin",
+            occurredAt: (/* @__PURE__ */ new Date()).toISOString()
+          }
+        },
+        { tx: client }
+      );
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK");
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    let r2DeletedCount = 0;
+    let r2ErrorsCount = 0;
+    const r2Errors = [];
+    if (isR2Configured() && r2Targets.length > 0) {
+      const uniqueTargetsMap = /* @__PURE__ */ new Map();
+      for (const target of r2Targets) {
+        if (target.key) {
+          uniqueTargetsMap.set(`${target.bucketType}:${target.key}`, target);
+        }
+      }
+      const uniqueTargets = Array.from(uniqueTargetsMap.values());
+      for (const item of uniqueTargets) {
+        try {
+          await deleteObject(item.bucketType, item.key);
+          r2DeletedCount++;
+        } catch (err) {
+          r2ErrorsCount++;
+          r2Errors.push({ key: item.key, error: err.message || "L\u1ED7i x\xF3a file R2" });
+          console.warn(`[VehicleCascadeDelete] Warning: Kh\xF4ng th\u1EC3 x\xF3a ${item.bucketType}/${item.key} t\u1EEB R2:`, err.message);
+        }
+      }
+    }
+    console.log(`[VehicleCascadeDelete] Successfully deleted vehicle ${vehicle.plate} (${id}):`, {
+      deletedCounts,
+      r2Cleaned: r2DeletedCount,
+      r2Errors: r2ErrorsCount
+    });
+    return res.status(200).json({
+      ok: true,
+      message: `\u0110\xE3 x\xF3a v\u0129nh vi\u1EC5n xe bi\u1EC3n s\u1ED1 ${vehicle.plate} c\xF9ng to\xE0n b\u1ED9 ${deletedCounts.checkSheets} phi\u1EBFu ki\u1EC3m tra, ${deletedCounts.tasks} c\xF4ng vi\u1EC7c v\xE0 c\xE1c file li\xEAn quan th\xE0nh c\xF4ng.`,
+      data: {
+        vehicleId: id,
+        plate: vehicle.plate,
+        deletedCounts,
+        storageCleanup: {
+          totalKeys: r2Targets.length,
+          deletedKeys: r2DeletedCount,
+          errors: r2ErrorsCount,
+          errorDetails: r2Errors.length > 0 ? r2Errors : void 0
+        }
+      }
+    });
+  } catch (err) {
+    console.error("[Vehicles Controller] deleteVehicle error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: err.message || "L\u1ED7i khi x\xF3a xe v\xE0 d\u1EEF li\u1EC7u li\xEAn quan."
+    });
+  }
+}
+
+// gara-bot-server/src/controllers/vehicleWorkflow.controller.ts
+function mapWorkflowRow(r) {
+  return {
+    id: r.id,
+    vehicleId: r.vehicle_id,
+    vehicle_id: r.vehicle_id,
+    status: r.status,
+    createdAt: r.created_at,
+    created_at: r.created_at,
+    createdBy: r.created_by ?? null,
+    created_by: r.created_by ?? null
+  };
+}
+async function getVehicleWorkflowLogs(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, vehicle_id, status, created_at, created_by
+       FROM vehicle_workflow_logs
+       WHERE vehicle_id = $1
+       ORDER BY created_at DESC`,
+      [id]
+    );
+    return res.status(200).json({
+      ok: true,
+      data: result.rows.map(mapWorkflowRow)
+    });
+  } catch (err) {
+    console.error("[VehicleWorkflow Controller] getVehicleWorkflowLogs error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i l\u1ECBch s\u1EED quy tr\xECnh c\u1EE7a xe"
+    });
+  }
+}
+async function addVehicleWorkflowLog(req, res) {
+  try {
+    const { id } = req.params;
+    const { status, createdBy } = req.body;
+    if (!status) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu tr\u1EA1ng th\xE1i quy tr\xECnh"
+      });
+    }
+    const userId = req.user?.id || createdBy || null;
+    const result = await query(
+      `INSERT INTO vehicle_workflow_logs (vehicle_id, status, created_by)
+       VALUES ($1, $2, $3)
+       RETURNING id, vehicle_id, status, created_at, created_by`,
+      [id, status, userId]
+    );
+    return res.status(201).json({
+      ok: true,
+      data: mapWorkflowRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleWorkflow Controller] addVehicleWorkflowLog error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 th\xEAm nh\u1EADt k\xFD quy tr\xECnh"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/vehicles.routes.ts
+var router5 = Router5();
+router5.get("/media-stats", authenticateJwt, requireStaffOrAdmin, getMediaStats);
+router5.get("/website-images", authenticateJwt, requireStaffOrAdmin, getWebsiteImages);
+router5.get("/", authenticateJwt, requireStaffOrAdmin, getVehicles);
+router5.get("/by-plate/:plate", authenticateJwt, requireStaffOrAdmin, getVehicleByPlate);
+router5.patch("/images/:id/order", authenticateJwt, requireStaffOrAdmin, updateVehicleImageOrder);
+router5.patch("/images/:id/category", authenticateJwt, requireStaffOrAdmin, updateVehicleImageCategory);
+router5.patch("/images/:id/expiry", authenticateJwt, requireStaffOrAdmin, updateVehicleImageExpiry);
+router5.delete("/images/:id", authenticateJwt, requireStaffOrAdmin, deleteVehicleImage);
+router5.delete("/documents/:id", authenticateJwt, requireStaffOrAdmin, deleteVehicleDocument);
+router5.get("/:id", authenticateJwt, requireStaffOrAdmin, getVehicleById);
+router5.post("/", authenticateJwt, requireStaffOrAdmin, createVehicle);
+router5.put("/:id", authenticateJwt, requireStaffOrAdmin, updateVehicle);
+router5.patch("/:id", authenticateJwt, requireStaffOrAdmin, updateVehicle);
+router5.post("/:id/move", authenticateJwt, requireStaffOrAdmin, moveVehicle);
+router5.get("/:id/workflow-logs", authenticateJwt, requireStaffOrAdmin, getVehicleWorkflowLogs);
+router5.post("/:id/workflow-logs", authenticateJwt, requireStaffOrAdmin, addVehicleWorkflowLog);
+router5.get("/:id/images", authenticateJwt, requireStaffOrAdmin, getVehicleImages);
+router5.post("/:id/images", authenticateJwt, requireStaffOrAdmin, addVehicleImage);
+router5.get("/:id/documents", authenticateJwt, requireStaffOrAdmin, getVehicleDocuments);
+router5.post("/:id/documents", authenticateJwt, requireStaffOrAdmin, addVehicleDocument);
+router5.delete("/:id/media", authenticateJwt, requireStaffOrAdmin, deleteAllVehicleMedia);
+router5.delete("/:id", authenticateJwt, requireAdmin, deleteVehicle);
+var vehicles_routes_default = router5;
+
+// gara-bot-server/src/routes/checksheets.routes.ts
+import { Router as Router6 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/notifications/checksheetInspector.ts
+var EXTERIOR_SPOTS = [
+  ["frontBumper", "C\u1EA3n tr\u01B0\u1EDBc"],
+  ["rearBumper", "C\u1EA3n sau"],
+  ["leftFender", "C\xE0ng A tr\xE1i"],
+  ["rightFender", "C\xE0ng A ph\u1EA3i"],
+  ["driverDoor", "C\u1EEDa l\xE1i"],
+  ["passengerDoor", "C\u1EEDa ph\u1EE5"],
+  ["rearLeftDoor", "C\u1EEDa sau tr\xE1i"],
+  ["rearRightDoor", "C\u1EEDa sau ph\u1EA3i"]
+];
+var OUT_CHECK_KEYS = [
+  ["camHanhTrinh", "Cam h\xE0nh tr\xECnh"],
+  ["manHinhBluetooth", "M\xE0n h\xECnh, Bluetooth"],
+  ["cameraLui", "Camera l\xF9i"],
+  ["denPhaCot", "\u0110\xE8n (Pha, C\u1ED1t, Phanh)"],
+  ["motorGuongNutBam", "Motor G\u01B0\u01A1ng, N\xFAt b\u1EA5m"],
+  ["cuaSo", "C\u1EEDa s\u1ED5"],
+  ["gheChinhDien", "Gh\u1EBF ch\u1EC9nh \u0111i\u1EC7n"]
+];
+function parseJsonObj(val) {
+  if (!val) return {};
+  if (typeof val === "object" && !Array.isArray(val)) return val;
+  if (typeof val === "string") {
+    try {
+      const p = JSON.parse(val);
+      return p && typeof p === "object" && !Array.isArray(p) ? p : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+function inChoices(value, choices) {
+  return typeof value === "string" && choices.includes(value);
+}
+function isCheckSheetRowComplete(row) {
+  if (!row || !row.type) return false;
+  if (row.type === "in") {
+    const dieuHoa = parseJsonObj(row.input_dieu_hoa);
+    const suoiGhe = parseJsonObj(row.input_suoi_ghe);
+    const tireState = parseJsonObj(row.input_tire_state);
+    const interior = parseJsonObj(row.interior);
+    const exterior = parseJsonObj(row.exterior);
+    if (!inChoices(row.song_nung_result_status, ["draft", "printed", "none"])) return false;
+    if (!inChoices(row.undercarriage_status, ["ok", "slightly_rusty", "very_rusty"])) return false;
+    if (!inChoices(row.key_type, ["smartkey", "mechanical", "both"])) return false;
+    if ((row.key_type === "smartkey" || row.key_type === "both") && !inChoices(row.smartkey_status, ["one", "two", "damaged"])) {
+      return false;
+    }
+    if (!inChoices(row.fuel_level, ["empty", "quarter", "half", "full"])) return false;
+    if (!inChoices(row.screen, ["normal", "android", "broken"])) return false;
+    if (!inChoices(row.rear_camera, ["ok", "blurry", "broken"])) return false;
+    if (!inChoices(row.hipass, ["mirror", "device", "none"])) return false;
+    if (!inChoices(row.rear_sensor, ["ok", "broken", "none"])) return false;
+    if (!inChoices(row.dashcam, ["good", "maybe", "none"])) return false;
+    if (!inChoices(dieuHoa.status, ["good", "need_gas"])) return false;
+    if (!inChoices(suoiGhe.status, ["good", "broken", "none"])) return false;
+    if (!inChoices(tireState.status, ["ok", "error", "none"])) return false;
+    if (!inChoices(row.input_tire_inflated, ["ok", "not_yet"])) return false;
+    if (!inChoices(row.engine_oil_level, ["sufficient", "between_marks", "needs_topup"])) return false;
+    const eqChoices = ["ok", "error", "none"];
+    if (!inChoices(row.input_den_pha_cot, eqChoices)) return false;
+    if (!inChoices(row.input_motor_guong_nut_bam, eqChoices)) return false;
+    if (!inChoices(row.input_cua_so, eqChoices)) return false;
+    if (!inChoices(row.input_ghe_chinh_dien, eqChoices)) return false;
+    const seatChoices = ["good", "dirty", "torn"];
+    if (!inChoices(interior.driverSeat?.condition, seatChoices)) return false;
+    if (!inChoices(interior.passengerSeat?.condition, seatChoices)) return false;
+    if (!inChoices(interior.rearSeat?.condition, seatChoices)) return false;
+    for (const [spotKey] of EXTERIOR_SPOTS) {
+      if (!inChoices(exterior[spotKey]?.condition, ["good", "polish", "dent", "discolor", "touchup"])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (row.type === "out") {
+    const outCheck = parseJsonObj(row.out_check);
+    const outTire = parseJsonObj(row.out_tire_state);
+    if (!inChoices(row.song_nung_result_status, ["draft", "printed", "none"])) return false;
+    if (!inChoices(row.undercarriage_status, ["ok", "slightly_rusty", "very_rusty"])) return false;
+    if (!inChoices(row.out_key_type, ["smartkey", "mechanical", "both"])) return false;
+    if ((row.out_key_type === "smartkey" || row.out_key_type === "both") && !inChoices(row.out_smartkey_status, ["one", "two", "damaged"])) {
+      return false;
+    }
+    if (!inChoices(outCheck.dauMay?.status, ["good", "replacing", "empty"])) return false;
+    if (!inChoices(outCheck.nuocLamMat?.status, ["good", "replacing", "empty"])) return false;
+    if (!inChoices(outCheck.dieuHoa?.status, ["good", "need_gas"])) return false;
+    if (!inChoices(outCheck.suoiGhe?.status, ["good", "broken", "none"])) return false;
+    if (!inChoices(outTire.status, ["ok", "error", "none"])) return false;
+    if (!inChoices(row.output_tire_inflated, ["ok", "not_yet"])) return false;
+    for (const [key] of OUT_CHECK_KEYS) {
+      if (!inChoices(outCheck[key]?.status, ["ok", "error", "none"])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+function extractVerifiedCheckSheetIssues(row) {
+  if (!row) return { issueCount: 0, issueSummary: null };
+  const issues = [];
+  if (row.type === "in") {
+    if (row.screen === "broken") issues.push("M\xE0n h\xECnh h\u1ECFng");
+    if (row.rear_camera === "broken" || row.rear_camera === "blurry") {
+      issues.push(row.rear_camera === "broken" ? "Camera l\xF9i h\u1ECFng" : "Camera l\xF9i m\u1EDD");
+    }
+    if (row.rear_sensor === "broken") issues.push("C\u1EA3m bi\u1EBFn l\xF9i h\u1ECFng");
+    if (row.dashcam === "maybe") issues.push("Cam h\xE0nh tr\xECnh ki\u1EC3m tra l\u1EA1i");
+    const dieuHoa = parseJsonObj(row.input_dieu_hoa);
+    if (dieuHoa.status === "need_gas") issues.push("\u0110i\u1EC1u h\xF2a c\u1EA7n \u0111\u1ED5 ga");
+    const suoiGhe = parseJsonObj(row.input_suoi_ghe);
+    if (suoiGhe.status === "broken") issues.push("S\u01B0\u1EDFi gh\u1EBF h\u1ECFng");
+    const tireState = parseJsonObj(row.input_tire_state);
+    if (tireState.status === "error") issues.push("L\u1ED1p c\xF3 v\u1EA5n \u0111\u1EC1");
+    if (row.input_tire_inflated === "not_yet") issues.push("Ch\u01B0a b\u01A1m l\u1ED1p");
+    if (row.engine_oil_level === "needs_topup") issues.push("Thi\u1EBFu d\u1EA7u m\xE1y");
+    if (row.cabin_air_filter === "dirty") issues.push("L\u1ECDc gi\xF3 cabin b\u1EA9n");
+    if (row.input_den_pha_cot === "error") issues.push("\u0110\xE8n xe l\u1ED7i");
+    if (row.input_motor_guong_nut_bam === "error") issues.push("G\u01B0\u01A1ng/n\xFAt b\u1EA5m l\u1ED7i");
+    if (row.input_cua_so === "error") issues.push("C\u1EEDa s\u1ED5 l\u1ED7i");
+    if (row.input_ghe_chinh_dien === "error") issues.push("Gh\u1EBF ch\u1EC9nh \u0111i\u1EC7n l\u1ED7i");
+    if (row.smartkey_status === "damaged") issues.push("Ch\xECa kh\xF3a h\u1ECFng");
+    if (row.undercarriage_status === "very_rusty") issues.push("G\u1EA7m r\u1EC9 nhi\u1EC1u");
+    else if (row.undercarriage_status === "slightly_rusty") issues.push("G\u1EA7m h\u01A1i r\u1EC9");
+    if (row.input_acquy_soh != null && row.input_acquy_soc != null) {
+      const soh = Number(row.input_acquy_soh);
+      const soc = Number(row.input_acquy_soc);
+      if (Number.isFinite(soh) && Number.isFinite(soc) && (soh < 50 || soc < 50)) {
+        issues.push(`\u1EAEc quy c\u1EA7n s\u1EA1c (SOH ${soh}%, SOC ${soc}%)`);
+      }
+    }
+    const interior = parseJsonObj(row.interior);
+    let dirtySeats = 0;
+    let tornSeats = 0;
+    for (const sKey of ["driverSeat", "passengerSeat", "rearSeat"]) {
+      if (interior[sKey]?.condition === "dirty") dirtySeats += 1;
+      if (interior[sKey]?.condition === "torn") tornSeats += 1;
+    }
+    if (tornSeats > 0) issues.push(`R\xE1ch ${tornSeats} gh\u1EBF`);
+    if (dirtySeats > 0) issues.push(`B\u1EA9n ${dirtySeats} gh\u1EBF`);
+    const exterior = parseJsonObj(row.exterior);
+    let dentSpots = 0;
+    let polishSpots = 0;
+    for (const [spotKey] of EXTERIOR_SPOTS) {
+      const c = exterior[spotKey]?.condition;
+      if (c === "dent" || c === "discolor" || c === "touchup") dentSpots += 1;
+      else if (c === "polish") polishSpots += 1;
+    }
+    if (dentSpots > 0) issues.push(`Ngo\u1EA1i th\u1EA5t ${dentSpots} v\u1ECB tr\xED c\u1EA7n s\u01A1n/g\xF2`);
+    if (polishSpots > 0) issues.push(`Ngo\u1EA1i th\u1EA5t ${polishSpots} v\u1ECB tr\xED \u0111\xE1nh b\xF3ng`);
+  } else if (row.type === "out") {
+    const outCheck = parseJsonObj(row.out_check);
+    if (outCheck.conSeongnyeong?.status === "can_repair") issues.push("C\u1EA7n song n\u01B0ng l\u1EA1i");
+    if (outCheck.dauMay?.status === "empty") issues.push("H\u1EBFt d\u1EA7u m\xE1y");
+    if (outCheck.nuocLamMat?.status === "empty") issues.push("H\u1EBFt n\u01B0\u1EDBc l\xE0m m\xE1t");
+    if (outCheck.dieuHoa?.status === "need_gas") issues.push("C\u1EA7n \u0111\u1ED5 ga \u0111i\u1EC1u h\xF2a");
+    if (outCheck.suoiGhe?.status === "broken") issues.push("H\u1ECFng s\u01B0\u1EDFi gh\u1EBF");
+    for (const [k, label] of OUT_CHECK_KEYS) {
+      if (outCheck[k]?.status === "error") {
+        const detail = outCheck[k]?.detail ? `: ${outCheck[k].detail}` : " l\u1ED7i";
+        issues.push(`${label}${detail}`);
+      }
+    }
+    const outTire = parseJsonObj(row.out_tire_state);
+    if (outTire.status === "error") issues.push("L\u1ED1p h\u01A1i m\xF2n");
+    else if (outTire.status === "none") issues.push("L\u1ED1p m\xF2n nhi\u1EC1u");
+    if (row.output_tire_inflated === "not_yet") issues.push("Ch\u01B0a b\u01A1m l\u1ED1p");
+    if (row.out_smartkey_status === "damaged") issues.push("Ch\xECa kh\xF3a h\u1ECFng");
+    if (row.undercarriage_status === "very_rusty") issues.push("G\u1EA7m r\u1EC9 nhi\u1EC1u");
+  }
+  if (issues.length === 0) {
+    return { issueCount: 0, issueSummary: null };
+  }
+  const head = issues.slice(0, 4).join(", ");
+  const summary = issues.length > 4 ? `${head} (+${issues.length - 4} m\u1EE5c kh\xE1c)` : head;
+  return { issueCount: issues.length, issueSummary: summary };
+}
+
+// gara-bot-server/src/controllers/checksheets.controller.ts
+async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
+  const [vehRes, checkerRes] = await Promise.all([
+    tx.query(
+      "SELECT model, plate FROM public.vehicles WHERE id = $1 LIMIT 1",
+      [row.vehicle_id]
+    ),
+    row.checker_id ? tx.query("SELECT name FROM public.users WHERE id = $1 LIMIT 1", [row.checker_id]) : Promise.resolve({ rows: [] })
+  ]);
+  const vehicle = vehRes.rows[0] || { model: "", plate: "" };
+  const checkerName = checkerRes.rows[0]?.name || fallbackUserName || "Ch\u01B0a r\xF5";
+  const { issueCount, issueSummary } = extractVerifiedCheckSheetIssues(row);
+  await enqueueNotificationSafely(
+    {
+      eventType: "checksheet.completed",
+      entityId: row.id,
+      idempotencyKey: `checksheet.completed:${row.id}`,
+      payload: {
+        vehicleId: row.vehicle_id,
+        model: vehicle.model,
+        plate: vehicle.plate,
+        checkType: row.type,
+        checkerName,
+        issueCount,
+        issueSummary,
+        occurredAt: new Date(row.updated_at || row.created_at || Date.now()).toISOString()
+      }
+    },
+    { tx }
+  );
+}
+function mapCheckSheetRow(row) {
+  return {
+    id: row.id,
+    vehicleId: row.vehicle_id,
+    vehicle_id: row.vehicle_id,
+    type: row.type,
+    checkerId: row.checker_id ?? null,
+    checker_id: row.checker_id ?? null,
+    checkDate: row.check_date,
+    check_date: row.check_date,
+    fuelLevel: row.fuel_level,
+    fuel_level: row.fuel_level,
+    screen: row.screen,
+    rearCamera: row.rear_camera,
+    rear_camera: row.rear_camera,
+    hipass: row.hipass,
+    rearSensor: row.rear_sensor,
+    rear_sensor: row.rear_sensor,
+    dashcam: row.dashcam,
+    interior: row.interior ?? {
+      driverSeat: { condition: "" },
+      passengerSeat: { condition: "" },
+      rearSeat: { condition: "" }
+    },
+    exterior: row.exterior ?? {},
+    exteriorPhotos: row.exterior_photos,
+    exterior_photos: row.exterior_photos,
+    inputDieuHoa: row.input_dieu_hoa,
+    input_dieu_hoa: row.input_dieu_hoa,
+    inputSuoiGhe: row.input_suoi_ghe,
+    input_suoi_ghe: row.input_suoi_ghe,
+    inputTireState: row.input_tire_state,
+    input_tire_state: row.input_tire_state,
+    inputTireInflated: row.input_tire_inflated,
+    input_tire_inflated: row.input_tire_inflated,
+    cabinAirFilter: row.cabin_air_filter,
+    cabin_air_filter: row.cabin_air_filter,
+    engineOilLevel: row.engine_oil_level,
+    engine_oil_level: row.engine_oil_level,
+    engineAirFilter: row.engine_air_filter,
+    engine_air_filter: row.engine_air_filter,
+    inputDenPhaCot: row.input_den_pha_cot,
+    input_den_pha_cot: row.input_den_pha_cot,
+    inputMotorGuongNutBam: row.input_motor_guong_nut_bam,
+    input_motor_guong_nut_bam: row.input_motor_guong_nut_bam,
+    inputCuaSo: row.input_cua_so,
+    input_cua_so: row.input_cua_so,
+    inputGheChinhDien: row.input_ghe_chinh_dien,
+    input_ghe_chinh_dien: row.input_ghe_chinh_dien,
+    outputTireInflated: row.output_tire_inflated,
+    output_tire_inflated: row.output_tire_inflated,
+    inputNotes: row.input_notes ?? void 0,
+    input_notes: row.input_notes ?? void 0,
+    outCheck: row.out_check,
+    out_check: row.out_check,
+    outNotes: row.out_notes ?? void 0,
+    out_notes: row.out_notes ?? void 0,
+    outTireState: row.out_tire_state,
+    out_tire_state: row.out_tire_state,
+    inputAcquySOH: row.input_acquy_soh != null ? Number(row.input_acquy_soh) : void 0,
+    input_acquy_soh: row.input_acquy_soh != null ? Number(row.input_acquy_soh) : void 0,
+    inputAcquySOC: row.input_acquy_soc != null ? Number(row.input_acquy_soc) : void 0,
+    input_acquy_soc: row.input_acquy_soc != null ? Number(row.input_acquy_soc) : void 0,
+    acquySOH: row.acquy_soh != null ? Number(row.acquy_soh) : void 0,
+    acquy_soh: row.acquy_soh != null ? Number(row.acquy_soh) : void 0,
+    acquySOC: row.acquy_soc != null ? Number(row.acquy_soc) : void 0,
+    acquy_soc: row.acquy_soc != null ? Number(row.acquy_soc) : void 0,
+    songNungResultStatus: row.song_nung_result_status,
+    song_nung_result_status: row.song_nung_result_status,
+    undercarriageStatus: row.undercarriage_status,
+    undercarriage_status: row.undercarriage_status,
+    keyType: row.key_type,
+    key_type: row.key_type,
+    smartkeyStatus: row.smartkey_status,
+    smartkey_status: row.smartkey_status,
+    outKeyType: row.out_key_type,
+    out_key_type: row.out_key_type,
+    outSmartkeyStatus: row.out_smartkey_status,
+    out_smartkey_status: row.out_smartkey_status,
+    createdAt: row.created_at,
+    created_at: row.created_at,
+    updatedAt: row.updated_at,
+    updated_at: row.updated_at
+  };
+}
+async function getCheckSheets(req, res) {
+  try {
+    const { vehicleId, vehicle_id, type } = req.query;
+    let sql = "SELECT * FROM check_sheets";
+    const params = [];
+    const conditions = [];
+    const targetVehicleId = vehicleId || vehicle_id;
+    if (targetVehicleId && typeof targetVehicleId === "string") {
+      params.push(targetVehicleId);
+      conditions.push(`vehicle_id = $${params.length}`);
+    }
+    if (type && typeof type === "string") {
+      params.push(type);
+      conditions.push(`type = $${params.length}`);
+    }
+    if (conditions.length > 0) {
+      sql += " WHERE " + conditions.join(" AND ");
+    }
+    sql += " ORDER BY created_at DESC";
+    const result = await query(sql, params);
+    const data = result.rows.map(mapCheckSheetRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] getCheckSheets error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function getCheckSheetById(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query("SELECT * FROM check_sheets WHERE id = $1", [id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra"
+      });
+    }
+    const data = mapCheckSheetRow(result.rows[0]);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] getCheckSheetById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\xECm phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function createCheckSheet(req, res) {
+  try {
+    const body = req.body;
+    const vehicleId = body.vehicleId ?? body.vehicle_id;
+    const type = body.type;
+    const checkDate = body.checkDate ?? body.check_date ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const checkerId = body.checkerId ?? body.checker_id ?? req.user?.id ?? null;
+    if (!vehicleId || !type) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "vehicleId v\xE0 type l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    if (body.id) {
+      const existingById = await query("SELECT id FROM check_sheets WHERE id = $1", [body.id]);
+      if (existingById.rows.length > 0) {
+        req.params.id = body.id;
+        return updateCheckSheet(req, res);
+      }
+    }
+    const existingSameDay = await query(
+      `SELECT id FROM check_sheets WHERE vehicle_id = $1 AND type = $2 AND check_date = $3 ORDER BY created_at DESC LIMIT 1`,
+      [vehicleId, type, checkDate]
+    );
+    if (existingSameDay.rows.length > 0) {
+      req.params.id = existingSameDay.rows[0].id;
+      return updateCheckSheet(req, res);
+    }
+    const insertSql = `
+      INSERT INTO check_sheets (
+        ${body.id ? "id," : ""}
+        vehicle_id, type, checker_id, check_date, fuel_level,
+        screen, rear_camera, hipass, rear_sensor, dashcam,
+        interior, exterior, exterior_photos,
+        input_dieu_hoa, input_suoi_ghe, input_tire_state, input_tire_inflated,
+        cabin_air_filter, engine_oil_level, engine_air_filter,
+        input_den_pha_cot, input_motor_guong_nut_bam, input_cua_so, input_ghe_chinh_dien,
+        output_tire_inflated, input_notes,
+        out_check, out_notes, out_tire_state,
+        input_acquy_soh, input_acquy_soc, acquy_soh, acquy_soc,
+        song_nung_result_status, undercarriage_status,
+        key_type, smartkey_status, out_key_type, out_smartkey_status,
+        created_at, updated_at
+      )
+      VALUES (
+        ${body.id ? `$${1},` : ""}
+        $${body.id ? 2 : 1}, $${body.id ? 3 : 2}, $${body.id ? 4 : 3}, $${body.id ? 5 : 4}, $${body.id ? 6 : 5},
+        $${body.id ? 7 : 6}, $${body.id ? 8 : 7}, $${body.id ? 9 : 8}, $${body.id ? 10 : 9}, $${body.id ? 11 : 10},
+        $${body.id ? 12 : 11}, $${body.id ? 13 : 12}, $${body.id ? 14 : 13},
+        $${body.id ? 15 : 14}, $${body.id ? 16 : 15}, $${body.id ? 17 : 16}, $${body.id ? 18 : 17},
+        $${body.id ? 19 : 18}, $${body.id ? 20 : 19}, $${body.id ? 21 : 20},
+        $${body.id ? 22 : 21}, $${body.id ? 23 : 22}, $${body.id ? 24 : 23}, $${body.id ? 25 : 24},
+        $${body.id ? 26 : 25}, $${body.id ? 27 : 26},
+        $${body.id ? 28 : 27}, $${body.id ? 29 : 28}, $${body.id ? 30 : 29},
+        $${body.id ? 31 : 30}, $${body.id ? 32 : 31}, $${body.id ? 33 : 32}, $${body.id ? 34 : 33},
+        $${body.id ? 35 : 34}, $${body.id ? 36 : 35},
+        $${body.id ? 37 : 36}, $${body.id ? 38 : 37}, $${body.id ? 39 : 38}, $${body.id ? 40 : 39},
+        now(), now()
+      )
+      RETURNING *
+    `;
+    const values = [
+      ...body.id ? [body.id] : [],
+      vehicleId,
+      type,
+      checkerId,
+      checkDate,
+      body.fuelLevel ?? body.fuel_level ?? null,
+      body.screen ?? null,
+      body.rearCamera ?? body.rear_camera ?? null,
+      body.hipass ?? null,
+      body.rearSensor ?? body.rear_sensor ?? null,
+      body.dashcam ?? null,
+      body.interior ? JSON.stringify(body.interior) : JSON.stringify({}),
+      body.exterior ? JSON.stringify(body.exterior) : JSON.stringify({}),
+      body.exteriorPhotos ?? body.exterior_photos ? JSON.stringify(body.exteriorPhotos ?? body.exterior_photos) : null,
+      body.inputDieuHoa ?? body.input_dieu_hoa ? JSON.stringify(body.inputDieuHoa ?? body.input_dieu_hoa) : null,
+      body.inputSuoiGhe ?? body.input_suoi_ghe ? JSON.stringify(body.inputSuoiGhe ?? body.input_suoi_ghe) : null,
+      body.inputTireState ?? body.input_tire_state ? JSON.stringify(body.inputTireState ?? body.input_tire_state) : null,
+      body.inputTireInflated ?? body.input_tire_inflated ?? null,
+      body.cabinAirFilter ?? body.cabin_air_filter ?? null,
+      body.engineOilLevel ?? body.engine_oil_level ?? null,
+      body.engineAirFilter ?? body.engine_air_filter ?? null,
+      body.inputDenPhaCot ?? body.input_den_pha_cot ?? null,
+      body.inputMotorGuongNutBam ?? body.input_motor_guong_nut_bam ?? null,
+      body.inputCuaSo ?? body.input_cua_so ?? null,
+      body.inputGheChinhDien ?? body.input_ghe_chinh_dien ?? null,
+      body.outputTireInflated ?? body.output_tire_inflated ?? null,
+      body.inputNotes ?? body.input_notes ?? null,
+      body.outCheck ?? body.out_check ? JSON.stringify(body.outCheck ?? body.out_check) : null,
+      body.outNotes ?? body.out_notes ?? null,
+      body.outTireState ?? body.out_tire_state ? JSON.stringify(body.outTireState ?? body.out_tire_state) : null,
+      body.inputAcquySOH ?? body.input_acquy_soh ?? null,
+      body.inputAcquySOC ?? body.input_acquy_soc ?? null,
+      body.acquySOH ?? body.acquy_soh ?? null,
+      body.acquySOC ?? body.acquy_soc ?? null,
+      body.songNungResultStatus ?? body.song_nung_result_status ?? null,
+      body.undercarriageStatus ?? body.undercarriage_status ?? null,
+      body.keyType ?? body.key_type ?? null,
+      body.smartkeyStatus ?? body.smartkey_status ?? null,
+      body.outKeyType ?? body.out_key_type ?? null,
+      body.outSmartkeyStatus ?? body.out_smartkey_status ?? null
+    ];
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    let createdRow;
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(insertSql, values);
+      createdRow = result.rows[0];
+      if (isCheckSheetRowComplete(createdRow)) {
+        await enqueueCheckSheetCompletedInTx(client, createdRow, req.user?.name);
+      }
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    const data = mapCheckSheetRow(createdRow);
+    return res.status(201).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] createCheckSheet error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function updateCheckSheet(req, res) {
+  try {
+    const { id } = req.params;
+    const patch = req.body;
+    const fields = [];
+    const values = [];
+    const fieldMap = {
+      vehicleId: { col: "vehicle_id" },
+      vehicle_id: { col: "vehicle_id" },
+      type: { col: "type" },
+      checkerId: { col: "checker_id" },
+      checker_id: { col: "checker_id" },
+      checkDate: { col: "check_date" },
+      check_date: { col: "check_date" },
+      fuelLevel: { col: "fuel_level" },
+      fuel_level: { col: "fuel_level" },
+      screen: { col: "screen" },
+      rearCamera: { col: "rear_camera" },
+      rear_camera: { col: "rear_camera" },
+      hipass: { col: "hipass" },
+      rearSensor: { col: "rear_sensor" },
+      rear_sensor: { col: "rear_sensor" },
+      dashcam: { col: "dashcam" },
+      interior: { col: "interior", isJson: true },
+      exterior: { col: "exterior", isJson: true },
+      exteriorPhotos: { col: "exterior_photos", isJson: true },
+      exterior_photos: { col: "exterior_photos", isJson: true },
+      inputDieuHoa: { col: "input_dieu_hoa", isJson: true },
+      input_dieu_hoa: { col: "input_dieu_hoa", isJson: true },
+      inputSuoiGhe: { col: "input_suoi_ghe", isJson: true },
+      input_suoi_ghe: { col: "input_suoi_ghe", isJson: true },
+      inputTireState: { col: "input_tire_state", isJson: true },
+      input_tire_state: { col: "input_tire_state", isJson: true },
+      inputTireInflated: { col: "input_tire_inflated" },
+      input_tire_inflated: { col: "input_tire_inflated" },
+      cabinAirFilter: { col: "cabin_air_filter" },
+      cabin_air_filter: { col: "cabin_air_filter" },
+      engineOilLevel: { col: "engine_oil_level" },
+      engine_oil_level: { col: "engine_oil_level" },
+      engineAirFilter: { col: "engine_air_filter" },
+      engine_air_filter: { col: "engine_air_filter" },
+      inputDenPhaCot: { col: "input_den_pha_cot" },
+      input_den_pha_cot: { col: "input_den_pha_cot" },
+      inputMotorGuongNutBam: { col: "input_motor_guong_nut_bam" },
+      input_motor_guong_nut_bam: { col: "input_motor_guong_nut_bam" },
+      inputCuaSo: { col: "input_cua_so" },
+      input_cua_so: { col: "input_cua_so" },
+      inputGheChinhDien: { col: "input_ghe_chinh_dien" },
+      input_ghe_chinh_dien: { col: "input_ghe_chinh_dien" },
+      outputTireInflated: { col: "output_tire_inflated" },
+      output_tire_inflated: { col: "output_tire_inflated" },
+      inputNotes: { col: "input_notes" },
+      input_notes: { col: "input_notes" },
+      outCheck: { col: "out_check", isJson: true },
+      out_check: { col: "out_check", isJson: true },
+      outNotes: { col: "out_notes" },
+      out_notes: { col: "out_notes" },
+      outTireState: { col: "out_tire_state", isJson: true },
+      out_tire_state: { col: "out_tire_state", isJson: true },
+      inputAcquySOH: { col: "input_acquy_soh", isNum: true },
+      input_acquy_soh: { col: "input_acquy_soh", isNum: true },
+      inputAcquySOC: { col: "input_acquy_soc", isNum: true },
+      input_acquy_soc: { col: "input_acquy_soc", isNum: true },
+      acquySOH: { col: "acquy_soh", isNum: true },
+      acquy_soh: { col: "acquy_soh", isNum: true },
+      acquySOC: { col: "acquy_soc", isNum: true },
+      acquy_soc: { col: "acquy_soc", isNum: true },
+      songNungResultStatus: { col: "song_nung_result_status" },
+      song_nung_result_status: { col: "song_nung_result_status" },
+      undercarriageStatus: { col: "undercarriage_status" },
+      undercarriage_status: { col: "undercarriage_status" },
+      keyType: { col: "key_type" },
+      key_type: { col: "key_type" },
+      smartkeyStatus: { col: "smartkey_status" },
+      smartkey_status: { col: "smartkey_status" },
+      outKeyType: { col: "out_key_type" },
+      out_key_type: { col: "out_key_type" },
+      outSmartkeyStatus: { col: "out_smartkey_status" },
+      out_smartkey_status: { col: "out_smartkey_status" }
+    };
+    for (const [key, mapping] of Object.entries(fieldMap)) {
+      if (patch[key] !== void 0) {
+        if (!fields.some((f) => f.startsWith(`${mapping.col} =`))) {
+          let val = patch[key];
+          if (mapping.isJson) {
+            val = val != null ? JSON.stringify(val) : null;
+          } else if (mapping.isNum) {
+            val = val != null ? Number(val) : null;
+          }
+          values.push(val);
+          fields.push(`${mapping.col} = $${values.length}`);
+        }
+      }
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    fields.push("updated_at = now()");
+    values.push(id);
+    const updateSql = `
+      UPDATE check_sheets
+      SET ${fields.join(", ")}
+      WHERE id = $${values.length}
+      RETURNING *
+    `;
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    let updatedRow;
+    try {
+      await client.query("BEGIN");
+      const beforeRes = await client.query("SELECT * FROM public.check_sheets WHERE id = $1 FOR UPDATE", [id]);
+      if (beforeRes.rows.length === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({
+          ok: false,
+          error: "not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra \u0111\u1EC3 c\u1EADp nh\u1EADt"
+        });
+      }
+      const beforeRow = beforeRes.rows[0];
+      const result = await client.query(updateSql, values);
+      updatedRow = result.rows[0];
+      const wasComplete = isCheckSheetRowComplete(beforeRow);
+      const nowComplete = isCheckSheetRowComplete(updatedRow);
+      if (!wasComplete && nowComplete) {
+        await enqueueCheckSheetCompletedInTx(client, updatedRow, req.user?.name);
+      }
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    const data = mapCheckSheetRow(updatedRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] updateCheckSheet error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function deleteCheckSheet(req, res) {
+  try {
+    const { id } = req.params;
+    const deleteRes = await query("DELETE FROM check_sheets WHERE id = $1 RETURNING id", [id]);
+    if (deleteRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra \u0111\u1EC3 x\xF3a"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a phi\u1EBFu ki\u1EC3m tra th\xE0nh c\xF4ng"
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] deleteCheckSheet error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function getCheckSheetPhotos(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, vehicle_id, type, exterior_photos FROM check_sheets WHERE id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra"
+      });
+    }
+    const sheet = result.rows[0];
+    const rawPhotos = sheet.exterior_photos || {};
+    const enrichedPhotos = {};
+    for (const [spotKey, keyList] of Object.entries(rawPhotos)) {
+      if (Array.isArray(keyList)) {
+        enrichedPhotos[spotKey] = await Promise.all(
+          keyList.map(async (key) => {
+            let downloadUrl = key;
+            if (isR2Configured()) {
+              try {
+                const presigned = await generatePresignedDownloadUrl("photos", key);
+                downloadUrl = presigned.url;
+              } catch {
+              }
+            }
+            return { key, downloadUrl };
+          })
+        );
+      } else {
+        enrichedPhotos[spotKey] = [];
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      data: {
+        checksheetId: sheet.id,
+        vehicleId: sheet.vehicle_id,
+        type: sheet.type,
+        photos: enrichedPhotos
+      }
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] getCheckSheetPhotos error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch \u1EA3nh phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function addCheckSheetPhoto(req, res) {
+  try {
+    const { id } = req.params;
+    const { spotKey = "general", key } = req.body;
+    if (!key) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu key c\u1EE7a \u1EA3nh checksheet"
+      });
+    }
+    const csCheck = await query("SELECT id, exterior_photos FROM check_sheets WHERE id = $1", [id]);
+    if (csCheck.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra"
+      });
+    }
+    const photos = csCheck.rows[0].exterior_photos || {};
+    const list = Array.isArray(photos[spotKey]) ? photos[spotKey] : [];
+    if (!list.includes(key)) {
+      list.push(key);
+    }
+    photos[spotKey] = list;
+    await query(
+      `UPDATE check_sheets SET exterior_photos = $1, updated_at = now() WHERE id = $2`,
+      [JSON.stringify(photos), id]
+    );
+    let downloadUrl = key;
+    if (isR2Configured()) {
+      try {
+        const presigned = await generatePresignedDownloadUrl("photos", key);
+        downloadUrl = presigned.url;
+      } catch {
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 th\xEAm \u1EA3nh v\xE0o phi\u1EBFu ki\u1EC3m tra th\xE0nh c\xF4ng",
+      data: {
+        checksheetId: id,
+        spotKey,
+        key,
+        downloadUrl,
+        photos
+      }
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] addCheckSheetPhoto error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 th\xEAm \u1EA3nh v\xE0o phi\u1EBFu ki\u1EC3m tra"
+    });
+  }
+}
+async function deleteCheckSheetPhoto(req, res) {
+  try {
+    const { id } = req.params;
+    const { spotKey = "general", key } = req.body;
+    if (!key) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu key c\u1EE7a \u1EA3nh checksheet c\u1EA7n x\xF3a"
+      });
+    }
+    const csCheck = await query("SELECT id, exterior_photos FROM check_sheets WHERE id = $1", [id]);
+    if (csCheck.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y phi\u1EBFu ki\u1EC3m tra"
+      });
+    }
+    const photos = csCheck.rows[0].exterior_photos || {};
+    if (Array.isArray(photos[spotKey])) {
+      photos[spotKey] = photos[spotKey].filter((k) => k !== key);
+    }
+    await query(
+      `UPDATE check_sheets SET exterior_photos = $1, updated_at = now() WHERE id = $2`,
+      [JSON.stringify(photos), id]
+    );
+    if (isR2Configured()) {
+      try {
+        await deleteObject("photos", key);
+      } catch (r2Err) {
+        console.warn(`[CheckSheets] Warning: could not delete ${key} from R2:`, r2Err.message);
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a \u1EA3nh checksheet th\xE0nh c\xF4ng",
+      data: {
+        checksheetId: id,
+        spotKey,
+        key,
+        photos
+      }
+    });
+  } catch (err) {
+    console.error("[CheckSheets Controller] deleteCheckSheetPhoto error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a \u1EA3nh checksheet"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/checksheets.routes.ts
+var router6 = Router6();
+router6.get("/:id/photos", authenticateJwt, requireStaffOrAdmin, getCheckSheetPhotos);
+router6.post("/:id/photos", authenticateJwt, requireStaffOrAdmin, addCheckSheetPhoto);
+router6.delete("/:id/photos", authenticateJwt, requireStaffOrAdmin, deleteCheckSheetPhoto);
+router6.get("/", authenticateJwt, requireStaffOrAdmin, getCheckSheets);
+router6.get("/:id", authenticateJwt, requireStaffOrAdmin, getCheckSheetById);
+router6.post("/", authenticateJwt, requireStaffOrAdmin, createCheckSheet);
+router6.put("/:id", authenticateJwt, requireStaffOrAdmin, updateCheckSheet);
+router6.patch("/:id", authenticateJwt, requireStaffOrAdmin, updateCheckSheet);
+router6.delete("/:id", authenticateJwt, requireStaffOrAdmin, deleteCheckSheet);
+var checksheets_routes_default = router6;
+
+// gara-bot-server/src/routes/tasks.routes.ts
+import { Router as Router7 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/tasks.controller.ts
+function mapTaskRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description ?? void 0,
+    checklist: Array.isArray(row.checklist) ? row.checklist : [],
+    priority: row.priority || "low",
+    status: row.status || "todo",
+    assigneeId: row.assignee_id ?? null,
+    assignee_id: row.assignee_id ?? null,
+    vehicleId: row.vehicle_id ?? null,
+    vehicle_id: row.vehicle_id ?? null,
+    dueDate: row.due_date ?? null,
+    due_date: row.due_date ?? null,
+    dueTime: row.due_time ?? null,
+    due_time: row.due_time ?? null,
+    ruleId: row.rule_id ?? null,
+    rule_id: row.rule_id ?? null,
+    source: row.source ?? null,
+    deferred: Boolean(row.deferred ?? false),
+    soldHandled: Boolean(row.sold_handled ?? false),
+    sold_handled: Boolean(row.sold_handled ?? false),
+    vehicleModelSnapshot: row.vehicle_model_snapshot ?? null,
+    vehicle_model_snapshot: row.vehicle_model_snapshot ?? null,
+    vehiclePlateSnapshot: row.vehicle_plate_snapshot ?? null,
+    vehicle_plate_snapshot: row.vehicle_plate_snapshot ?? null,
+    createdAt: row.created_at,
+    created_at: row.created_at
+  };
+}
+function mapActivityRow(row) {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    task_id: row.task_id,
+    action: row.action,
+    employeeId: row.user_id ?? null,
+    user_id: row.user_id ?? null,
+    createdAt: row.created_at,
+    created_at: row.created_at
+  };
+}
+async function getTasks(req, res) {
+  try {
+    const { status, priority, assigneeId, assignee_id, vehicleId, vehicle_id } = req.query;
+    let sql = "SELECT * FROM tasks";
+    const params = [];
+    const conditions = [];
+    if (status && typeof status === "string") {
+      params.push(status);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (priority && typeof priority === "string") {
+      params.push(priority);
+      conditions.push(`priority = $${params.length}`);
+    }
+    const targetAssignee = assigneeId || assignee_id;
+    if (targetAssignee && typeof targetAssignee === "string") {
+      params.push(targetAssignee);
+      conditions.push(`assignee_id = $${params.length}`);
+    }
+    const targetVehicle = vehicleId || vehicle_id;
+    if (targetVehicle && typeof targetVehicle === "string") {
+      params.push(targetVehicle);
+      conditions.push(`vehicle_id = $${params.length}`);
+    }
+    if (conditions.length > 0) {
+      sql += " WHERE " + conditions.join(" AND ");
+    }
+    sql += " ORDER BY created_at DESC";
+    const result = await query(sql, params);
+    const data = result.rows.map(mapTaskRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] getTasks error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function getTaskById(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query("SELECT * FROM tasks WHERE id = $1", [id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nhi\u1EC7m v\u1EE5"
+      });
+    }
+    const data = mapTaskRow(result.rows[0]);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] getTaskById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "L\u1ED7i khi t\xECm nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function createTask(req, res) {
+  try {
+    const body = req.body;
+    const {
+      title,
+      description,
+      checklist = [],
+      priority = "low",
+      status = "todo",
+      assigneeId,
+      assignee_id,
+      vehicleId,
+      vehicle_id,
+      dueDate,
+      due_date,
+      dueTime,
+      due_time,
+      ruleId,
+      rule_id,
+      source,
+      deferred = false,
+      soldHandled,
+      sold_handled = false,
+      vehicleModelSnapshot,
+      vehicle_model_snapshot,
+      vehiclePlateSnapshot,
+      vehicle_plate_snapshot
+    } = body;
+    if (!title || typeof title !== "string" || !title.trim()) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "Ti\xEAu \u0111\u1EC1 nhi\u1EC7m v\u1EE5 l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    const targetVehicleId = vehicleId ?? vehicle_id ?? null;
+    const targetRuleId = ruleId ?? rule_id ?? null;
+    const targetAssigneeId = assigneeId ?? assignee_id ?? null;
+    const targetDueDate = dueDate ?? due_date ?? null;
+    const targetDueTime = dueTime ?? due_time ?? null;
+    const targetSoldHandled = soldHandled ?? sold_handled ?? false;
+    const targetModelSnap = vehicleModelSnapshot ?? vehicle_model_snapshot ?? null;
+    const targetPlateSnap = vehiclePlateSnapshot ?? vehicle_plate_snapshot ?? null;
+    if (targetVehicleId && targetRuleId) {
+      const existingTask = await query(
+        `SELECT * FROM tasks WHERE vehicle_id = $1 AND rule_id = $2 AND status != 'done' LIMIT 1`,
+        [targetVehicleId, targetRuleId]
+      );
+      if (existingTask.rows.length > 0) {
+        return res.status(200).json({
+          ok: true,
+          data: mapTaskRow(existingTask.rows[0]),
+          deduplicated: true
+        });
+      }
+    }
+    const insertSql = `
+      INSERT INTO tasks (
+        title, description, checklist, priority, status,
+        assignee_id, vehicle_id, due_date, due_time,
+        rule_id, source, deferred, sold_handled,
+        vehicle_model_snapshot, vehicle_plate_snapshot,
+        created_at
+      )
+      VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12, $13,
+        $14, $15,
+        now()
+      )
+      RETURNING *
+    `;
+    const values = [
+      title.trim(),
+      description ?? null,
+      JSON.stringify(Array.isArray(checklist) ? checklist : []),
+      priority || "low",
+      status || "todo",
+      targetAssigneeId,
+      targetVehicleId,
+      targetDueDate,
+      targetDueTime,
+      targetRuleId,
+      source ?? null,
+      Boolean(deferred),
+      Boolean(targetSoldHandled),
+      targetModelSnap,
+      targetPlateSnap
+    ];
+    const result = await query(insertSql, values);
+    const created = result.rows[0];
+    const userId = req.user?.id ?? targetAssigneeId;
+    await query(
+      `INSERT INTO task_activity_logs (task_id, user_id, action, created_at) VALUES ($1, $2, $3, now())`,
+      [created.id, userId, "T\u1EA1o nhi\u1EC7m v\u1EE5"]
+    ).catch((e) => console.error("[Tasks Controller] Activity log error:", e.message));
+    const data = mapTaskRow(created);
+    return res.status(201).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] createTask error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function updateTask(req, res) {
+  try {
+    const { id } = req.params;
+    const patch = req.body;
+    const currentRes = await query("SELECT * FROM tasks WHERE id = $1", [id]);
+    if (currentRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nhi\u1EC7m v\u1EE5 \u0111\u1EC3 c\u1EADp nh\u1EADt"
+      });
+    }
+    const current = currentRes.rows[0];
+    const fields = [];
+    const values = [];
+    const fieldMap = {
+      title: { col: "title" },
+      description: { col: "description" },
+      checklist: { col: "checklist", isJson: true },
+      priority: { col: "priority" },
+      status: { col: "status" },
+      assigneeId: { col: "assignee_id" },
+      assignee_id: { col: "assignee_id" },
+      vehicleId: { col: "vehicle_id" },
+      vehicle_id: { col: "vehicle_id" },
+      dueDate: { col: "due_date" },
+      due_date: { col: "due_date" },
+      dueTime: { col: "due_time" },
+      due_time: { col: "due_time" },
+      ruleId: { col: "rule_id" },
+      rule_id: { col: "rule_id" },
+      source: { col: "source" },
+      deferred: { col: "deferred", isBool: true },
+      soldHandled: { col: "sold_handled", isBool: true },
+      sold_handled: { col: "sold_handled", isBool: true },
+      vehicleModelSnapshot: { col: "vehicle_model_snapshot" },
+      vehicle_model_snapshot: { col: "vehicle_model_snapshot" },
+      vehiclePlateSnapshot: { col: "vehicle_plate_snapshot" },
+      vehicle_plate_snapshot: { col: "vehicle_plate_snapshot" }
+    };
+    for (const [key, mapping] of Object.entries(fieldMap)) {
+      if (patch[key] !== void 0) {
+        if (!fields.some((f) => f.startsWith(`${mapping.col} =`))) {
+          let val = patch[key];
+          if (mapping.isJson) {
+            val = JSON.stringify(val ?? []);
+          } else if (mapping.isBool) {
+            val = Boolean(val);
+          }
+          values.push(val);
+          fields.push(`${mapping.col} = $${values.length}`);
+        }
+      }
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    values.push(id);
+    const updateSql = `
+      UPDATE tasks
+      SET ${fields.join(", ")}
+      WHERE id = $${values.length}
+      RETURNING *
+    `;
+    const result = await query(updateSql, values);
+    const updated = result.rows[0];
+    if (patch.status && patch.status !== current.status) {
+      const statusLabels = {
+        todo: "Ch\u01B0a b\u1EAFt \u0111\u1EA7u",
+        doing: "\u0110ang th\u1EF1c hi\u1EC7n",
+        done: "Ho\xE0n th\xE0nh"
+      };
+      const label = statusLabels[patch.status] || patch.status;
+      const userId = req.user?.id ?? updated.assignee_id ?? null;
+      await query(
+        `INSERT INTO task_activity_logs (task_id, user_id, action, created_at) VALUES ($1, $2, $3, now())`,
+        [id, userId, `\u0110\u1ED5i tr\u1EA1ng th\xE1i: ${label}`]
+      ).catch((e) => console.error("[Tasks Controller] Activity log error:", e.message));
+    }
+    const data = mapTaskRow(updated);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] updateTask error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function deleteTask(req, res) {
+  try {
+    const { id } = req.params;
+    const deleteRes = await query("DELETE FROM tasks WHERE id = $1 RETURNING id, title", [id]);
+    if (deleteRes.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nhi\u1EC7m v\u1EE5 \u0111\u1EC3 x\xF3a"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      message: `\u0110\xE3 x\xF3a nhi\u1EC7m v\u1EE5 "${deleteRes.rows[0].title}" th\xE0nh c\xF4ng`
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] deleteTask error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function getTaskActivity(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT * FROM task_activity_logs WHERE task_id = $1 ORDER BY created_at DESC`,
+      [id]
+    );
+    const data = result.rows.map(mapActivityRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] getTaskActivity error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i l\u1ECBch s\u1EED ho\u1EA1t \u0111\u1ED9ng nhi\u1EC7m v\u1EE5"
+    });
+  }
+}
+async function getAllTaskActivity(req, res) {
+  try {
+    const result = await query(`SELECT * FROM task_activity_logs ORDER BY created_at DESC LIMIT 500`);
+    const data = result.rows.map(mapActivityRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] getAllTaskActivity error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i to\xE0n b\u1ED9 l\u1ECBch s\u1EED ho\u1EA1t \u0111\u1ED9ng"
+    });
+  }
+}
+async function addTaskActivity(req, res) {
+  try {
+    const { id } = req.params;
+    const { action, employeeId, employee_id } = req.body;
+    if (!action) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "T\xEAn ho\u1EA1t \u0111\u1ED9ng (action) l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    const userId = employeeId ?? employee_id ?? req.user?.id ?? null;
+    const result = await query(
+      `INSERT INTO task_activity_logs (task_id, user_id, action, created_at)
+       VALUES ($1, $2, $3, now())
+       RETURNING *`,
+      [id, userId, action]
+    );
+    const data = mapActivityRow(result.rows[0]);
+    return res.status(201).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Tasks Controller] addTaskActivity error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 th\xEAm l\u1ECBch s\u1EED ho\u1EA1t \u0111\u1ED9ng"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/tasks.routes.ts
+var router7 = Router7();
+router7.get("/", authenticateJwt, requireStaffOrAdmin, getTasks);
+router7.get("/activity/all", authenticateJwt, requireStaffOrAdmin, getAllTaskActivity);
+router7.get("/:id", authenticateJwt, requireStaffOrAdmin, getTaskById);
+router7.get("/:id/activity", authenticateJwt, requireStaffOrAdmin, getTaskActivity);
+router7.post("/", authenticateJwt, requireStaffOrAdmin, createTask);
+router7.put("/:id", authenticateJwt, requireStaffOrAdmin, updateTask);
+router7.patch("/:id", authenticateJwt, requireStaffOrAdmin, updateTask);
+router7.delete("/:id", authenticateJwt, requireStaffOrAdmin, deleteTask);
+router7.post("/:id/activity", authenticateJwt, requireStaffOrAdmin, addTaskActivity);
+var tasks_routes_default = router7;
+
+// gara-bot-server/src/routes/employees.routes.ts
+import { Router as Router8 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/employees.controller.ts
+function mapEmployeeRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone ?? void 0,
+    email: row.email ?? void 0,
+    avatar: row.avatar ?? void 0,
+    role: row.role,
+    isAdmin: Boolean(row.is_admin || row.role === "admin"),
+    is_admin: Boolean(row.is_admin || row.role === "admin"),
+    status: row.status,
+    disabled: Boolean(row.disabled),
+    passkeyEnabled: Boolean(row.passkey_enabled),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+async function getEmployees(req, res) {
+  try {
+    const result = await query(`
+      SELECT id, name, phone, email, avatar, role, is_admin, status, disabled, passkey_enabled, created_at, updated_at
+      FROM users
+      ORDER BY name ASC
+    `);
+    const data = result.rows.map(mapEmployeeRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Employees Controller] getEmployees error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch nh\xE2n vi\xEAn"
+    });
+  }
+}
+async function getEmployeeById(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, name, phone, email, avatar, role, is_admin, status, disabled, passkey_enabled, created_at, updated_at
+       FROM users
+       WHERE id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nh\xE2n vi\xEAn"
+      });
+    }
+    const data = mapEmployeeRow(result.rows[0]);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Employees Controller] getEmployeeById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\xECm th\xF4ng tin nh\xE2n vi\xEAn"
+    });
+  }
+}
+async function updateEmployee(req, res) {
+  try {
+    const { id } = req.params;
+    const patch = req.body;
+    const isSensitiveChange = patch.role !== void 0 || patch.status !== void 0 || patch.disabled !== void 0;
+    if (isSensitiveChange && req.user?.role !== "admin") {
+      return res.status(403).json({
+        ok: false,
+        error: "forbidden",
+        message: "Ch\u1EC9 Qu\u1EA3n tr\u1ECB vi\xEAn m\u1EDBi c\xF3 quy\u1EC1n thay \u0111\u1ED5i tr\u1EA1ng th\xE1i ho\u1EB7c vai tr\xF2 t\xE0i kho\u1EA3n."
+      });
+    }
+    if (req.user?.role !== "admin" && req.user?.id !== id) {
+      return res.status(403).json({
+        ok: false,
+        error: "forbidden",
+        message: "B\u1EA1n ch\u1EC9 c\xF3 quy\u1EC1n c\u1EADp nh\u1EADt th\xF4ng tin t\xE0i kho\u1EA3n c\u1EE7a ch\xEDnh m\xECnh."
+      });
+    }
+    const existing = await query("SELECT id, name, email, role, status, disabled FROM users WHERE id = $1", [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y ng\u01B0\u1EDDi d\xF9ng \u0111\u1EC3 c\u1EADp nh\u1EADt"
+      });
+    }
+    const oldUser = existing.rows[0];
+    const fields = [];
+    const values = [];
+    if (patch.name !== void 0) {
+      values.push(patch.name.trim());
+      fields.push(`name = $${values.length}`);
+    }
+    if (patch.phone !== void 0) {
+      values.push(patch.phone ? patch.phone.trim() : null);
+      fields.push(`phone = $${values.length}`);
+    }
+    if (patch.disabled !== void 0) {
+      values.push(Boolean(patch.disabled));
+      fields.push(`disabled = $${values.length}`);
+    }
+    if (patch.role !== void 0) {
+      values.push(patch.role);
+      fields.push(`role = $${values.length}`);
+      values.push(patch.role === "admin");
+      fields.push(`is_admin = $${values.length}`);
+    }
+    if (patch.status !== void 0) {
+      values.push(patch.status);
+      fields.push(`status = $${values.length}`);
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    fields.push("updated_at = now()");
+    values.push(id);
+    const result = await query(
+      `UPDATE users SET ${fields.join(", ")} WHERE id = $${values.length}
+       RETURNING id, name, phone, email, avatar, role, is_admin, status, disabled, passkey_enabled, created_at, updated_at`,
+      values
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nh\xE2n vi\xEAn \u0111\u1EC3 c\u1EADp nh\u1EADt"
+      });
+    }
+    const data = mapEmployeeRow(result.rows[0]);
+    if (patch.status !== void 0 && patch.status !== oldUser.status) {
+      if (patch.status === "approved") {
+        await logActivity({
+          userId: req.user?.id,
+          action: "approve",
+          entityType: "user",
+          entityId: id,
+          description: `Admin ${req.user?.name || ""} \u0111\xE3 ph\xEA duy\u1EC7t t\xE0i kho\u1EA3n ${data.name} (${data.email})`,
+          ipAddress: req.ip,
+          userAgent: req.headers["user-agent"]
+        });
+      } else if (patch.status === "rejected") {
+        await logActivity({
+          userId: req.user?.id,
+          action: "reject",
+          entityType: "user",
+          entityId: id,
+          description: `Admin ${req.user?.name || ""} \u0111\xE3 t\u1EEB ch\u1ED1i t\xE0i kho\u1EA3n ${data.name} (${data.email})`,
+          ipAddress: req.ip,
+          userAgent: req.headers["user-agent"]
+        });
+      }
+    } else if (patch.disabled !== void 0 && patch.disabled !== oldUser.disabled) {
+      await logActivity({
+        userId: req.user?.id,
+        action: patch.disabled ? "disable" : "enable",
+        entityType: "user",
+        entityId: id,
+        description: `Admin ${req.user?.name || ""} \u0111\xE3 ${patch.disabled ? "v\xF4 hi\u1EC7u h\xF3a" : "k\xEDch ho\u1EA1t l\u1EA1i"} t\xE0i kho\u1EA3n ${data.name}`,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"]
+      });
+    } else {
+      await logActivity({
+        userId: req.user?.id,
+        action: "update",
+        entityType: "user",
+        entityId: id,
+        description: `C\u1EADp nh\u1EADt th\xF4ng tin t\xE0i kho\u1EA3n ${data.name}`,
+        ipAddress: req.ip,
+        userAgent: req.headers["user-agent"]
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Employees Controller] updateEmployee error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt th\xF4ng tin nh\xE2n vi\xEAn"
+    });
+  }
+}
+async function approveEmployee(req, res) {
+  try {
+    const { id } = req.params;
+    const existing = await query("SELECT id, name, email, status FROM users WHERE id = $1", [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y t\xE0i kho\u1EA3n \u0111\u1EC3 ph\xEA duy\u1EC7t"
+      });
+    }
+    const targetUser = existing.rows[0];
+    const result = await query(
+      `UPDATE users
+       SET status = 'approved'::user_status, disabled = false, updated_at = now()
+       WHERE id = $1
+       RETURNING id, name, phone, email, avatar, role, is_admin, status, disabled, passkey_enabled, created_at, updated_at`,
+      [id]
+    );
+    const data = mapEmployeeRow(result.rows[0]);
+    await logActivity({
+      userId: req.user?.id,
+      action: "approve",
+      entityType: "user",
+      entityId: id,
+      description: `Admin ${req.user?.name || ""} \u0111\xE3 ph\xEA duy\u1EC7t t\xE0i kho\u1EA3n ${targetUser.name} (${targetUser.email})`,
+      ipAddress: req.ip,
+      userAgent: req.headers["user-agent"]
+    });
+    return res.status(200).json({
+      ok: true,
+      message: `\u0110\xE3 ph\xEA duy\u1EC7t t\xE0i kho\u1EA3n "${targetUser.name}" th\xE0nh c\xF4ng`,
+      data
+    });
+  } catch (err) {
+    console.error("[Employees Controller] approveEmployee error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 ph\xEA duy\u1EC7t t\xE0i kho\u1EA3n"
+    });
+  }
+}
+async function rejectEmployee(req, res) {
+  try {
+    const { id } = req.params;
+    const existing = await query("SELECT id, name, email, status FROM users WHERE id = $1", [id]);
+    if (existing.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y t\xE0i kho\u1EA3n \u0111\u1EC3 t\u1EEB ch\u1ED1i"
+      });
+    }
+    const targetUser = existing.rows[0];
+    const result = await query(
+      `UPDATE users
+       SET status = 'rejected'::user_status, updated_at = now()
+       WHERE id = $1
+       RETURNING id, name, phone, email, avatar, role, is_admin, status, disabled, passkey_enabled, created_at, updated_at`,
+      [id]
+    );
+    const data = mapEmployeeRow(result.rows[0]);
+    await logActivity({
+      userId: req.user?.id,
+      action: "reject",
+      entityType: "user",
+      entityId: id,
+      description: `Admin ${req.user?.name || ""} \u0111\xE3 t\u1EEB ch\u1ED1i t\xE0i kho\u1EA3n ${targetUser.name} (${targetUser.email})`,
+      ipAddress: req.ip,
+      userAgent: req.headers["user-agent"]
+    });
+    return res.status(200).json({
+      ok: true,
+      message: `\u0110\xE3 t\u1EEB ch\u1ED1i t\xE0i kho\u1EA3n "${targetUser.name}"`,
+      data
+    });
+  } catch (err) {
+    console.error("[Employees Controller] rejectEmployee error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EEB ch\u1ED1i t\xE0i kho\u1EA3n"
+    });
+  }
+}
+async function deleteEmployee(req, res) {
+  try {
+    const { id } = req.params;
+    const userResult = await query("SELECT id, role, is_admin FROM users WHERE id = $1", [id]);
+    if (userResult.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y nh\xE2n vi\xEAn"
+      });
+    }
+    await query("DELETE FROM users WHERE id = $1", [id]);
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a nh\xE2n vi\xEAn th\xE0nh c\xF4ng"
+    });
+  } catch (err) {
+    console.error("[Employees Controller] deleteEmployee error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a nh\xE2n vi\xEAn"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/employees.routes.ts
+var router8 = Router8();
+router8.get("/", authenticateJwt, requireStaffOrAdmin, getEmployees);
+router8.get("/:id", authenticateJwt, requireStaffOrAdmin, getEmployeeById);
+router8.put("/:id", authenticateJwt, requireStaffOrAdmin, updateEmployee);
+router8.delete("/:id", authenticateJwt, requireAdmin, deleteEmployee);
+router8.post("/:id/approve", authenticateJwt, requireAdmin, approveEmployee);
+router8.post("/:id/reject", authenticateJwt, requireAdmin, rejectEmployee);
+var employees_routes_default = router8;
+
+// gara-bot-server/src/routes/move-logs.routes.ts
+import { Router as Router9 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/move-logs.controller.ts
+function mapMoveLogRow(row) {
+  return {
+    id: row.id,
+    vehicleId: row.vehicle_id,
+    vehicle_id: row.vehicle_id,
+    fromPositionId: row.from_position_id ?? null,
+    from_position_id: row.from_position_id ?? null,
+    toPositionId: row.to_position_id,
+    to_position_id: row.to_position_id,
+    employeeId: row.user_id ?? null,
+    user_id: row.user_id ?? null,
+    createdAt: row.created_at,
+    created_at: row.created_at
+  };
+}
+async function getMoveLogs(req, res) {
+  try {
+    const { vehicleId, vehicle_id } = req.query;
+    const targetVehicle = vehicleId || vehicle_id;
+    let sql = "SELECT * FROM move_logs";
+    const params = [];
+    if (targetVehicle && typeof targetVehicle === "string") {
+      params.push(targetVehicle);
+      sql += " WHERE vehicle_id = $1 ORDER BY created_at ASC";
+    } else {
+      sql += " ORDER BY created_at DESC";
+    }
+    const result = await query(sql, params);
+    const data = result.rows.map(mapMoveLogRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[MoveLogs Controller] getMoveLogs error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i l\u1ECBch s\u1EED di chuy\u1EC3n xe"
+    });
+  }
+}
+async function createMoveLog(req, res) {
+  try {
+    const { vehicleId, vehicle_id, fromPositionId, from_position_id, toPositionId, to_position_id, employeeId, user_id } = req.body;
+    const targetVehicle = vehicleId ?? vehicle_id;
+    const targetFrom = fromPositionId ?? from_position_id ?? null;
+    const targetTo = toPositionId ?? to_position_id;
+    const targetUser = employeeId ?? user_id ?? req.user?.id ?? null;
+    if (!targetVehicle || !targetTo) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "vehicleId v\xE0 toPositionId l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    const result = await query(
+      `INSERT INTO move_logs (vehicle_id, from_position_id, to_position_id, user_id, created_at)
+       VALUES ($1, $2, $3, $4, now())
+       RETURNING *`,
+      [targetVehicle, targetFrom, targetTo, targetUser]
+    );
+    const data = mapMoveLogRow(result.rows[0]);
+    return res.status(201).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[MoveLogs Controller] createMoveLog error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 l\u01B0u l\u1ECBch s\u1EED di chuy\u1EC3n xe"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/move-logs.routes.ts
+var router9 = Router9();
+router9.get("/", authenticateJwt, requireStaffOrAdmin, getMoveLogs);
+router9.post("/", authenticateJwt, requireStaffOrAdmin, createMoveLog);
+var move_logs_routes_default = router9;
+
+// gara-bot-server/src/routes/attendance.routes.ts
+import { Router as Router10 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/attendance.controller.ts
+function getTodaySeoulDateStr() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(/* @__PURE__ */ new Date());
+}
+function parseTimeMinutes(val) {
+  if (typeof val !== "string" || !val.trim()) return null;
+  const m = val.trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  return hh * 60 + mm;
+}
+function calculateAttendancePresenceText(checkInVal, checkOutVal) {
+  const inMin = parseTimeMinutes(checkInVal);
+  const outMin = parseTimeMinutes(checkOutVal);
+  if (inMin === null || outMin === null) return null;
+  let diffMin = outMin - inMin;
+  let overnight = false;
+  if (diffMin < 0) {
+    diffMin = 1440 - inMin + outMin;
+    overnight = true;
+  }
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  const durationLabel = mins > 0 ? `${hours} gi\u1EDD ${mins} ph\xFAt` : `${hours} gi\u1EDD`;
+  return overnight ? `${durationLabel} (qua ng\xE0y, th\u1EDDi gian hi\u1EC7n di\u1EC7n \u2014 ch\u01B0a tr\u1EEB gi\u1EDD ngh\u1EC9)` : `${durationLabel} (th\u1EDDi gian hi\u1EC7n di\u1EC7n \u2014 ch\u01B0a tr\u1EEB gi\u1EDD ngh\u1EC9)`;
+}
+function mapAttendanceRow(row) {
+  return {
+    id: row.id,
+    employeeId: row.user_id,
+    user_id: row.user_id,
+    date: row.date,
+    checkIn: row.check_in ?? null,
+    check_in: row.check_in ?? null,
+    checkOut: row.check_out ?? null,
+    check_out: row.check_out ?? null,
+    note: row.note ?? void 0
+  };
+}
+async function getAttendance(req, res) {
+  try {
+    const { date, employeeId, user_id } = req.query;
+    let sql = "SELECT * FROM attendance";
+    const params = [];
+    const conditions = [];
+    if (date && typeof date === "string") {
+      params.push(date);
+      conditions.push(`date = $${params.length}`);
+    }
+    const targetUser = employeeId || user_id;
+    if (targetUser && typeof targetUser === "string") {
+      params.push(targetUser);
+      conditions.push(`user_id = $${params.length}`);
+    }
+    if (conditions.length > 0) {
+      sql += " WHERE " + conditions.join(" AND ");
+    }
+    sql += " ORDER BY date DESC, created_at DESC";
+    const result = await query(sql, params);
+    const data = result.rows.map(mapAttendanceRow);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Attendance Controller] getAttendance error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i d\u1EEF li\u1EC7u ch\u1EA5m c\xF4ng"
+    });
+  }
+}
+async function createOrUpdateAttendance(req, res) {
+  try {
+    const { employeeId, user_id, date, checkIn, check_in, checkOut, check_out, note } = req.body;
+    const targetUser = employeeId ?? user_id ?? req.user?.id;
+    const targetDate = date ?? getTodaySeoulDateStr();
+    const targetCheckIn = checkIn ?? check_in ?? null;
+    const targetCheckOut = checkOut ?? check_out ?? null;
+    if (!targetUser) {
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: "employeeId l\xE0 b\u1EAFt bu\u1ED9c"
+      });
+    }
+    const upsertSql = `
+      INSERT INTO attendance (user_id, date, check_in, check_out, note, updated_at)
+      VALUES ($1, $2, $3, $4, $5, now())
+      ON CONFLICT (user_id, date)
+      DO UPDATE SET
+        check_in = COALESCE($3, attendance.check_in),
+        check_out = COALESCE($4, attendance.check_out),
+        note = COALESCE($5, attendance.note),
+        updated_at = now()
+      RETURNING *
+    `;
+    const pool2 = getDatabasePool();
+    const client = await pool2.connect();
+    let row;
+    try {
+      await client.query("BEGIN");
+      const beforeRes = await client.query(
+        `SELECT id, check_in::text, check_out::text
+         FROM public.attendance
+         WHERE user_id = $1 AND date = $2
+         FOR UPDATE`,
+        [targetUser, targetDate]
+      );
+      const before = beforeRes.rows[0] || null;
+      const result = await client.query(upsertSql, [targetUser, targetDate, targetCheckIn, targetCheckOut, note ?? null]);
+      row = result.rows[0];
+      const didClockIn = !before?.check_in && Boolean(row.check_in);
+      const didClockOut = !before?.check_out && Boolean(row.check_out);
+      if (didClockIn || didClockOut) {
+        const userRes = await client.query(
+          "SELECT name FROM public.users WHERE id = $1 LIMIT 1",
+          [targetUser]
+        );
+        const employeeName = userRes.rows[0]?.name || req.user?.name || "Nh\xE2n vi\xEAn";
+        if (didClockIn) {
+          await enqueueNotificationSafely(
+            {
+              eventType: "attendance.clock_in",
+              entityId: row.id,
+              idempotencyKey: `attendance.clock_in:${row.id}`,
+              payload: {
+                employeeName,
+                workDate: row.date,
+                checkInTime: String(row.check_in)
+              }
+            },
+            { tx: client }
+          );
+        }
+        if (didClockOut) {
+          const presenceText = calculateAttendancePresenceText(row.check_in, row.check_out);
+          await enqueueNotificationSafely(
+            {
+              eventType: "attendance.clock_out",
+              entityId: row.id,
+              idempotencyKey: `attendance.clock_out:${row.id}`,
+              payload: {
+                employeeName,
+                workDate: row.date,
+                checkInTime: row.check_in ? String(row.check_in) : null,
+                checkOutTime: String(row.check_out),
+                presenceDurationText: presenceText
+              }
+            },
+            { tx: client }
+          );
+        }
+      }
+      await client.query("COMMIT");
+    } catch (txErr) {
+      await client.query("ROLLBACK").catch(() => {
+      });
+      throw txErr;
+    } finally {
+      client.release();
+    }
+    const data = mapAttendanceRow(row);
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Attendance Controller] createOrUpdateAttendance error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt ch\u1EA5m c\xF4ng"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/attendance.routes.ts
+var router10 = Router10();
+router10.get("/", authenticateJwt, requireStaffOrAdmin, getAttendance);
+router10.post("/", authenticateJwt, requireStaffOrAdmin, createOrUpdateAttendance);
+router10.put("/", authenticateJwt, requireStaffOrAdmin, createOrUpdateAttendance);
+var attendance_routes_default = router10;
+
+// gara-bot-server/src/routes/vehicleOptions.routes.ts
+import { Router as Router11 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/vehicleOptions.controller.ts
+function mapOptionRow(r) {
+  return {
+    id: r.id,
+    groupKey: r.group_key,
+    group_key: r.group_key,
+    groupLabel: r.group_label,
+    group_label: r.group_label,
+    key: r.key,
+    label: r.label,
+    sortOrder: Number(r.sort_order ?? 0),
+    sort_order: Number(r.sort_order ?? 0),
+    createdAt: r.created_at,
+    created_at: r.created_at,
+    updatedAt: r.updated_at,
+    updated_at: r.updated_at
+  };
+}
+async function getVehicleOptions(req, res) {
+  try {
+    const result = await query(
+      `SELECT * FROM vehicle_option_defs ORDER BY sort_order ASC`
+    );
+    return res.status(200).json({
+      ok: true,
+      data: result.rows.map(mapOptionRow)
+    });
+  } catch (err) {
+    console.error("[VehicleOptions Controller] getVehicleOptions error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch t\xF9y ch\u1ECDn xe"
+    });
+  }
+}
+async function createVehicleOption(req, res) {
+  try {
+    const { groupKey, groupLabel, label, sortOrder, key } = req.body;
+    if (!label) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Thi\u1EBFu nh\xE3n t\xF9y ch\u1ECDn (label)"
+      });
+    }
+    const effectiveKey = key || `opt_${Date.now().toString(36)}`;
+    const effectiveGroupKey = groupKey || "other";
+    const effectiveGroupLabel = groupLabel || "Kh\xE1c";
+    const effectiveSortOrder = Number(sortOrder ?? 0);
+    const result = await query(
+      `INSERT INTO vehicle_option_defs (group_key, group_label, key, label, sort_order)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING *`,
+      [effectiveGroupKey, effectiveGroupLabel, effectiveKey, label.trim(), effectiveSortOrder]
+    );
+    return res.status(201).json({
+      ok: true,
+      data: mapOptionRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleOptions Controller] createVehicleOption error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA1o t\xF9y ch\u1ECDn xe m\u1EDBi"
+    });
+  }
+}
+async function updateVehicleOption(req, res) {
+  try {
+    const { id } = req.params;
+    const { label, sortOrder, groupKey, groupLabel } = req.body;
+    const fields = [];
+    const values = [];
+    if (label !== void 0) {
+      values.push(label.trim());
+      fields.push(`label = $${values.length}`);
+    }
+    if (sortOrder !== void 0) {
+      values.push(Number(sortOrder));
+      fields.push(`sort_order = $${values.length}`);
+    }
+    if (groupKey !== void 0) {
+      values.push(groupKey.trim());
+      fields.push(`group_key = $${values.length}`);
+    }
+    if (groupLabel !== void 0) {
+      values.push(groupLabel.trim());
+      fields.push(`group_label = $${values.length}`);
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    values.push(id);
+    const result = await query(
+      `UPDATE vehicle_option_defs SET ${fields.join(", ")} WHERE id = $${values.length} RETURNING *`,
+      values
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y t\xF9y ch\u1ECDn xe"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      data: mapOptionRow(result.rows[0])
+    });
+  } catch (err) {
+    console.error("[VehicleOptions Controller] updateVehicleOption error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt t\xF9y ch\u1ECDn xe"
+    });
+  }
+}
+async function deleteVehicleOption(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `DELETE FROM vehicle_option_defs WHERE id = $1 RETURNING id`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y t\xF9y ch\u1ECDn xe \u0111\u1EC3 x\xF3a"
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      message: "\u0110\xE3 x\xF3a t\xF9y ch\u1ECDn xe th\xE0nh c\xF4ng"
+    });
+  } catch (err) {
+    console.error("[VehicleOptions Controller] deleteVehicleOption error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 x\xF3a t\xF9y ch\u1ECDn xe"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/vehicleOptions.routes.ts
+var router11 = Router11();
+router11.get("/", authenticateJwt, requireStaffOrAdmin, getVehicleOptions);
+router11.post("/", authenticateJwt, requireAdmin, createVehicleOption);
+router11.put("/:id", authenticateJwt, requireAdmin, updateVehicleOption);
+router11.delete("/:id", authenticateJwt, requireAdmin, deleteVehicleOption);
+var vehicleOptions_routes_default = router11;
+
+// gara-bot-server/src/routes/websiteSettings.routes.ts
+import { Router as Router12 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/websiteSettings.controller.ts
+async function getWebsiteSettings(req, res) {
+  try {
+    const result = await query(
+      `SELECT * FROM website_settings WHERE id = 1 LIMIT 1`
+    );
+    if (result.rows.length === 0) {
+      return res.status(200).json({
+        ok: true,
+        data: null
+      });
+    }
+    return res.status(200).json({
+      ok: true,
+      data: result.rows[0]
+    });
+  } catch (err) {
+    console.error("[WebsiteSettings Controller] getWebsiteSettings error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i c\u1EA5u h\xECnh website"
+    });
+  }
+}
+async function updateWebsiteSettings(req, res) {
+  try {
+    const patch = req.body;
+    const allowedKeys = [
+      "office_address_1",
+      "office_address_2",
+      "phone_display",
+      "phone_raw",
+      "kakao_url",
+      "tiktok_url",
+      "tiktok_display",
+      "facebook_url",
+      "messenger_url"
+    ];
+    const fields = [];
+    const values = [];
+    for (const key of allowedKeys) {
+      if (patch[key] !== void 0) {
+        values.push(patch[key]);
+        fields.push(`${key} = $${values.length}`);
+      }
+    }
+    if (fields.length === 0) {
+      return res.status(400).json({
+        ok: false,
+        error: "bad_request",
+        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+      });
+    }
+    fields.push("updated_at = now()");
+    const result = await query(
+      `UPDATE website_settings SET ${fields.join(", ")} WHERE id = 1 RETURNING *`,
+      values
+    );
+    return res.status(200).json({
+      ok: true,
+      data: result.rows[0] || null
+    });
+  } catch (err) {
+    console.error("[WebsiteSettings Controller] updateWebsiteSettings error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt c\u1EA5u h\xECnh website"
+    });
+  }
+}
+
+// gara-bot-server/src/routes/websiteSettings.routes.ts
+var router12 = Router12();
+router12.get("/", authenticateJwt, requireStaffOrAdmin, getWebsiteSettings);
+router12.put("/", authenticateJwt, requireAdmin, updateWebsiteSettings);
+var websiteSettings_routes_default = router12;
+
+// gara-bot-server/src/api/telegram.routes.ts
+init_bot_edge();
+import { Router as Router13 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/supabase.ts
+var isSupabaseConfigured = false;
+function createSafeStub() {
+  const chainable = () => new Proxy(() => Promise.resolve({ data: null, error: null }), {
+    get: () => chainable,
+    apply: () => chainable()
+  });
+  return {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: () => Promise.resolve({ data: null, error: null }),
+            single: () => Promise.resolve({ data: null, error: null })
+          }),
+          maybeSingle: () => Promise.resolve({ data: null, error: null }),
+          single: () => Promise.resolve({ data: null, error: null }),
+          order: () => Promise.resolve({ data: [], error: null })
+        }),
+        order: () => Promise.resolve({ data: [], error: null }),
+        maybeSingle: () => Promise.resolve({ data: null, error: null }),
+        single: () => Promise.resolve({ data: null, error: null })
+      }),
+      insert: () => ({
+        select: () => ({
+          single: () => Promise.resolve({ data: null, error: null })
+        })
+      }),
+      update: () => ({
+        eq: () => Promise.resolve({ data: null, error: null })
+      }),
+      delete: () => ({
+        eq: () => Promise.resolve({ data: null, error: null })
+      })
+    })
+  };
+}
+var supabaseAdmin = createSafeStub();
+
+// gara-bot-server/src/api/telegram.service.ts
+async function getStatus() {
+  const linked = await getLinked();
+  const health = {
+    ok: true,
+    botConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+    webhookConfigured: Boolean(process.env.TELEGRAM_WEBHOOK_URL),
+    linkedUsersCount: linked.length,
+    supabaseConnected: isSupabaseConfigured
+  };
+  return { ok: true, data: health };
+}
+async function getLinked() {
+  if (!isSupabaseConfigured) return [];
+  const rows = await supabaseAdmin.from("telegram_users").select("employee_id, telegram_user_id, chat_id, username, first_name, last_name, language_code, is_active, last_seen, created_at").order("created_at", { ascending: false });
+  const linked = (rows.data ?? []).map((item) => ({
+    ...item,
+    id: `${item.telegram_user_id}`
+  }));
+  return linked;
+}
+async function testMessage(chatId, text = "\u{1F9EA} Tin nh\u1EAFn test t\u1EEB gara-bot-server") {
+  const { bot } = await Promise.resolve().then(() => (init_bot_edge(), bot_edge_exports));
+  await bot.telegram.sendMessage(chatId, text);
+  return { ok: true };
+}
+
+// gara-bot-server/src/api/telegram.routes.ts
+var router13 = Router13();
+router13.get("/status", async (req, res) => {
+  try {
+    const data = await getStatus();
+    res.json(data);
+  } catch (err) {
+    console.error("[api] status failed", err);
+    res.status(500).json({ ok: false, error: "status_failed" });
+  }
+});
+router13.get("/linked", async (req, res) => {
+  try {
+    const linked = await getLinked();
+    res.json({ ok: true, data: linked });
+  } catch (err) {
+    console.error("[api] linked failed", err);
+    res.status(500).json({ ok: false, error: "linked_failed" });
+  }
+});
+router13.post("/test", async (req, res) => {
+  try {
+    const { chatId } = req.body ?? {};
+    if (!chatId) {
+      return res.status(400).json({ ok: false, error: "missing_chat_id" });
+    }
+    const result = await testMessage(Number(chatId));
+    res.json(result);
+  } catch (err) {
+    console.error("[api] test failed", err);
+    res.status(500).json({ ok: false, error: "test_failed" });
+  }
+});
+router13.post("/notify", async (req, res) => {
+  try {
+    const { chatId, title, body, buttons, eventType } = req.body ?? {};
+    if (!chatId || !title || !body) {
+      return res.status(400).json({ ok: false, error: "missing_fields" });
+    }
+    const targetChatId = Number(chatId);
+    if (!targetChatId) {
+      return res.status(400).json({ ok: false, error: "invalid_chat_id" });
+    }
+    if (isSupabaseConfigured) {
+      const linked = await supabaseAdmin.from("telegram_users").select("telegram_user_id, chat_id, is_active").eq("chat_id", targetChatId).eq("is_active", true).maybeSingle();
+      if (linked.error || !linked.data) {
+        return res.status(404).json({ ok: false, error: "not_linked" });
+      }
+    }
+    await sendTaskNotification({
+      chatId: targetChatId,
+      title,
+      body,
+      buttons: Array.isArray(buttons) ? buttons : void 0
+    });
+    if (isSupabaseConfigured) {
+      await supabaseAdmin.from("telegram_logs").insert({
+        level: "sent",
+        chat_id: targetChatId,
+        event_type: eventType ?? null
+      });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[api] notify failed", err);
+    res.status(500).json({ ok: false, error: "notify_failed" });
+  }
+});
+router13.post("/answer", async (req, res) => {
+  try {
+    const { callbackQueryId, text } = req.body ?? {};
+    if (!callbackQueryId) {
+      return res.status(400).json({ ok: false, error: "missing_callback_query_id" });
+    }
+    await sendCallbackAnswer(callbackQueryId, text);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[api] answer failed", err);
+    res.status(500).json({ ok: false, error: "answer_failed" });
+  }
+});
+var telegram_routes_default = router13;
+
+// gara-bot-server/src/routes/public.routes.ts
+import { Router as Router14 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/public.controller.ts
+function isThumbnailRow2(r) {
+  const p = String(r.path || r.url || "");
+  return p.includes("_thumb_") || p.includes("/thumb_") || p.startsWith("thumb_");
+}
+async function getPublicVehicles(req, res) {
+  try {
+    const result = await query(
+      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
+       FROM public_vehicles 
+       ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
+    );
+    const data = result.rows.map((r) => ({
+      id: r.id,
+      model: r.model || "",
+      brand: r.brand ?? null,
+      year: r.year ? Number(r.year) : null,
+      fuelType: r.fuel_type ?? null,
+      mileage: r.mileage ?? null,
+      color: r.color ?? null,
+      // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
+      sellPrice: r.is_coming_soon ? null : r.sell_price != null ? Number(r.sell_price) : null,
+      options: r.options ?? null,
+      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+      isComingSoon: Boolean(r.is_coming_soon),
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+    }));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicVehicles error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe c\xF4ng khai"
+    });
+  }
+}
+async function getPublicVehicleById(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
+       FROM public_vehicles 
+       WHERE id = $1`,
+      [id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: "not_found",
+        message: "Kh\xF4ng t\xECm th\u1EA5y xe c\xF4ng khai"
+      });
+    }
+    const r = result.rows[0];
+    const data = {
+      id: r.id,
+      model: r.model || "",
+      brand: r.brand ?? null,
+      year: r.year ? Number(r.year) : null,
+      fuelType: r.fuel_type ?? null,
+      mileage: r.mileage ?? null,
+      color: r.color ?? null,
+      // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
+      sellPrice: r.is_coming_soon ? null : r.sell_price != null ? Number(r.sell_price) : null,
+      options: r.options ?? null,
+      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+      isComingSoon: Boolean(r.is_coming_soon),
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+    };
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicVehicleById error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i th\xF4ng tin xe"
+    });
+  }
+}
+async function signPublicImage(r) {
+  let downloadUrl = r.url;
+  const isLegacySupabase = typeof r.url === "string" && r.url.includes(".supabase.co");
+  const isHttpUrl = typeof r.url === "string" && (r.url.startsWith("http://") || r.url.startsWith("https://"));
+  if (isR2Configured() && !isLegacySupabase && !isHttpUrl && r.url) {
+    try {
+      const presigned = await generatePresignedDownloadUrl("images", r.url);
+      downloadUrl = presigned.url;
+    } catch (err) {
+      console.warn("[Public Controller] Failed to sign downloadUrl:", err.message);
+    }
+  }
+  let thumbnailUrl = r.thumbnail;
+  if (thumbnailUrl && isR2Configured()) {
+    const isThumbHttp = thumbnailUrl.startsWith("http://") || thumbnailUrl.startsWith("https://");
+    if (!isThumbHttp) {
+      try {
+        const presignedThumb = await generatePresignedDownloadUrl("images", thumbnailUrl);
+        thumbnailUrl = presignedThumb.url;
+      } catch (err) {
+        console.warn("[Public Controller] Failed to sign thumbnailUrl:", err.message);
+        thumbnailUrl = null;
+      }
+    }
+  }
+  const finalThumbnail = thumbnailUrl || downloadUrl;
+  return {
+    id: r.id,
+    vehicleId: r.vehicle_id,
+    url: downloadUrl,
+    thumbnail: finalThumbnail,
+    sortOrder: Number(r.sort_order ?? 0)
+  };
+}
+async function getAllPublicImages(req, res) {
+  try {
+    const result = await query(
+      `SELECT id, vehicle_id, url, thumbnail, sort_order 
+       FROM public_vehicle_images 
+       ORDER BY sort_order ASC, id ASC`
+    );
+    const validRows = result.rows.filter((r) => !isThumbnailRow2(r));
+    const data = await Promise.all(validRows.map(signPublicImage));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getAllPublicImages error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i \u1EA3nh c\xF4ng khai"
+    });
+  }
+}
+async function getPublicVehicleImages(req, res) {
+  try {
+    const { id } = req.params;
+    const result = await query(
+      `SELECT id, vehicle_id, url, thumbnail, sort_order 
+       FROM public_vehicle_images 
+       WHERE vehicle_id = $1 
+       ORDER BY sort_order ASC, id ASC`,
+      [id]
+    );
+    const validRows = result.rows.filter((r) => !isThumbnailRow2(r));
+    const data = await Promise.all(validRows.map(signPublicImage));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicVehicleImages error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i \u1EA3nh c\u1EE7a xe"
+    });
+  }
+}
+async function getPublicSettings(req, res) {
+  try {
+    const result = await query(`SELECT * FROM website_settings LIMIT 1`);
+    const r = result.rows[0] || {};
+    const carRequestEnabled = process.env.ENABLE_PUBLIC_CAR_REQUEST !== "false";
+    return res.status(200).json({
+      ok: true,
+      data: {
+        ...r,
+        carRequestEnabled
+      }
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicSettings error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i c\u1EA5u h\xECnh website"
+    });
+  }
+}
+async function getPublicOptionDefs(req, res) {
+  try {
+    const result = await query(`SELECT * FROM vehicle_option_defs ORDER BY sort_order ASC, id ASC`);
+    const data = result.rows.map((r) => ({
+      id: r.id,
+      groupKey: r.group_key,
+      groupLabel: r.group_label,
+      key: r.key,
+      label: r.label,
+      sortOrder: Number(r.sort_order ?? 0)
+    }));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicOptionDefs error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh m\u1EE5c t\xF9y ch\u1ECDn xe"
+    });
+  }
+}
+
+// gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
+import { z as z3, ZodError as ZodError2 } from "npm:zod@4.6.7";
+
+// gara-bot-server/src/utils/carCatalog.ts
+var SEAT_VALUES = ["4-5", "7", "9", "11-12", "any"];
+var FUEL_VALUES = ["gasoline", "diesel", "lpg", "hybrid", "electric", "any"];
+var PAYMENT_VALUES = ["cash", "installment", "downpayment_installment"];
+var VISA_VALUES = [
+  "D-4",
+  "D-2",
+  "D-10",
+  "E-7",
+  "E-9",
+  "E-8",
+  "E-10",
+  "H-2",
+  "F-1",
+  "F-2",
+  "F-3",
+  "F-4",
+  "F-5",
+  "F-6",
+  "G-1",
+  "KR_CITIZEN",
+  "other",
+  "prefer_not_to_say"
+];
+var VEHICLE_REQUEST_STATUS_VALUES = [
+  "new",
+  "contacted",
+  "searching",
+  "suggested",
+  "won",
+  "cancelled"
+];
+var BUDGET_MIN_LIMIT_KRW = 0;
+var BUDGET_MAX_LIMIT_KRW = 1e8;
+var CAR_BRAND_CATALOG = [
+  {
+    id: "kia",
+    label: "KIA",
+    aliases: ["kia"],
+    models: [
+      "Morning",
+      "Ray",
+      "K3",
+      "K5",
+      "K7",
+      "K8",
+      "K9",
+      "Sportage",
+      "Sorento",
+      "Carnival",
+      "Seltos",
+      "Niro",
+      "Mohave"
+    ]
+  },
+  {
+    id: "hyundai",
+    label: "HYUNDAI",
+    aliases: ["hyundai"],
+    models: [
+      "Avante",
+      "Sonata",
+      "Grandeur",
+      "Accent",
+      "Tucson",
+      "Santa Fe",
+      "Palisade",
+      "Kona",
+      "Casper",
+      "Starex",
+      "Staria",
+      "Venue"
+    ]
+  },
+  {
+    id: "chevrolet",
+    label: "CHEVROLET",
+    aliases: ["chevrolet", "chevy", "daewoo"],
+    models: ["Spark", "Cruze", "Malibu", "Trax", "Orlando", "Impala", "Trailblazer"]
+  },
+  {
+    id: "samsung_renault",
+    label: "SAMSUNG / RENAULT",
+    aliases: ["samsung", "renault", "samsung_renault", "renault samsung", "renault korea"],
+    models: ["SM3", "SM5", "SM6", "SM7", "QM3", "QM5", "QM6", "XM3"]
+  },
+  {
+    id: "ssangyong_kgm",
+    label: "SSANGYONG / KGM",
+    aliases: ["kgm", "ssangyong", "ssangyong_kgm"],
+    models: ["Tivoli", "Korando", "Rexton", "Torres", "Actyon"]
+  },
+  {
+    id: "genesis",
+    label: "GENESIS",
+    aliases: ["genesis"],
+    models: ["G70", "G80", "G90", "GV70", "GV80"]
+  },
+  {
+    id: "mercedes",
+    label: "MERCEDES-BENZ",
+    aliases: ["mercedes", "mercedes-benz", "benz"],
+    models: ["A-Class", "C-Class", "E-Class", "S-Class", "GLA", "GLC", "GLE"]
+  },
+  {
+    id: "bmw",
+    label: "BMW",
+    aliases: ["bmw"],
+    models: ["3 Series", "5 Series", "7 Series", "X1", "X3", "X5"]
+  },
+  {
+    id: "audi",
+    label: "AUDI",
+    aliases: ["audi"],
+    models: ["A4", "A6", "A7", "A8", "Q3", "Q5", "Q7"]
+  },
+  {
+    id: "volkswagen",
+    label: "VOLKSWAGEN",
+    aliases: ["volkswagen", "vw"],
+    models: ["Golf", "Jetta", "Passat", "Tiguan"]
+  },
+  {
+    id: "mini",
+    label: "MINI",
+    aliases: ["mini"],
+    models: ["Cooper", "Countryman", "Clubman"]
+  },
+  {
+    id: "porsche",
+    label: "PORSCHE",
+    aliases: ["porsche"],
+    models: ["Cayenne", "Macan", "Panamera", "Taycan", "911", "718"]
+  }
+];
+var BRAND_BY_ID = Object.fromEntries(
+  CAR_BRAND_CATALOG.map((b) => [b.id, b])
+);
+var FUEL_ALIAS_MAP = {
+  gasoline: { labelVi: "X\u0103ng", aliases: ["x\u0103ng", "xang", "gasoline", "petrol"] },
+  diesel: { labelVi: "D\u1EA7u", aliases: ["d\u1EA7u", "dau", "diesel"] },
+  lpg: { labelVi: "Ga (LPG)", aliases: ["ga", "lpg", "ga (lpg)"] },
+  hybrid: { labelVi: "Hybrid", aliases: ["hybrid", "hev", "phev"] },
+  electric: { labelVi: "\u0110i\u1EC7n", aliases: ["\u0111i\u1EC7n", "dien", "electric", "ev"] }
+};
+function parseModelKey(key) {
+  const idx = key.indexOf("::");
+  if (idx <= 0) return null;
+  return { brandId: key.slice(0, idx), modelName: key.slice(idx + 2) };
+}
+
+// gara-bot-server/src/utils/phoneKr.ts
+var VALID_AREA_OR_SERVICE_PREFIXES = [
+  "010",
+  "011",
+  "016",
+  "017",
+  "018",
+  "019",
+  "02",
+  "031",
+  "032",
+  "033",
+  "041",
+  "042",
+  "043",
+  "044",
+  "051",
+  "052",
+  "053",
+  "054",
+  "055",
+  "061",
+  "062",
+  "063",
+  "064",
+  "070"
+];
+function isTrivialFakePattern(digits) {
+  const afterPrefix = digits.startsWith("010") ? digits.slice(3) : digits.slice(2);
+  if (!afterPrefix) return true;
+  if (/^(\d)\1+$/.test(afterPrefix)) return true;
+  if (digits === "01012345678" || digits === "1234567890" || digits === "0987654321") {
+    return false;
+  }
+  return false;
+}
+function normalizeKoreanPhoneDigits(rawInput) {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return "";
+  let digits = trimmed.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0082")) {
+    digits = digits.slice(4);
+    if (!digits.startsWith("0")) digits = `0${digits}`;
+  } else if (trimmed.startsWith("+82") || digits.startsWith("82") && !digits.startsWith("0")) {
+    digits = digits.slice(2);
+    if (!digits.startsWith("0")) digits = `0${digits}`;
+  }
+  if (digits.startsWith("10") && (digits.length === 9 || digits.length === 10)) {
+    digits = `0${digits}`;
+  }
+  return digits;
+}
+function formatKoreanPhone(digitsInput) {
+  const digits = normalizeKoreanPhoneDigits(digitsInput);
+  if (!digits) return "";
+  if (digits.startsWith("02")) {
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 5) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+    if (digits.length <= 9) return `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`;
+    return `${digits.slice(0, 2)}-${digits.slice(2, 6)}-${digits.slice(6, 10)}`;
+  }
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}-${digits.slice(3)}`;
+  if (digits.length <= 10) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7, 11)}`;
+}
+function parseAndValidateKoreanPhone(rawInput) {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      valid: false,
+      normalized: "",
+      formatted: "",
+      errorMessage: "Vui l\xF2ng nh\u1EADp s\u1ED1 \u0111i\u1EC7n tho\u1EA1i li\xEAn h\u1EC7."
+    };
+  }
+  const digits = normalizeKoreanPhoneDigits(trimmed);
+  const formatted = formatKoreanPhone(digits);
+  if (!digits.startsWith("0")) {
+    return {
+      valid: false,
+      normalized: digits,
+      formatted,
+      errorMessage: "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i H\xE0n Qu\u1ED1c c\u1EA7n b\u1EAFt \u0111\u1EA7u b\u1EB1ng 010 (ho\u1EB7c m\xE3 +82)."
+    };
+  }
+  const matchedPrefix = VALID_AREA_OR_SERVICE_PREFIXES.find((p) => digits.startsWith(p));
+  if (!matchedPrefix) {
+    return {
+      valid: false,
+      normalized: digits,
+      formatted,
+      errorMessage: "\u0110\u1EA7u s\u1ED1 ch\u01B0a \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng s\u1ED1 \u0111i\u1EC7n tho\u1EA1i H\xE0n Qu\u1ED1c (v\xED d\u1EE5: 010-1234-5678)."
+    };
+  }
+  if (digits.startsWith("010")) {
+    if (digits.length !== 11) {
+      return {
+        valid: false,
+        normalized: digits,
+        formatted,
+        errorMessage: "S\u1ED1 010 t\u1EA1i H\xE0n Qu\u1ED1c g\u1ED3m 11 ch\u1EEF s\u1ED1 (v\xED d\u1EE5: 010-1234-5678)."
+      };
+    }
+  } else if (digits.startsWith("02")) {
+    if (digits.length < 9 || digits.length > 10) {
+      return {
+        valid: false,
+        normalized: digits,
+        formatted,
+        errorMessage: "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i ch\u01B0a \u0111\u1EE7 ch\u1EEF s\u1ED1 h\u1EE3p l\u1EC7."
+      };
+    }
+  } else {
+    if (digits.length < 10 || digits.length > 11) {
+      return {
+        valid: false,
+        normalized: digits,
+        formatted,
+        errorMessage: "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i ch\u01B0a \u0111\u1EE7 ch\u1EEF s\u1ED1 h\u1EE3p l\u1EC7."
+      };
+    }
+  }
+  if (isTrivialFakePattern(digits)) {
+    return {
+      valid: false,
+      normalized: digits,
+      formatted,
+      errorMessage: "Vui l\xF2ng nh\u1EADp s\u1ED1 \u0111i\u1EC7n tho\u1EA1i th\u1EF1c t\u1EBF \u0111\u1EC3 VT AUTO c\xF3 th\u1EC3 li\xEAn h\u1EC7 l\u1EA1i."
+    };
+  }
+  return {
+    valid: true,
+    normalized: digits,
+    formatted,
+    errorMessage: null
+  };
+}
+
+// gara-bot-server/src/services/vehicleRequest.service.ts
+import crypto3 from "node:crypto";
+function formatRequestSeatSummary(seats) {
+  switch (seats) {
+    case "4-5":
+      return "4\u20135 ch\u1ED7";
+    case "7":
+      return "7 ch\u1ED7";
+    case "9":
+      return "9 ch\u1ED7";
+    case "11-12":
+      return "11\u201312 ch\u1ED7";
+    case "any":
+      return "Kh\xF4ng quan tr\u1ECDng";
+    default:
+      return "Ch\u01B0a ch\u1ECDn";
+  }
+}
+function formatKrwCompact(krw) {
+  if (krw === 0) return "0";
+  if (krw % 1e6 === 0) return `${krw / 1e6} tri\u1EC7u`;
+  if (krw % 1e5 === 0) return `${(krw / 1e6).toFixed(1).replace(".", ",")} tri\u1EC7u`;
+  return Math.round(krw).toLocaleString("vi-VN");
+}
+function formatRequestBudgetSummary(minKrw, maxKrw) {
+  return `${formatKrwCompact(minKrw)} \u2013 ${formatKrwCompact(maxKrw)} \u20A9`;
+}
+function formatRequestFuelsSummary(fuels) {
+  if (!fuels || fuels.length === 0) return "Ch\u01B0a ch\u1ECDn";
+  if (fuels.includes("any")) return "Kh\xF4ng quan tr\u1ECDng";
+  const labels = {
+    gasoline: "X\u0103ng",
+    diesel: "D\u1EA7u",
+    lpg: "Ga (LPG)",
+    hybrid: "Hybrid",
+    electric: "\u0110i\u1EC7n"
+  };
+  return fuels.map((f) => labels[f] || f).join(", ");
+}
+function formatRequestPaymentSummary(method) {
+  switch (method) {
+    case "cash":
+      return "Tr\u1EA3 th\u1EB3ng";
+    case "installment":
+      return "Tr\u1EA3 g\xF3p";
+    case "downpayment_installment":
+      return "Tr\u1EA3 tr\u01B0\u1EDBc + g\xF3p";
+    default:
+      return "Ch\u01B0a ch\u1ECDn";
+  }
+}
+function formatRequestBrandsModelsSummary(input) {
+  const brandParts = [];
+  if (input.brands.includes("any")) {
+    brandParts.push("Kh\xF4ng quan tr\u1ECDng");
+  } else {
+    for (const b of input.brands) {
+      if (b === "other") {
+        brandParts.push(input.otherBrand ? `H\xE3ng kh\xE1c (${input.otherBrand})` : "H\xE3ng kh\xE1c");
+      } else {
+        brandParts.push(BRAND_BY_ID[b]?.label || b.toUpperCase());
+      }
+    }
+  }
+  const modelParts = [];
+  if (input.models.includes("any")) {
+    modelParts.push("D\xF2ng xe: Kh\xF4ng quan tr\u1ECDng");
+  } else {
+    for (const m of input.models) {
+      if (m === "other") {
+        modelParts.push(input.otherModel ? `D\xF2ng kh\xE1c (${input.otherModel})` : "D\xF2ng xe kh\xE1c");
+      } else {
+        const parsed = parseModelKey(m);
+        modelParts.push(parsed ? parsed.modelName : m);
+      }
+    }
+  }
+  const bStr = brandParts.length > 0 ? brandParts.join(", ") : "Ch\u01B0a ch\u1ECDn h\xE3ng";
+  return modelParts.length > 0 ? `${bStr} | ${modelParts.join(", ")}` : bStr;
+}
+var ServiceHttpError = class extends Error {
+  statusCode;
+  code;
+  extra;
+  constructor(statusCode, code, message, extra) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+    this.extra = extra;
+  }
+};
+var WINDOW_1M_SECONDS = 60;
+var LIMIT_1M_MAX = 2;
+var WINDOW_10M_SECONDS = 600;
+var LIMIT_10M_MAX = 5;
+var fallbackMemoryBuckets = /* @__PURE__ */ new Map();
+function extractPublicClientIp(req) {
+  const configuredHops = process.env.PUBLIC_TRUST_PROXY_HOPS ? Number(process.env.PUBLIC_TRUST_PROXY_HOPS) : config.env === "production" ? 1 : 0;
+  const hops = Number.isFinite(configuredHops) && configuredHops > 0 ? Math.floor(configuredHops) : 0;
+  const socketIp = (req.socket?.remoteAddress || "127.0.0.1").replace(/^::ffff:/, "").trim();
+  if (hops > 0) {
+    const rawXff = req.headers["x-forwarded-for"];
+    const xffString = Array.isArray(rawXff) ? rawXff.join(",") : rawXff;
+    if (typeof xffString === "string" && xffString.trim()) {
+      const parts = xffString.split(",").map((p) => p.trim().replace(/^::ffff:/, "")).filter(Boolean);
+      if (parts.length > 0) {
+        const idx = Math.max(0, parts.length - hops);
+        return parts[idx] || socketIp;
+      }
+    }
+  }
+  return socketIp || "127.0.0.1";
+}
+function hashClientIp(ip) {
+  const salt = config.jwt.secret || "vtauto-rate-limit-salt";
+  return crypto3.createHash("sha256").update(`${salt}:${ip}`).digest("hex");
+}
+function getBucketWindowStart(windowSeconds, nowMs) {
+  const bucketMs = Math.floor(nowMs / (windowSeconds * 1e3)) * (windowSeconds * 1e3);
+  return new Date(bucketMs);
+}
+function hitFallbackMemoryBucket(bucketKey, windowStartIso, windowSeconds, nowMs) {
+  const memKey = `${bucketKey}:${windowStartIso}`;
+  if (fallbackMemoryBuckets.size > 500) {
+    for (const [k, v] of fallbackMemoryBuckets.entries()) {
+      if (v.expiresAtMs <= nowMs) fallbackMemoryBuckets.delete(k);
+    }
+  }
+  const existing = fallbackMemoryBuckets.get(memKey);
+  if (!existing || existing.expiresAtMs <= nowMs) {
+    fallbackMemoryBuckets.set(memKey, {
+      count: 1,
+      expiresAtMs: nowMs + windowSeconds * 1e3
+    });
+    return 1;
+  }
+  existing.count += 1;
+  return existing.count;
+}
+async function enforcePublicRateLimit(ipHash) {
+  const nowMs = Date.now();
+  const windows = [
+    {
+      name: "m1",
+      seconds: WINDOW_1M_SECONDS,
+      maxHits: LIMIT_1M_MAX,
+      bucketKey: `pub_vr_m1:${ipHash}`,
+      windowStart: getBucketWindowStart(WINDOW_1M_SECONDS, nowMs)
+    },
+    {
+      name: "m10",
+      seconds: WINDOW_10M_SECONDS,
+      maxHits: LIMIT_10M_MAX,
+      bucketKey: `pub_vr_m10:${ipHash}`,
+      windowStart: getBucketWindowStart(WINDOW_10M_SECONDS, nowMs)
+    }
+  ];
+  try {
+    for (const w of windows) {
+      const expiresAt = new Date(w.windowStart.getTime() + w.seconds * 1e3 + 6e4);
+      const res = await query(
+        `INSERT INTO public.public_rate_limits (bucket_key, window_start, hit_count, expires_at)
+         VALUES ($1, $2, 1, $3)
+         ON CONFLICT (bucket_key, window_start)
+         DO UPDATE SET
+           hit_count = public.public_rate_limits.hit_count + 1,
+           expires_at = GREATEST(public.public_rate_limits.expires_at, EXCLUDED.expires_at)
+         RETURNING hit_count`,
+        [w.bucketKey, w.windowStart.toISOString(), expiresAt.toISOString()]
+      );
+      const hits = Number(res.rows[0]?.hit_count || 1);
+      if (hits > w.maxHits) {
+        const retryAfterSeconds = Math.max(
+          5,
+          Math.ceil((w.windowStart.getTime() + w.seconds * 1e3 - nowMs) / 1e3)
+        );
+        throw new ServiceHttpError(
+          429,
+          "rate_limit_exceeded",
+          "B\u1EA1n v\u1EEBa g\u1EEDi nhi\u1EC1u y\xEAu c\u1EA7u li\xEAn ti\u1EBFp. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt.",
+          { retryAfterSeconds }
+        );
+      }
+    }
+    query(`DELETE FROM public.public_rate_limits WHERE expires_at < now()`).catch(() => {
+    });
+  } catch (err) {
+    if (err instanceof ServiceHttpError) throw err;
+    for (const w of windows) {
+      const hits = hitFallbackMemoryBucket(w.bucketKey, w.windowStart.toISOString(), w.seconds, nowMs);
+      if (hits > w.maxHits) {
+        const retryAfterSeconds = Math.max(
+          5,
+          Math.ceil((w.windowStart.getTime() + w.seconds * 1e3 - nowMs) / 1e3)
+        );
+        throw new ServiceHttpError(
+          429,
+          "rate_limit_exceeded",
+          "B\u1EA1n v\u1EEBa g\u1EEDi nhi\u1EC1u y\xEAu c\u1EA7u li\xEAn ti\u1EBFp. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt.",
+          { retryAfterSeconds }
+        );
+      }
+    }
+  }
+}
+function computeCanonicalPayloadHash(input) {
+  const canonical = {
+    seats: input.seats,
+    brands: [...input.brands].sort(),
+    otherBrand: input.otherBrand,
+    models: [...input.models].sort(),
+    otherModel: input.otherModel,
+    budgetMinKrw: input.budgetMinKrw,
+    budgetMaxKrw: input.budgetMaxKrw,
+    fuels: [...input.fuels].sort(),
+    paymentMethod: input.paymentMethod,
+    downPaymentKrw: input.downPaymentKrw,
+    otherNotes: input.otherNotes,
+    fullName: input.fullName,
+    visaType: input.visaType,
+    otherVisa: input.otherVisa,
+    needsCosigner: input.needsCosigner,
+    phoneNormalized: input.phoneNormalized,
+    consentAccepted: input.consentAccepted,
+    privacyNoticeVersion: input.privacyNoticeVersion
+  };
+  return crypto3.createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}
+async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
+  const payloadHash = computeCanonicalPayloadHash(input);
+  const existing = await query(
+    `SELECT id, request_code, payload_hash, created_at
+     FROM public.vehicle_requests
+     WHERE idempotency_key = $1
+     LIMIT 1`,
+    [idempotencyKey]
+  );
+  if (existing.rows.length > 0) {
+    const row = existing.rows[0];
+    if (row.payload_hash !== payloadHash) {
+      throw new ServiceHttpError(
+        409,
+        "idempotency_conflict",
+        "Kh\xF3a phi\xEAn g\u1EEDi \u0111\xE3 t\u1ED3n t\u1EA1i nh\u01B0ng n\u1ED9i dung y\xEAu c\u1EA7u kh\xF4ng tr\xF9ng kh\u1EDBp."
+      );
+    }
+    return {
+      requestId: row.id,
+      requestCode: row.request_code,
+      createdAt: new Date(row.created_at).toISOString(),
+      deduplicated: true
+    };
+  }
+  await enforcePublicRateLimit(hashClientIp(clientIp));
+  const pool2 = getDatabasePool();
+  const client = await pool2.connect();
+  try {
+    await client.query("BEGIN");
+    const insertRes = await client.query(
+      `INSERT INTO public.vehicle_requests (
+        status,
+        idempotency_key,
+        payload_hash,
+        seat_preference,
+        preferred_brands,
+        preferred_models,
+        custom_brand,
+        custom_model,
+        budget_min_krw,
+        budget_max_krw,
+        fuel_preferences,
+        payment_method,
+        down_payment_krw,
+        customer_note,
+        customer_name,
+        phone_raw,
+        phone_normalized,
+        visa_type,
+        custom_visa,
+        needs_cosigner,
+        consent_given,
+        consent_at,
+        privacy_policy_version,
+        client_submitted_at
+      )
+      VALUES (
+        'new',
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        $14, $15, $16, $17, $18, $19, $20, now(), $21, $22
+      )
+      ON CONFLICT (idempotency_key) DO NOTHING
+      RETURNING id, request_code, created_at`,
+      [
+        idempotencyKey,
+        payloadHash,
+        input.seats,
+        input.brands,
+        input.models,
+        input.otherBrand,
+        input.otherModel,
+        input.budgetMinKrw,
+        input.budgetMaxKrw,
+        input.fuels,
+        input.paymentMethod,
+        input.downPaymentKrw,
+        input.otherNotes,
+        input.fullName,
+        input.phoneRaw,
+        input.phoneNormalized,
+        input.visaType,
+        input.otherVisa,
+        input.needsCosigner,
+        input.consentAccepted,
+        input.privacyNoticeVersion,
+        input.submittedAt ? new Date(input.submittedAt).toISOString() : null
+      ]
+    );
+    if (insertRes.rows.length === 0) {
+      await client.query("ROLLBACK");
+      const raceExisting = await client.query(
+        `SELECT id, request_code, payload_hash, created_at
+         FROM public.vehicle_requests
+         WHERE idempotency_key = $1
+         LIMIT 1`,
+        [idempotencyKey]
+      );
+      if (raceExisting.rows.length > 0) {
+        const row = raceExisting.rows[0];
+        if (row.payload_hash !== payloadHash) {
+          throw new ServiceHttpError(
+            409,
+            "idempotency_conflict",
+            "Kh\xF3a phi\xEAn g\u1EEDi \u0111\xE3 t\u1ED3n t\u1EA1i nh\u01B0ng n\u1ED9i dung y\xEAu c\u1EA7u kh\xF4ng tr\xF9ng kh\u1EDBp."
+          );
+        }
+        return {
+          requestId: row.id,
+          requestCode: row.request_code,
+          createdAt: new Date(row.created_at).toISOString(),
+          deduplicated: true
+        };
+      }
+      throw new ServiceHttpError(500, "internal_error", "Kh\xF4ng th\u1EC3 l\u01B0u y\xEAu c\u1EA7u t\xECm xe.");
+    }
+    const created = insertRes.rows[0];
+    await client.query(
+      `INSERT INTO public.vehicle_request_logs (
+        request_id, actor_user_id, actor_name, action, to_status, note
+      )
+      VALUES ($1, NULL, 'Kh\xE1ch h\xE0ng (Public Web)', 'created', 'new', NULL)`,
+      [created.id]
+    );
+    await enqueueNotificationSafely(
+      {
+        eventType: "customer_request.created",
+        entityId: created.id,
+        idempotencyKey: `customer_request.created:${created.id}`,
+        payload: {
+          requestCode: created.request_code,
+          seatsSummary: formatRequestSeatSummary(input.seats),
+          brandsModelsSummary: formatRequestBrandsModelsSummary(input),
+          budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
+          fuelsSummary: formatRequestFuelsSummary(input.fuels),
+          paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
+          downPaymentKrw: input.downPaymentKrw,
+          occurredAt: new Date(created.created_at).toISOString()
+        }
+      },
+      { tx: client }
+    );
+    await client.query("COMMIT");
+    return {
+      requestId: created.id,
+      requestCode: created.request_code,
+      createdAt: new Date(created.created_at).toISOString(),
+      deduplicated: false
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function getVehicleRequestStats() {
+  const res = await query(
+    `SELECT
+       COUNT(*) FILTER (WHERE status = 'new')::int AS new_count,
+       COUNT(*) FILTER (WHERE status IN ('contacted', 'searching', 'suggested'))::int AS processing_count,
+       COUNT(*) FILTER (WHERE status = 'searching')::int AS searching_count,
+       COUNT(*) FILTER (WHERE status = 'won')::int AS won_count,
+       COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled_count,
+       COUNT(*)::int AS total_count
+     FROM public.vehicle_requests`
+  );
+  const row = res.rows[0];
+  return {
+    newCount: row?.new_count ?? 0,
+    processingCount: row?.processing_count ?? 0,
+    searchingCount: row?.searching_count ?? 0,
+    wonCount: row?.won_count ?? 0,
+    cancelledCount: row?.cancelled_count ?? 0,
+    totalCount: row?.total_count ?? 0
+  };
+}
+function mapVehicleRequestRow(r) {
+  return {
+    id: r.id,
+    requestCode: r.request_code,
+    status: r.status,
+    assignedTo: r.assigned_to || null,
+    assignedToName: r.assigned_to_name || null,
+    contactedAt: r.contacted_at ? new Date(r.contacted_at).toISOString() : null,
+    completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
+    seatPreference: r.seat_preference || null,
+    preferredBrands: Array.isArray(r.preferred_brands) ? r.preferred_brands : [],
+    preferredModels: Array.isArray(r.preferred_models) ? r.preferred_models : [],
+    customBrand: r.custom_brand || null,
+    customModel: r.custom_model || null,
+    budgetMinKrw: Number(r.budget_min_krw),
+    budgetMaxKrw: Number(r.budget_max_krw),
+    fuelPreferences: Array.isArray(r.fuel_preferences) ? r.fuel_preferences : [],
+    paymentMethod: r.payment_method || null,
+    downPaymentKrw: r.down_payment_krw != null ? Number(r.down_payment_krw) : null,
+    customerNote: r.customer_note || null,
+    customerName: r.customer_name,
+    phoneRaw: r.phone_raw,
+    phoneNormalized: r.phone_normalized,
+    phoneFormatted: formatKoreanPhone(r.phone_normalized),
+    visaType: r.visa_type || null,
+    customVisa: r.custom_visa || null,
+    needsCosigner: Boolean(r.needs_cosigner),
+    consentGiven: Boolean(r.consent_given),
+    consentAt: new Date(r.consent_at).toISOString(),
+    privacyPolicyVersion: r.privacy_policy_version,
+    createdAt: new Date(r.created_at).toISOString(),
+    updatedAt: new Date(r.updated_at).toISOString()
+  };
+}
+async function listVehicleRequests(filters) {
+  const whereClauses = [];
+  const params = [];
+  let idx = 1;
+  if (filters.status) {
+    whereClauses.push(`vr.status = $${idx}::public.vehicle_request_status`);
+    params.push(filters.status);
+    idx += 1;
+  }
+  if (filters.assignedTo === "unassigned") {
+    whereClauses.push(`vr.assigned_to IS NULL`);
+  } else if (filters.assignedTo) {
+    whereClauses.push(`vr.assigned_to = $${idx}::uuid`);
+    params.push(filters.assignedTo);
+    idx += 1;
+  }
+  if (filters.brand && filters.brand.trim()) {
+    const brandTerm = filters.brand.trim().toLowerCase();
+    const brandCatalogMatch = BRAND_BY_ID[brandTerm];
+    if (brandCatalogMatch) {
+      whereClauses.push(
+        `($${idx} = ANY(vr.preferred_brands) OR LOWER(COALESCE(vr.custom_brand, '')) LIKE $${idx + 1})`
+      );
+      params.push(brandTerm, `%${brandCatalogMatch.label.toLowerCase()}%`);
+      idx += 2;
+    } else {
+      whereClauses.push(
+        `(EXISTS (SELECT 1 FROM unnest(vr.preferred_brands) pb WHERE LOWER(pb) LIKE $${idx}) OR LOWER(COALESCE(vr.custom_brand, '')) LIKE $${idx})`
+      );
+      params.push(`%${brandTerm}%`);
+      idx += 1;
+    }
+  }
+  if (filters.model && filters.model.trim()) {
+    const modelTerm = `%${filters.model.trim().toLowerCase()}%`;
+    whereClauses.push(
+      `(EXISTS (SELECT 1 FROM unnest(vr.preferred_models) pm WHERE LOWER(pm) LIKE $${idx}) OR LOWER(COALESCE(vr.custom_model, '')) LIKE $${idx})`
+    );
+    params.push(modelTerm);
+    idx += 1;
+  }
+  if (typeof filters.budgetMin === "number") {
+    whereClauses.push(`vr.budget_max_krw >= $${idx}`);
+    params.push(filters.budgetMin);
+    idx += 1;
+  }
+  if (typeof filters.budgetMax === "number") {
+    whereClauses.push(`vr.budget_min_krw <= $${idx}`);
+    params.push(filters.budgetMax);
+    idx += 1;
+  }
+  if (filters.search && filters.search.trim()) {
+    const q = filters.search.trim();
+    const qDigits = q.replace(/\D/g, "");
+    const likePattern = `%${q.toLowerCase()}%`;
+    if (qDigits.length >= 3) {
+      whereClauses.push(
+        `(LOWER(vr.customer_name) LIKE $${idx}
+          OR LOWER(vr.request_code) LIKE $${idx}
+          OR vr.phone_normalized LIKE $${idx + 1}
+          OR EXISTS (SELECT 1 FROM unnest(vr.preferred_brands) pb WHERE LOWER(pb) LIKE $${idx})
+          OR EXISTS (SELECT 1 FROM unnest(vr.preferred_models) pm WHERE LOWER(pm) LIKE $${idx})
+          OR LOWER(COALESCE(vr.custom_brand, '')) LIKE $${idx}
+          OR LOWER(COALESCE(vr.custom_model, '')) LIKE $${idx})`
+      );
+      params.push(likePattern, `%${qDigits}%`);
+      idx += 2;
+    } else {
+      whereClauses.push(
+        `(LOWER(vr.customer_name) LIKE $${idx}
+          OR LOWER(vr.request_code) LIKE $${idx}
+          OR EXISTS (SELECT 1 FROM unnest(vr.preferred_brands) pb WHERE LOWER(pb) LIKE $${idx})
+          OR EXISTS (SELECT 1 FROM unnest(vr.preferred_models) pm WHERE LOWER(pm) LIKE $${idx})
+          OR LOWER(COALESCE(vr.custom_brand, '')) LIKE $${idx}
+          OR LOWER(COALESCE(vr.custom_model, '')) LIKE $${idx})`
+      );
+      params.push(likePattern);
+      idx += 1;
+    }
+  }
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+  const offset = (filters.page - 1) * filters.limit;
+  const countRes = await query(
+    `SELECT COUNT(*)::int AS total FROM public.vehicle_requests vr ${whereSql}`,
+    params
+  );
+  const total = countRes.rows[0]?.total ?? 0;
+  const listParams = [...params, filters.limit, offset];
+  const rowsRes = await query(
+    `SELECT vr.*, u.name AS assigned_to_name
+     FROM public.vehicle_requests vr
+     LEFT JOIN public.users u ON u.id = vr.assigned_to
+     ${whereSql}
+     ORDER BY vr.created_at DESC
+     LIMIT $${idx} OFFSET $${idx + 1}`,
+    listParams
+  );
+  return {
+    items: rowsRes.rows.map(mapVehicleRequestRow),
+    pagination: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / filters.limit))
+    }
+  };
+}
+async function getVehicleRequestById(id) {
+  const reqRes = await query(
+    `SELECT vr.*, u.name AS assigned_to_name
+     FROM public.vehicle_requests vr
+     LEFT JOIN public.users u ON u.id = vr.assigned_to
+     WHERE vr.id = $1
+     LIMIT 1`,
+    [id]
+  );
+  if (reqRes.rows.length === 0) {
+    throw new ServiceHttpError(404, "not_found", "Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u t\xECm xe.");
+  }
+  const logsRes = await query(
+    `SELECT
+       l.id,
+       l.request_id,
+       l.actor_user_id,
+       COALESCE(u.name, l.actor_name) AS actor_name,
+       l.action,
+       l.from_status,
+       l.to_status,
+       l.from_assigned_to,
+       l.to_assigned_to,
+       ua_from.name AS from_assigned_to_name,
+       ua_to.name AS to_assigned_to_name,
+       l.note,
+       l.created_at
+     FROM public.vehicle_request_logs l
+     LEFT JOIN public.users u ON u.id = l.actor_user_id
+     LEFT JOIN public.users ua_from ON ua_from.id = l.from_assigned_to
+     LEFT JOIN public.users ua_to ON ua_to.id = l.to_assigned_to
+     WHERE l.request_id = $1
+     ORDER BY l.created_at DESC`,
+    [id]
+  );
+  return {
+    request: mapVehicleRequestRow(reqRes.rows[0]),
+    logs: logsRes.rows.map((l) => ({
+      id: l.id,
+      requestId: l.request_id,
+      actorUserId: l.actor_user_id || null,
+      actorName: l.actor_name || "H\u1EC7 th\u1ED1ng",
+      action: l.action,
+      fromStatus: l.from_status || null,
+      toStatus: l.to_status || null,
+      fromAssignedTo: l.from_assigned_to || null,
+      toAssignedTo: l.to_assigned_to || null,
+      fromAssignedToName: l.from_assigned_to_name || null,
+      toAssignedToName: l.to_assigned_to_name || null,
+      note: l.note || null,
+      createdAt: new Date(l.created_at).toISOString()
+    }))
+  };
+}
+async function updateVehicleRequestStatus(id, newStatus, note, actor) {
+  const pool2 = getDatabasePool();
+  const client = await pool2.connect();
+  try {
+    await client.query("BEGIN");
+    const currentRes = await client.query(
+      `SELECT status, contacted_at
+       FROM public.vehicle_requests
+       WHERE id = $1
+       FOR UPDATE`,
+      [id]
+    );
+    if (currentRes.rows.length === 0) {
+      throw new ServiceHttpError(404, "not_found", "Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u t\xECm xe.");
+    }
+    const current = currentRes.rows[0];
+    const cleanNote = note?.trim() || null;
+    const shouldSetContacted = newStatus !== "new" && current.contacted_at == null;
+    const isCompleted = newStatus === "won" || newStatus === "cancelled";
+    await client.query(
+      `UPDATE public.vehicle_requests
+       SET status = $2::public.vehicle_request_status,
+           contacted_at = CASE WHEN $3 THEN COALESCE(contacted_at, now()) ELSE contacted_at END,
+           completed_at = CASE WHEN $4 THEN now() ELSE NULL END
+       WHERE id = $1`,
+      [id, newStatus, shouldSetContacted, isCompleted]
+    );
+    if (current.status !== newStatus || cleanNote) {
+      await client.query(
+        `INSERT INTO public.vehicle_request_logs (
+          request_id, actor_user_id, actor_name, action, from_status, to_status, note
+        )
+        VALUES ($1, $2, $3, 'status_change', $4::public.vehicle_request_status, $5::public.vehicle_request_status, $6)`,
+        [id, actor.id, actor.name, current.status, newStatus, cleanNote]
+      );
+    }
+    await client.query("COMMIT");
+    return getVehicleRequestById(id);
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function assignVehicleRequest(id, assignedTo, actor) {
+  const pool2 = getDatabasePool();
+  const client = await pool2.connect();
+  try {
+    await client.query("BEGIN");
+    const currentRes = await client.query(
+      `SELECT assigned_to FROM public.vehicle_requests WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
+    if (currentRes.rows.length === 0) {
+      throw new ServiceHttpError(404, "not_found", "Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u t\xECm xe.");
+    }
+    let assigneeName = null;
+    if (assignedTo) {
+      const userRes = await client.query(
+        `SELECT id, name, status::text, disabled FROM public.users WHERE id = $1 LIMIT 1`,
+        [assignedTo]
+      );
+      if (userRes.rows.length === 0) {
+        throw new ServiceHttpError(400, "invalid_assignee", "Nh\xE2n vi\xEAn \u0111\u01B0\u1EE3c ph\xE2n c\xF4ng kh\xF4ng t\u1ED3n t\u1EA1i.");
+      }
+      const targetUser = userRes.rows[0];
+      if (targetUser.disabled || targetUser.status !== "approved") {
+        throw new ServiceHttpError(
+          400,
+          "invalid_assignee",
+          "Ch\u1EC9 c\xF3 th\u1EC3 ph\xE2n c\xF4ng nh\xE2n vi\xEAn \u0111ang ho\u1EA1t \u0111\u1ED9ng (\u0111\xE3 ph\xEA duy\u1EC7t)."
+        );
+      }
+      assigneeName = targetUser.name;
+    }
+    const previousAssignee = currentRes.rows[0].assigned_to || null;
+    await client.query(`UPDATE public.vehicle_requests SET assigned_to = $2 WHERE id = $1`, [
+      id,
+      assignedTo
+    ]);
+    if (previousAssignee !== assignedTo) {
+      await client.query(
+        `INSERT INTO public.vehicle_request_logs (
+          request_id, actor_user_id, actor_name, action, from_assigned_to, to_assigned_to, note
+        )
+        VALUES ($1, $2, $3, 'assign_change', $4, $5, $6)`,
+        [
+          id,
+          actor.id,
+          actor.name,
+          previousAssignee,
+          assignedTo,
+          assignedTo ? `Ph\xE2n c\xF4ng cho ${assigneeName}` : "G\u1EE1 ph\xE2n c\xF4ng nh\xE2n vi\xEAn"
+        ]
+      );
+    }
+    await client.query("COMMIT");
+    return getVehicleRequestById(id);
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function addVehicleRequestNote(id, note, actor) {
+  const cleanNote = note.trim();
+  const exists = await query(
+    `SELECT id FROM public.vehicle_requests WHERE id = $1 LIMIT 1`,
+    [id]
+  );
+  if (exists.rows.length === 0) {
+    throw new ServiceHttpError(404, "not_found", "Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u t\xECm xe.");
+  }
+  await query(
+    `INSERT INTO public.vehicle_request_logs (
+      request_id, actor_user_id, actor_name, action, note
+    )
+    VALUES ($1, $2, $3, 'note', $4)`,
+    [id, actor.id, actor.name, cleanNote]
+  );
+  return getVehicleRequestById(id);
+}
+function vehicleMatchesBrand(vehicleBrand, vehicleModel, brandId) {
+  const cat = BRAND_BY_ID[brandId];
+  if (!cat) return false;
+  const vb = (vehicleBrand || "").trim().toLowerCase();
+  const vm = vehicleModel.trim().toLowerCase();
+  if (vb) {
+    if (cat.aliases.some((alias) => vb === alias || vb.includes(alias))) {
+      return true;
+    }
+  }
+  return cat.aliases.some(
+    (alias) => vm.startsWith(`${alias} `) || vm.includes(` ${alias} `) || cat.models.some((m) => vm.includes(m.toLowerCase()))
+  );
+}
+function vehicleMatchesModelName(vehicleModel, modelName) {
+  const vm = ` ${vehicleModel.toLowerCase()} `;
+  const target = modelName.trim().toLowerCase();
+  if (!target) return false;
+  return vm.includes(` ${target} `) || vm.includes(target);
+}
+function vehicleMatchesFuel(vehicleFuel, requestedFuels) {
+  if (requestedFuels.length === 0 || requestedFuels.includes("any")) return true;
+  if (!vehicleFuel || !vehicleFuel.trim()) return null;
+  const vf = vehicleFuel.trim().toLowerCase();
+  return requestedFuels.some((fuelId) => {
+    const def = FUEL_ALIAS_MAP[fuelId];
+    if (!def) return false;
+    return def.aliases.some((alias) => vf === alias || vf.includes(alias));
+  });
+}
+async function findMatchingVehicles(requestId) {
+  const reqRes = await query(
+    `SELECT * FROM public.vehicle_requests WHERE id = $1 LIMIT 1`,
+    [requestId]
+  );
+  if (reqRes.rows.length === 0) {
+    throw new ServiceHttpError(404, "not_found", "Kh\xF4ng t\xECm th\u1EA5y y\xEAu c\u1EA7u t\xECm xe.");
+  }
+  const r = reqRes.rows[0];
+  const reqBrands = Array.isArray(r.preferred_brands) ? r.preferred_brands : [];
+  const reqModels = Array.isArray(r.preferred_models) ? r.preferred_models : [];
+  const reqFuels = Array.isArray(r.fuel_preferences) ? r.fuel_preferences : [];
+  const customBrand = r.custom_brand || null;
+  const customModel = r.custom_model || null;
+  const seatPreference = r.seat_preference || null;
+  const budgetMin = Number(r.budget_min_krw);
+  const budgetMax = Number(r.budget_max_krw);
+  const seatRequiresManualCheck = seatPreference !== null && seatPreference !== "any";
+  const vehRes = await query(
+    `SELECT id, plate, brand, model, year, fuel_type, mileage, color,
+            sell_price, status::text AS status, is_public, is_coming_soon
+     FROM public.vehicles
+     WHERE status = 'available'::public.vehicle_status
+     ORDER BY is_public DESC, is_coming_soon ASC, updated_at DESC`
+  );
+  const hasBrandFilter = reqBrands.length > 0 && !reqBrands.includes("any");
+  const catalogBrandIds = reqBrands.filter((b) => b !== "any" && b !== "other");
+  const catalogModels = reqModels.map((m) => parseModelKey(m)).filter((x) => Boolean(x));
+  const hasModelFilter = reqModels.length > 0 && !reqModels.includes("any");
+  const hasFuelFilter = reqFuels.length > 0 && !reqFuels.includes("any");
+  const exactGroup = [];
+  const nearGroup = [];
+  for (const v of vehRes.rows) {
+    const sellPrice = v.sell_price != null ? Number(v.sell_price) : 0;
+    const hasPrice = sellPrice > 0;
+    const matchReasons = [];
+    const mismatchReasons = [];
+    let brandMatched = !hasBrandFilter;
+    if (hasBrandFilter) {
+      const matchedCatalog = catalogBrandIds.some(
+        (bid) => vehicleMatchesBrand(v.brand, v.model || "", bid)
+      );
+      const matchedCustomBrand = Boolean(customBrand) && `${v.brand || ""} ${v.model || ""}`.toLowerCase().includes(customBrand.toLowerCase());
+      brandMatched = matchedCatalog || matchedCustomBrand;
+      if (brandMatched) {
+        matchReasons.push(`Kh\u1EDBp h\xE3ng ${v.brand || "theo t\xEAn xe"}`);
+      } else {
+        mismatchReasons.push("Kh\xE1c h\xE3ng xe \u0111\xE3 ch\u1ECDn");
+      }
+    }
+    let modelMatched = !hasModelFilter;
+    if (hasModelFilter) {
+      const matchedCatalogModel = catalogModels.some(
+        (cm) => vehicleMatchesModelName(v.model || "", cm.modelName)
+      );
+      const matchedCustomModel = Boolean(customModel) && (v.model || "").toLowerCase().includes(customModel.toLowerCase());
+      modelMatched = matchedCatalogModel || matchedCustomModel;
+      if (modelMatched) {
+        matchReasons.push(`Kh\u1EDBp d\xF2ng xe (${v.model})`);
+      } else if (brandMatched && hasBrandFilter) {
+        mismatchReasons.push("C\xF9ng h\xE3ng nh\u01B0ng kh\xE1c d\xF2ng xe c\u1EE5 th\u1EC3");
+      } else {
+        mismatchReasons.push("Kh\xE1c d\xF2ng xe \u0111\xE3 ch\u1ECDn");
+      }
+    }
+    const tolerance = Math.max(2e6, Math.round((budgetMax - budgetMin) * 0.2));
+    const exactPriceMatched = hasPrice && sellPrice >= budgetMin && sellPrice <= budgetMax;
+    const nearPriceMatched = hasPrice && sellPrice >= Math.max(0, budgetMin - tolerance) && sellPrice <= budgetMax + tolerance;
+    if (exactPriceMatched) {
+      matchReasons.push("Gi\xE1 trong kho\u1EA3ng ng\xE2n s\xE1ch");
+    } else if (!hasPrice) {
+      mismatchReasons.push("Xe ch\u01B0a c\u1EADp nh\u1EADt gi\xE1 b\xE1n");
+    } else if (nearPriceMatched) {
+      mismatchReasons.push("Gi\xE1 g\u1EA7n kho\u1EA3ng ng\xE2n s\xE1ch (\xB120%)");
+    } else {
+      mismatchReasons.push("Gi\xE1 ngo\xE0i kho\u1EA3ng ng\xE2n s\xE1ch");
+    }
+    const fuelMatchResult = vehicleMatchesFuel(v.fuel_type, reqFuels);
+    const fuelMatched = !hasFuelFilter || fuelMatchResult === true;
+    if (hasFuelFilter) {
+      if (fuelMatchResult === true) {
+        matchReasons.push(`Kh\u1EDBp nhi\xEAn li\u1EC7u (${v.fuel_type})`);
+      } else if (fuelMatchResult === null) {
+        mismatchReasons.push("Xe ch\u01B0a c\u1EADp nh\u1EADt lo\u1EA1i nhi\xEAn li\u1EC7u");
+      } else {
+        mismatchReasons.push(`Kh\xE1c nhi\xEAn li\u1EC7u (${v.fuel_type})`);
+      }
+    }
+    if (seatRequiresManualCheck) {
+      mismatchReasons.push(`Ch\u01B0a x\xE1c minh s\u1ED1 ch\u1ED7 tr\xEAn DB (kh\xE1ch c\u1EA7n: ${seatPreference} ch\u1ED7)`);
+    }
+    const allMeasuredExact = brandMatched && modelMatched && exactPriceMatched && fuelMatched;
+    const isNear = !allMeasuredExact && (hasModelFilter && modelMatched && (nearPriceMatched || !hasPrice) || hasBrandFilter && brandMatched && (exactPriceMatched || nearPriceMatched || !hasPrice) || !hasBrandFilter && !hasModelFilter && nearPriceMatched && (fuelMatched || fuelMatchResult === null));
+    if (!allMeasuredExact && !isNear) continue;
+    const matchCategory = allMeasuredExact ? seatRequiresManualCheck ? "matched_pending_seats" : "exact" : "near";
+    let score = 0;
+    if (brandMatched) score += 30;
+    if (modelMatched) score += 30;
+    if (exactPriceMatched) score += 25;
+    else if (nearPriceMatched) score += 10;
+    if (fuelMatched) score += 15;
+    if (v.is_public && !v.is_coming_soon) score += 5;
+    const item = {
+      id: v.id,
+      plate: v.plate,
+      brand: v.brand || null,
+      model: v.model,
+      year: v.year ? Number(v.year) : null,
+      fuelType: v.fuel_type || null,
+      mileage: v.mileage || null,
+      color: v.color || null,
+      sellPrice: hasPrice ? sellPrice : null,
+      isPublic: Boolean(v.is_public),
+      isComingSoon: Boolean(v.is_coming_soon),
+      matchCategory,
+      score,
+      matchReasons,
+      mismatchReasons
+    };
+    if (allMeasuredExact) {
+      exactGroup.push(item);
+    } else {
+      nearGroup.push(item);
+    }
+  }
+  exactGroup.sort((a, b) => b.score - a.score);
+  nearGroup.sort((a, b) => b.score - a.score);
+  return {
+    requestId: r.id,
+    requestCode: r.request_code,
+    seatPreference,
+    seatVerificationRequired: seatRequiresManualCheck,
+    seatVerificationNote: seatRequiresManualCheck ? `Kho xe hi\u1EC7n ch\u01B0a l\u01B0u c\u1ED9t s\u1ED1 ch\u1ED7. Kh\xE1ch \u0111ang mong mu\u1ED1n xe ${seatPreference} ch\u1ED7 \u2014 Admin vui l\xF2ng \u0111\u1ED1i chi\u1EBFu tr\u1EF1c ti\u1EBFp tr\u01B0\u1EDBc khi t\u01B0 v\u1EA5n.` : null,
+    totalAvailableChecked: vehRes.rows.length,
+    matchedVehicles: exactGroup,
+    nearMatchedVehicles: nearGroup.slice(0, 20)
+  };
+}
+async function getVehicleRequestStorageMetrics() {
+  const res = await query(
+    `SELECT
+       pg_database_size(current_database())::text AS total_database_bytes,
+       COALESCE(pg_total_relation_size('public.vehicle_requests'), 0)::text AS vr_total_bytes,
+       COALESCE(pg_relation_size('public.vehicle_requests'), 0)::text AS vr_table_bytes,
+       COALESCE(pg_indexes_size('public.vehicle_requests'), 0)::text AS vr_index_bytes,
+       COALESCE(pg_total_relation_size('public.vehicle_request_logs'), 0)::text AS vrl_total_bytes,
+       COALESCE(pg_relation_size('public.vehicle_request_logs'), 0)::text AS vrl_table_bytes,
+       COALESCE(pg_indexes_size('public.vehicle_request_logs'), 0)::text AS vrl_index_bytes,
+       COALESCE(pg_total_relation_size('public.public_rate_limits'), 0)::text AS prl_total_bytes,
+       COALESCE(pg_relation_size('public.public_rate_limits'), 0)::text AS prl_table_bytes,
+       COALESCE(pg_indexes_size('public.public_rate_limits'), 0)::text AS prl_index_bytes,
+       (SELECT COUNT(*)::int FROM public.vehicle_requests) AS vr_rows,
+       (SELECT COUNT(*)::int FROM public.vehicle_request_logs) AS vrl_rows,
+       (SELECT COUNT(*)::int FROM public.public_rate_limits) AS prl_rows`
+  );
+  const row = res.rows[0];
+  const totalDbBytes = Number(row.total_database_bytes);
+  const totalDbMb = Number((totalDbBytes / (1024 * 1024)).toFixed(2));
+  const warningLevel = totalDbMb >= 450 ? "critical_450mb" : totalDbMb >= 400 ? "high_400mb" : totalDbMb >= 300 ? "warn_300mb" : "ok";
+  return {
+    totalDatabaseBytes: totalDbBytes,
+    totalDatabaseMb: totalDbMb,
+    warningLevel,
+    thresholdsMb: [300, 400, 450],
+    tables: {
+      vehicle_requests: {
+        rows: row.vr_rows,
+        totalBytes: Number(row.vr_total_bytes),
+        tableBytes: Number(row.vr_table_bytes),
+        indexBytes: Number(row.vr_index_bytes)
+      },
+      vehicle_request_logs: {
+        rows: row.vrl_rows,
+        totalBytes: Number(row.vrl_total_bytes),
+        tableBytes: Number(row.vrl_table_bytes),
+        indexBytes: Number(row.vrl_index_bytes)
+      },
+      public_rate_limits: {
+        rows: row.prl_rows,
+        totalBytes: Number(row.prl_total_bytes),
+        tableBytes: Number(row.prl_table_bytes),
+        indexBytes: Number(row.prl_index_bytes)
+      }
+    }
+  };
+}
+
+// gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
+var brandIdSchema = z3.string().trim().min(1).max(40);
+var modelKeySchema = z3.string().trim().min(1).max(100);
+var publicCarRequestSchema = z3.object({
+  seats: z3.enum(SEAT_VALUES).nullable().optional().default(null),
+  brands: z3.array(brandIdSchema).max(15).optional().default([]),
+  otherBrand: z3.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
+  models: z3.array(modelKeySchema).max(40).optional().default([]),
+  otherModel: z3.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
+  budgetMinKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  budgetMaxKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  fuels: z3.array(z3.enum(FUEL_VALUES)).max(6).optional().default([]),
+  paymentMethod: z3.enum(PAYMENT_VALUES).nullable().optional().default(null),
+  downPaymentKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
+  otherNotes: z3.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
+  fullName: z3.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
+  visaType: z3.enum(VISA_VALUES).nullable().optional().default(null),
+  otherVisa: z3.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
+  needsCosigner: z3.boolean().optional().default(false),
+  phoneRaw: z3.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
+  phoneNormalized: z3.string().trim().max(20).optional(),
+  consentAccepted: z3.boolean(),
+  privacyNoticeVersion: z3.string().trim().min(1).max(50),
+  submittedAt: z3.string().trim().max(40).nullable().optional().default(null),
+  idempotencyKey: z3.string().trim().min(16).max(80).optional(),
+  _hp: z3.string().max(100).optional()
+}).strict();
+function validateAndNormalizeDomainPayload(rawBody) {
+  if (rawBody.consentAccepted !== true) {
+    throw new ServiceHttpError(
+      400,
+      "consent_required",
+      "Vui l\xF2ng x\xE1c nh\u1EADn \u0111\u1ED3ng \xFD cung c\u1EA5p th\xF4ng tin \u0111\u1EC3 VT AUTO li\xEAn h\u1EC7 t\u01B0 v\u1EA5n."
+    );
+  }
+  if (rawBody.budgetMinKrw > rawBody.budgetMaxKrw) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_budget",
+      "Ng\xE2n s\xE1ch t\u1ED1i thi\u1EC3u kh\xF4ng \u0111\u01B0\u1EE3c l\u1EDBn h\u01A1n ng\xE2n s\xE1ch t\u1ED1i \u0111a."
+    );
+  }
+  let normalizedDownPayment = null;
+  if (rawBody.paymentMethod === "downpayment_installment") {
+    normalizedDownPayment = rawBody.downPaymentKrw ?? null;
+  } else if (rawBody.downPaymentKrw !== null) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_down_payment",
+      "Kho\u1EA3n tr\u1EA3 tr\u01B0\u1EDBc ch\u1EC9 \xE1p d\u1EE5ng khi ch\u1ECDn ph\u01B0\u01A1ng th\u1EE9c Tr\u1EA3 tr\u01B0\u1EDBc + g\xF3p."
+    );
+  }
+  const uniqueBrands = Array.from(new Set(rawBody.brands));
+  if (uniqueBrands.includes("any") && uniqueBrands.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_brands",
+      "L\u1EF1a ch\u1ECDn Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi h\xE3ng xe c\u1EE5 th\u1EC3."
+    );
+  }
+  for (const b of uniqueBrands) {
+    if (b !== "any" && b !== "other" && !BRAND_BY_ID[b]) {
+      throw new ServiceHttpError(400, "invalid_brand", `H\xE3ng xe kh\xF4ng h\u1EE3p l\u1EC7: ${b}`);
+    }
+  }
+  const hasOtherBrand = uniqueBrands.includes("other");
+  const cleanOtherBrand = hasOtherBrand ? rawBody.otherBrand?.trim() || null : null;
+  if (hasOtherBrand && !cleanOtherBrand) {
+    throw new ServiceHttpError(400, "invalid_other_brand", "Vui l\xF2ng nh\u1EADp t\xEAn h\xE3ng xe kh\xE1c.");
+  }
+  if (!hasOtherBrand && rawBody.otherBrand?.trim()) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_other_brand",
+      "H\xE3ng xe nh\u1EADp tay kh\xF4ng kh\u1EDBp danh s\xE1ch h\xE3ng \u0111\xE3 ch\u1ECDn."
+    );
+  }
+  const uniqueModels = Array.from(new Set(rawBody.models));
+  if (uniqueModels.includes("any") && uniqueModels.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_models",
+      "L\u1EF1a ch\u1ECDn d\xF2ng xe Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi d\xF2ng xe c\u1EE5 th\u1EC3."
+    );
+  }
+  for (const m of uniqueModels) {
+    if (m === "any" || m === "other") continue;
+    const parsed = parseModelKey(m);
+    if (!parsed) {
+      throw new ServiceHttpError(400, "invalid_model", "\u0110\u1ECBnh d\u1EA1ng d\xF2ng xe kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    const brandDef = BRAND_BY_ID[parsed.brandId];
+    if (!brandDef || !brandDef.models.includes(parsed.modelName)) {
+      throw new ServiceHttpError(
+        400,
+        "invalid_model",
+        "D\xF2ng xe kh\xF4ng t\u1ED3n t\u1EA1i trong danh m\u1EE5c h\xE3ng t\u01B0\u01A1ng \u1EE9ng."
+      );
+    }
+    if (!uniqueBrands.includes(parsed.brandId)) {
+      throw new ServiceHttpError(
+        400,
+        "brand_model_mismatch",
+        "D\xF2ng xe \u0111\xE3 ch\u1ECDn kh\xF4ng thu\u1ED9c c\xE1c h\xE3ng xe b\u1EA1n \u0111\xE3 ch\u1ECDn."
+      );
+    }
+  }
+  const hasOtherModel = uniqueModels.includes("other");
+  const cleanOtherModel = hasOtherModel ? rawBody.otherModel?.trim() || null : null;
+  if (hasOtherModel && !cleanOtherModel) {
+    throw new ServiceHttpError(400, "invalid_other_model", "Vui l\xF2ng nh\u1EADp d\xF2ng xe kh\xE1c.");
+  }
+  const uniqueFuels = Array.from(new Set(rawBody.fuels));
+  if (uniqueFuels.includes("any") && uniqueFuels.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_fuels",
+      "L\u1EF1a ch\u1ECDn nhi\xEAn li\u1EC7u Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi l\u1EF1a ch\u1ECDn kh\xE1c."
+    );
+  }
+  if (rawBody.needsCosigner && rawBody.visaType !== null) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_visa",
+      "Kh\xF4ng th\u1EC3 v\u1EEBa ch\u1ECDn Nh\u1EDD ng\u01B0\u1EDDi \u0111\u1EE9ng t\xEAn h\u1ED9 v\u1EEBa ch\u1ECDn m\xE3 Visa."
+    );
+  }
+  const cleanOtherVisa = rawBody.visaType === "other" ? rawBody.otherVisa?.trim() || null : null;
+  if (rawBody.visaType === "other" && !cleanOtherVisa) {
+    throw new ServiceHttpError(400, "invalid_other_visa", "Vui l\xF2ng nh\u1EADp lo\u1EA1i visa c\u1EE7a b\u1EA1n.");
+  }
+  const phoneParsed = parseAndValidateKoreanPhone(rawBody.phoneRaw);
+  if (!phoneParsed.valid) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_phone",
+      phoneParsed.errorMessage || "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i H\xE0n Qu\u1ED1c kh\xF4ng h\u1EE3p l\u1EC7."
+    );
+  }
+  let validSubmittedAt = null;
+  if (rawBody.submittedAt) {
+    const dt = new Date(rawBody.submittedAt);
+    if (Number.isNaN(dt.getTime())) {
+      throw new ServiceHttpError(400, "invalid_submitted_at", "Th\u1EDDi gian g\u1EEDi kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    validSubmittedAt = dt.toISOString();
+  }
+  return {
+    seats: rawBody.seats ?? null,
+    brands: uniqueBrands,
+    otherBrand: cleanOtherBrand,
+    models: uniqueModels,
+    otherModel: cleanOtherModel,
+    budgetMinKrw: rawBody.budgetMinKrw,
+    budgetMaxKrw: rawBody.budgetMaxKrw,
+    fuels: uniqueFuels,
+    paymentMethod: rawBody.paymentMethod ?? null,
+    downPaymentKrw: normalizedDownPayment,
+    otherNotes: rawBody.otherNotes?.trim() || null,
+    fullName: rawBody.fullName.trim(),
+    visaType: rawBody.visaType ?? null,
+    otherVisa: cleanOtherVisa,
+    needsCosigner: Boolean(rawBody.needsCosigner),
+    phoneRaw: rawBody.phoneRaw.trim(),
+    phoneNormalized: phoneParsed.normalized,
+    consentAccepted: true,
+    privacyNoticeVersion: rawBody.privacyNoticeVersion.trim(),
+    submittedAt: validSubmittedAt
+  };
+}
+function isPublicCarRequestEnabled() {
+  return process.env.ENABLE_PUBLIC_CAR_REQUEST !== "false";
+}
+async function postPublicVehicleRequest(req, res) {
+  if (!isPublicCarRequestEnabled()) {
+    return res.status(503).json({
+      ok: false,
+      error: "feature_disabled",
+      message: "T\xEDnh n\u0103ng g\u1EEDi y\xEAu c\u1EA7u t\xECm xe \u0111ang t\u1EA1m b\u1EA3o tr\xEC. Qu\xFD kh\xE1ch vui l\xF2ng li\xEAn h\u1EC7 tr\u1EF1c ti\u1EBFp qua hotline ho\u1EB7c Zalo/Kakao."
+    });
+  }
+  try {
+    const headerIdempotency = req.headers["idempotency-key"];
+    const rawKey = (typeof headerIdempotency === "string" ? headerIdempotency.trim() : "") || (typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : "");
+    if (!rawKey || !/^[A-Za-z0-9_-]{16,80}$/.test(rawKey)) {
+      return res.status(400).json({
+        ok: false,
+        error: "missing_idempotency_key",
+        message: "Thi\u1EBFu ho\u1EB7c sai \u0111\u1ECBnh d\u1EA1ng m\xE3 ch\u1ED1ng tr\xF9ng phi\xEAn g\u1EEDi (Idempotency-Key)."
+      });
+    }
+    const parsedBody = publicCarRequestSchema.parse(req.body);
+    if (parsedBody._hp && parsedBody._hp.trim().length > 0) {
+      return res.status(202).json({
+        ok: true,
+        data: {
+          requestId: "accepted",
+          requestCode: "VT-0000",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          deduplicated: false
+        }
+      });
+    }
+    const validatedInput = validateAndNormalizeDomainPayload(parsedBody);
+    const clientIp = extractPublicClientIp(req);
+    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
+    return res.status(result.deduplicated ? 200 : 201).json({
+      ok: true,
+      data: result
+    });
+  } catch (err) {
+    if (err instanceof ZodError2) {
+      const fields = err.issues.map((i) => ({
+        field: i.path.join(".") || "body",
+        message: i.message
+      }));
+      console.warn(
+        "[PublicVehicleRequest] Validation failed fields:",
+        fields.map((f) => f.field).join(", ")
+      );
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: fields[0]?.message || "D\u1EEF li\u1EC7u y\xEAu c\u1EA7u ch\u01B0a h\u1EE3p l\u1EC7.",
+        errors: fields
+      });
+    }
+    if (err instanceof ServiceHttpError) {
+      if (err.extra?.retryAfterSeconds) {
+        res.setHeader("Retry-After", String(err.extra.retryAfterSeconds));
+      }
+      return res.status(err.statusCode).json({
+        ok: false,
+        error: err.code,
+        message: err.message,
+        ...err.extra || {}
+      });
+    }
+    console.error("[PublicVehicleRequest] Unexpected error:", err?.code || err?.message);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_server_error",
+      message: "H\u1EC7 th\u1ED1ng \u0111ang b\u1EADn. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+    });
+  }
+}
+
+// gara-bot-server/src/routes/public.routes.ts
+var router14 = Router14();
+router14.get("/vehicles", getPublicVehicles);
+router14.get("/vehicles/:id", getPublicVehicleById);
+router14.get("/images", getAllPublicImages);
+router14.get("/vehicles/:id/images", getPublicVehicleImages);
+router14.get("/settings", getPublicSettings);
+router14.get("/options", getPublicOptionDefs);
+router14.post("/vehicle-requests", postPublicVehicleRequest);
+var public_routes_default = router14;
+
+// gara-bot-server/src/routes/vehicleRequests.routes.ts
+import { Router as Router15 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/vehicleRequests.controller.ts
+import { z as z4, ZodError as ZodError3 } from "npm:zod@4.6.7";
+var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function assertValidUuid(id) {
+  if (!uuidRegex.test(id)) {
+    throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
+  }
+}
+var listQuerySchema = z4.object({
+  page: z4.coerce.number().int().min(1).max(1e3).optional().default(1),
+  limit: z4.coerce.number().int().min(1).max(50).optional().default(20),
+  search: z4.string().trim().max(100).optional(),
+  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
+  brand: z4.string().trim().max(40).optional(),
+  model: z4.string().trim().max(60).optional(),
+  budgetMin: z4.coerce.number().int().min(0).max(1e8).optional(),
+  budgetMax: z4.coerce.number().int().min(0).max(1e8).optional(),
+  assignedTo: z4.string().trim().max(40).optional()
+});
+var updateStatusSchema = z4.object({
+  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES),
+  note: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
+});
+var assignSchema = z4.object({
+  assignedTo: z4.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
+});
+var addNoteSchema = z4.object({
+  note: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
+});
+function handleError(res, err, context) {
+  if (err instanceof ZodError3) {
+    return res.status(400).json({
+      ok: false,
+      error: "validation_error",
+      message: err.issues[0]?.message || "D\u1EEF li\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7."
+    });
+  }
+  if (err instanceof ServiceHttpError) {
+    return res.status(err.statusCode).json({
+      ok: false,
+      error: err.code,
+      message: err.message
+    });
+  }
+  console.error(`[VehicleRequestsAdmin:${context}] Error:`, err?.code || err?.message);
+  return res.status(500).json({
+    ok: false,
+    error: "internal_server_error",
+    message: "Kh\xF4ng th\u1EC3 x\u1EED l\xFD y\xEAu c\u1EA7u l\xFAc n\xE0y."
+  });
+}
+async function getStats(req, res) {
+  try {
+    const data = await getVehicleRequestStats();
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getStats");
+  }
+}
+async function getStorageMetrics(req, res) {
+  try {
+    const data = await getVehicleRequestStorageMetrics();
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getStorageMetrics");
+  }
+}
+async function listRequests(req, res) {
+  try {
+    const parsed = listQuerySchema.parse(req.query);
+    if (parsed.assignedTo && parsed.assignedTo !== "unassigned" && !uuidRegex.test(parsed.assignedTo)) {
+      throw new ServiceHttpError(400, "invalid_assigned_to", "B\u1ED9 l\u1ECDc nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    const data = await listVehicleRequests(parsed);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "listRequests");
+  }
+}
+async function getRequestDetail(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const data = await getVehicleRequestById(req.params.id);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getRequestDetail");
+  }
+}
+async function patchRequestStatus(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = updateStatusSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await updateVehicleRequestStatus(
+      req.params.id,
+      parsed.status,
+      parsed.note ?? null,
+      actor
+    );
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "patchRequestStatus");
+  }
+}
+async function patchRequestAssign(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = assignSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await assignVehicleRequest(req.params.id, parsed.assignedTo, actor);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "patchRequestAssign");
+  }
+}
+async function postRequestNote(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = addNoteSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await addVehicleRequestNote(req.params.id, parsed.note, actor);
+    return res.status(201).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "postRequestNote");
+  }
+}
+async function getRequestMatches(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const data = await findMatchingVehicles(req.params.id);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getRequestMatches");
+  }
+}
+
+// gara-bot-server/src/routes/vehicleRequests.routes.ts
+var router15 = Router15();
+router15.use(authenticateJwt, requireAdmin);
+router15.get("/stats", getStats);
+router15.get("/storage-metrics", getStorageMetrics);
+router15.get("/", listRequests);
+router15.get("/:id", getRequestDetail);
+router15.get("/:id/matches", getRequestMatches);
+router15.patch("/:id/status", patchRequestStatus);
+router15.patch("/:id/assign", patchRequestAssign);
+router15.post("/:id/notes", postRequestNote);
+var vehicleRequests_routes_default = router15;
+
+// gara-bot-server/src/routes/index.ts
+var router16 = Router16();
+router16.use("/health", health_routes_default);
+router16.use("/api/public", public_routes_default);
+router16.use("/api/auth", auth_routes_default);
+router16.use("/api/storage", storage_routes_default);
+router16.use("/api/positions", positions_routes_default);
+router16.use("/api/vehicles", vehicles_routes_default);
+router16.use("/api/vehicle-options", vehicleOptions_routes_default);
+router16.use("/api/website-settings", websiteSettings_routes_default);
+router16.use("/api/checksheets", checksheets_routes_default);
+router16.use("/api/tasks", tasks_routes_default);
+router16.use("/api/employees", employees_routes_default);
+router16.use("/api/move-logs", move_logs_routes_default);
+router16.use("/api/attendance", attendance_routes_default);
+router16.use("/api/vehicle-requests", vehicleRequests_routes_default);
+router16.use("/api/telegram", telegram_routes_default);
+var routes_default = router16;
+
+// gara-bot-server/src/middleware/error.middleware.ts
+function errorHandler(err, req, res, next) {
+  const sanitizedMessage = (err.message || "L\u1ED7i m\xE1y ch\u1EE7 n\u1ED9i b\u1ED9").replace(/(password|secret|key|token)=[^& ]+/gi, "$1=***").replace(/postgresql:\/\/[^@]+@/gi, "postgresql://***@");
+  console.error("[Server Error]", sanitizedMessage);
+  const statusCode = err.statusCode || err.status || 500;
+  res.status(statusCode).json({
+    ok: false,
+    error: err.code || "internal_server_error",
+    message: statusCode === 500 ? "\u0110\xE3 x\u1EA3y ra l\u1ED7i h\u1EC7 th\u1ED1ng. Vui l\xF2ng th\u1EED l\u1EA1i sau." : sanitizedMessage
+  });
+}
+
+// gara-bot-server/src/notifications/messageRenderer.ts
+var MAX_TELEGRAM_TEXT_LENGTH = 3800;
+function escapeTelegramHtml(value) {
+  const str = value === null || value === void 0 ? "" : String(value);
+  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function extractPlateLast4(plate) {
+  const raw = String(plate ?? "").trim();
+  if (!raw) return "";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length >= 4) return digits.slice(-4);
+  return raw.slice(-4);
+}
+function formatVehicleShortName(model, plate, fallbackLabel) {
+  const m = String(model ?? "").trim();
+  const last4 = extractPlateLast4(plate);
+  if (m && last4) return `${m} ${last4}`;
+  if (m) return m;
+  if (last4) return `Xe ${last4}`;
+  const fb = String(fallbackLabel ?? "").trim();
+  return fb || "Xe ch\u01B0a r\xF5 t\xEAn";
+}
+function formatKoreaDateTime(isoOrDate) {
+  let dt = /* @__PURE__ */ new Date();
+  if (isoOrDate !== void 0 && isoOrDate !== null && String(isoOrDate).trim() !== "") {
+    const parsed = new Date(String(isoOrDate));
+    if (!Number.isNaN(parsed.getTime())) dt = parsed;
+  }
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(dt);
+  const get = (type) => parts.find((p) => p.type === type)?.value || "";
+  return `${get("day")}/${get("month")}/${get("year")} ${get("hour")}:${get("minute")} (KST)`;
+}
+function formatKrw(value, allowZero = false) {
+  if (value === null || value === void 0 || value === "") return "Ch\u01B0a c\xF3";
+  const num = Number(value);
+  if (!Number.isFinite(num)) return "Ch\u01B0a c\xF3";
+  if (num === 0 && !allowZero) return "Ch\u01B0a c\xF3";
+  return `${Math.round(num).toLocaleString("vi-VN")} \u20A9`;
+}
+function formatPriceDiff(oldVal, newVal) {
+  const o = Number(oldVal);
+  const n = Number(newVal);
+  if (!Number.isFinite(o) || !Number.isFinite(n)) return null;
+  const diff = Math.round(n - o);
+  if (diff > 0) return `T\u0103ng +${diff.toLocaleString("vi-VN")} \u20A9`;
+  if (diff < 0) return `Gi\u1EA3m -${Math.abs(diff).toLocaleString("vi-VN")} \u20A9`;
+  return "0 \u20A9";
+}
+function formatSignedKrw(diffVal) {
+  const rounded = Math.round(diffVal);
+  if (rounded > 0) return `+${rounded.toLocaleString("vi-VN")} \u20A9`;
+  if (rounded < 0) return `-${Math.abs(rounded).toLocaleString("vi-VN")} \u20A9`;
+  return "0 \u20A9";
+}
+function formatVehicleStatusVi(status) {
+  switch (String(status ?? "").trim()) {
+    case "available":
+      return "Ch\u01B0a b\xE1n";
+    case "deposited":
+      return "\u0110\xE3 c\u1ECDc";
+    case "sold":
+      return "\u0110\xE3 b\xE1n";
+    default:
+      return String(status || "Kh\xF4ng r\xF5");
+  }
+}
+function formatMileage(mileage) {
+  if (mileage === null || mileage === void 0 || mileage === "") return null;
+  const n = Number(mileage);
+  if (Number.isFinite(n) && n >= 0) {
+    return `${Math.round(n).toLocaleString("vi-VN")} km`;
+  }
+  const s = String(mileage).trim();
+  return s || null;
+}
+function formatDisplayDateVi(dateStr) {
+  const s = String(dateStr ?? "").trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  return s || "Ch\u01B0a r\xF5";
+}
+function formatClockHhMm(timeStr) {
+  const s = String(timeStr ?? "").trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{2}:\d{2})/);
+  return m ? m[1] : s;
+}
+function safeLine(label, value) {
+  if (value === null || value === void 0 || String(value).trim() === "") return null;
+  return `\u2022 <b>${escapeTelegramHtml(label)}:</b> ${escapeTelegramHtml(value)}`;
+}
+function buildSafeAdminButton(adminBaseUrl, relativePath, buttonText = "M\u1EDF trong Admin") {
+  try {
+    const cleanBase = (adminBaseUrl || "").trim();
+    if (!cleanBase) return null;
+    const base = new URL(cleanBase);
+    if (base.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(base.hostname)) {
+      return null;
+    }
+    const target = new URL(relativePath, base);
+    if (target.origin !== base.origin) return null;
+    const lowerUrl = target.toString().toLowerCase();
+    if (/(?:token|jwt|auth|secret|password|key)=/i.test(lowerUrl) || /eyJ[A-Za-z0-9_-]{10,}\./.test(lowerUrl)) {
+      return null;
+    }
+    return {
+      text: buttonText,
+      url: target.toString()
+    };
+  } catch {
+    return null;
+  }
+}
+function clampHtmlLines(lines, maxLen = MAX_TELEGRAM_TEXT_LENGTH) {
+  const nonEmpty = lines.filter((l) => Boolean(l));
+  const kept = [];
+  let len = 0;
+  for (const line of nonEmpty) {
+    const candidateLen = len + (kept.length > 0 ? 1 : 0) + line.length;
+    if (candidateLen > maxLen - 30) {
+      kept.push("<i>...(\u0111\xE3 r\xFAt g\u1ECDn n\u1ED9i dung d\xE0i)</i>");
+      break;
+    }
+    kept.push(line);
+    len = candidateLen;
+  }
+  return kept.join("\n");
+}
+function renderNotificationMessage(params) {
+  const { eventType, entityId, payload, adminWebUrl } = params;
+  const p = payload || {};
+  const vehicleName = formatVehicleShortName(p.model, p.plate, p.vehicleLabel);
+  const timeText = formatKoreaDateTime(p.occurredAt);
+  const actorText = p.actorName || "H\u1EC7 th\u1ED1ng";
+  switch (eventType) {
+    case "vehicle.created":
+      return {
+        html: clampHtmlLines([
+          `\u{1F698} <b>NH\u1EACP XE M\u1EDAI</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("\u0110\u1EDDi xe", p.year),
+          safeLine("Nhi\xEAn li\u1EC7u", p.fuelType),
+          safeLine("ODO", formatMileage(p.mileage)),
+          safeLine("Gi\xE1 nh\u1EADp", formatKrw(p.costPrice, true)),
+          Number(p.sellPrice) > 0 ? safeLine("Gi\xE1 b\xE1n d\u1EF1 ki\u1EBFn", formatKrw(p.sellPrice)) : null,
+          safeLine("Ng\u01B0\u1EDDi th\u1EF1c hi\u1EC7n", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "Xem chi ti\u1EBFt xe")
+      };
+    case "vehicle.deposited":
+      return {
+        html: clampHtmlLines([
+          `\u{1F7E1} <b>XE \u0110\u1EB6T C\u1ECCC</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Gi\xE1 b\xE1n d\u1EF1 ki\u1EBFn", Number(p.sellPrice) > 0 ? formatKrw(p.sellPrice) : "Ch\u01B0a \u0111\u1EB7t"),
+          p.depositAmountKrw != null && Number(p.depositAmountKrw) > 0 ? safeLine("Ti\u1EC1n \u0111\u1EB7t c\u1ECDc", formatKrw(p.depositAmountKrw)) : null,
+          safeLine("Ng\u01B0\u1EDDi th\u1EF1c hi\u1EC7n", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "Xem xe")
+      };
+    case "vehicle.sold": {
+      const hasCost = p.costPrice != null && Number(p.costPrice) > 0;
+      const hasSell = p.sellPrice != null && Number(p.sellPrice) > 0;
+      const priceDiff = hasCost && hasSell ? Number(p.sellPrice) - Number(p.costPrice) : null;
+      return {
+        html: clampHtmlLines([
+          `\u{1F7E2} <b>XE \u0110\xC3 B\xC1N</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Gi\xE1 nh\u1EADp", hasCost ? formatKrw(p.costPrice) : "Ch\u01B0a c\xF3"),
+          hasSell ? safeLine("Gi\xE1 b\xE1n th\u1EF1c t\u1EBF", formatKrw(p.sellPrice)) : null,
+          priceDiff !== null ? safeLine("Ch\xEAnh l\u1EC7ch mua b\xE1n", formatSignedKrw(priceDiff)) : null,
+          safeLine("Ng\u01B0\u1EDDi th\u1EF1c hi\u1EC7n", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "Xem l\u1ECBch s\u1EED xe")
+      };
+    }
+    case "vehicle.purchase_price_changed":
+      return {
+        html: clampHtmlLines([
+          `\u{1F4B1} <b>THAY \u0110\u1ED4I GI\xC1 NH\u1EACP</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Gi\xE1 c\u0169", formatKrw(p.oldPriceKrw, true)),
+          safeLine("Gi\xE1 m\u1EDBi", formatKrw(p.newPriceKrw, true)),
+          safeLine("Bi\u1EBFn \u0111\u1ED9ng", formatPriceDiff(p.oldPriceKrw, p.newPriceKrw)),
+          safeLine("Ng\u01B0\u1EDDi ch\u1EC9nh s\u1EEDa", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "Xem xe")
+      };
+    case "vehicle.selling_price_changed":
+      return {
+        html: clampHtmlLines([
+          `\u{1F3F7}\uFE0F <b>THAY \u0110\u1ED4I GI\xC1 B\xC1N</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Gi\xE1 c\u0169", formatKrw(p.oldPriceKrw, true)),
+          safeLine("Gi\xE1 m\u1EDBi", formatKrw(p.newPriceKrw, true)),
+          safeLine("Bi\u1EBFn \u0111\u1ED9ng", formatPriceDiff(p.oldPriceKrw, p.newPriceKrw)),
+          safeLine("Ng\u01B0\u1EDDi ch\u1EC9nh s\u1EEDa", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "Xem xe")
+      };
+    case "vehicle.deleted":
+      return {
+        html: clampHtmlLines([
+          `\u{1F5D1}\uFE0F <b>X\xD3A H\u1ED2 S\u01A0 XE</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Tr\u1EA1ng th\xE1i tr\u01B0\u1EDBc khi x\xF3a", formatVehicleStatusVi(p.previousStatus)),
+          safeLine("Ng\u01B0\u1EDDi th\u1EF1c hi\u1EC7n", actorText),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: null
+      };
+    case "customer_request.created":
+      return {
+        html: clampHtmlLines([
+          `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`,
+          safeLine("M\xE3 y\xEAu c\u1EA7u", p.requestCode || entityId),
+          safeLine("S\u1ED1 ch\u1ED7 mong mu\u1ED1n", p.seatsSummary),
+          safeLine("H\xE3ng v\xE0 d\xF2ng xe", p.brandsModelsSummary),
+          safeLine("Ng\xE2n s\xE1ch", p.budgetSummary),
+          safeLine("Nhi\xEAn li\u1EC7u", p.fuelsSummary),
+          safeLine("Thanh to\xE1n", p.paymentSummary),
+          p.downPaymentKrw != null && Number(p.downPaymentKrw) > 0 ? safeLine("Tr\u1EA3 tr\u01B0\u1EDBc d\u1EF1 ki\u1EBFn", formatKrw(p.downPaymentKrw)) : null,
+          safeLine("Th\u1EDDi gian g\u1EEDi", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(
+          adminWebUrl,
+          `/khach-hang-tim-xe/${encodeURIComponent(entityId)}`,
+          "M\u1EDF y\xEAu c\u1EA7u trong Admin"
+        )
+      };
+    case "attendance.clock_in":
+      return {
+        html: clampHtmlLines([
+          `\u{1F7E2} <b>NH\xC2N VI\xCAN V\xC0O L\xC0M</b>`,
+          safeLine("T\xEAn nh\xE2n vi\xEAn", p.employeeName || "Nh\xE2n vi\xEAn"),
+          safeLine("Gi\u1EDD v\xE0o l\xE0m", formatClockHhMm(p.checkInTime)),
+          safeLine("Ng\xE0y ch\u1EA5m c\xF4ng", formatDisplayDateVi(p.workDate))
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, "/cham-cong", "Xem ch\u1EA5m c\xF4ng")
+      };
+    case "attendance.clock_out":
+      return {
+        html: clampHtmlLines([
+          `\u{1F535} <b>NH\xC2N VI\xCAN RA V\u1EC0</b>`,
+          safeLine("T\xEAn nh\xE2n vi\xEAn", p.employeeName || "Nh\xE2n vi\xEAn"),
+          safeLine("Gi\u1EDD v\xE0o", formatClockHhMm(p.checkInTime) || "Ch\u01B0a c\xF3"),
+          safeLine("Gi\u1EDD ra", formatClockHhMm(p.checkOutTime)),
+          p.presenceDurationText ? safeLine("Th\u1EDDi gian hi\u1EC7n di\u1EC7n", p.presenceDurationText) : null
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, "/cham-cong", "Xem ch\u1EA5m c\xF4ng")
+      };
+    case "task.overdue": {
+      const taskList = Array.isArray(p.tasks) ? p.tasks : [];
+      const totalOverdue = Number(p.totalOverdue ?? taskList.length ?? 0);
+      const lines = [
+        `\u26A0\uFE0F <b>C\xD4NG VI\u1EC6C QU\xC1 H\u1EA0N</b>`,
+        safeLine("T\u1ED5ng s\u1ED1 c\xF4ng vi\u1EC7c qu\xE1 h\u1EA1n", `${totalOverdue} c\xF4ng vi\u1EC7c`)
+      ];
+      if (taskList.length > 0) {
+        taskList.forEach((t, idx) => {
+          const title = escapeTelegramHtml(t.title || "C\xF4ng vi\u1EC7c");
+          const veh = escapeTelegramHtml(t.vehicleLabel || "Kh\xF4ng g\u1EAFn xe");
+          const assignee = escapeTelegramHtml(t.assigneeName || "Ch\u01B0a ph\xE2n c\xF4ng");
+          const deadline = escapeTelegramHtml(t.deadlineDisplay || "Ch\u01B0a r\xF5");
+          const overdue = escapeTelegramHtml(t.overdueDurationText || "Qu\xE1 h\u1EA1n");
+          lines.push(
+            `${idx + 1}. <b>${title}</b> \u2022 ${veh}
+   Ph\u1EE5 tr\xE1ch: ${assignee} | H\u1EA1n: ${deadline} (${overdue})`
+          );
+        });
+        const rem = Number(p.remainingCount ?? 0);
+        if (rem > 0) {
+          lines.push(`<i>...v\xE0 c\xF2n ${rem} c\xF4ng vi\u1EC7c qu\xE1 h\u1EA1n kh\xE1c.</i>`);
+        }
+      } else {
+        lines.push(
+          safeLine("C\xF4ng vi\u1EC7c", p.taskTitle),
+          safeLine("Xe li\xEAn quan", p.vehicleLabel),
+          safeLine("Ph\u1EE5 tr\xE1ch", p.assigneeName || "Ch\u01B0a ph\xE2n c\xF4ng"),
+          safeLine("Deadline", [p.dueDate, p.dueTime].filter(Boolean).join(" ")),
+          safeLine("Qu\xE1 h\u1EA1n", p.overdueDurationText)
+        );
+      }
+      lines.push(safeLine("Th\u1EDDi gian t\u1ED5ng h\u1EE3p", timeText));
+      return {
+        html: clampHtmlLines(lines),
+        inlineButton: buildSafeAdminButton(adminWebUrl, "/nhiem-vu", "M\u1EDF danh s\xE1ch c\xF4ng vi\u1EC7c")
+      };
+    }
+    case "checksheet.completed":
+      return {
+        html: clampHtmlLines([
+          `\u2705 <b>HO\xC0N TH\xC0NH CHECKSHEET</b>`,
+          safeLine("T\xEAn xe", vehicleName),
+          safeLine("Lo\u1EA1i phi\u1EBFu", p.checkType === "out" ? "\u0110\u1EA7u ra" : "\u0110\u1EA7u v\xE0o"),
+          safeLine("Ng\u01B0\u1EDDi ki\u1EC3m tra", p.checkerName || "Ch\u01B0a r\xF5"),
+          safeLine("Th\u1EDDi gian ho\xE0n th\xE0nh", timeText),
+          p.issueCount !== void 0 && p.issueCount !== null ? safeLine("S\u1ED1 v\u1EA5n \u0111\u1EC1 ph\xE1t hi\u1EC7n", `${p.issueCount} v\u1EA5n \u0111\u1EC1`) : null,
+          p.issueSummary ? safeLine("V\u1EA5n \u0111\u1EC1 c\u1EA7n x\u1EED l\xFD", p.issueSummary) : null
+        ]),
+        inlineButton: buildSafeAdminButton(
+          adminWebUrl,
+          p.vehicleId ? `/xe/${encodeURIComponent(String(p.vehicleId))}?tab=${p.checkType === "out" ? "checkout" : "checkin"}` : "/xe",
+          "M\u1EDF checksheet"
+        )
+      };
+    case "account.pending_approval":
+      return {
+        html: clampHtmlLines([
+          `\u{1F464} <b>T\xC0I KHO\u1EA2N M\u1EDAI CH\u1EDC DUY\u1EC6T</b>`,
+          safeLine("T\xEAn hi\u1EC3n th\u1ECB", p.staffName),
+          safeLine("Th\u1EDDi gian \u0111\u0103ng k\xFD", timeText),
+          safeLine("Tr\u1EA1ng th\xE1i", "Ch\u1EDD duy\u1EC7t")
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, "/nhan-vien", "Qu\u1EA3n l\xFD t\xE0i kho\u1EA3n")
+      };
+    case "reminder.songnung_expiring":
+      return {
+        html: clampHtmlLines([
+          `\u26A0\uFE0F <b>S\u1EAEP H\u1EBET H\u1EA0N SONG N\u01AFNG</b>`,
+          safeLine("Xe", vehicleName),
+          safeLine("Ng\xE0y h\u1EBFt h\u1EA1n", p.expiryDate),
+          p.daysRemaining !== void 0 ? safeLine("C\xF2n l\u1EA1i", `${p.daysRemaining} ng\xE0y`) : null,
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "M\u1EDF h\u1ED3 s\u01A1 xe")
+      };
+    case "reminder.inspection_expiring":
+      return {
+        html: clampHtmlLines([
+          `\u{1F527} <b>S\u1EAEP H\u1EBET H\u1EA0N \u0110\u0102NG KI\u1EC2M</b>`,
+          safeLine("Xe", vehicleName),
+          safeLine("Ng\xE0y h\u1EBFt h\u1EA1n", p.expiryDate),
+          p.daysRemaining !== void 0 ? safeLine("C\xF2n l\u1EA1i", `${p.daysRemaining} ng\xE0y`) : null,
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, `/xe/${encodeURIComponent(entityId)}`, "M\u1EDF h\u1ED3 s\u01A1 xe")
+      };
+    case "report.daily":
+      return {
+        html: clampHtmlLines([
+          `\u{1F4CA} <b>B\xC1O C\xC1O V\u1EACN H\xC0NH NG\xC0Y ${escapeTelegramHtml(p.reportDate || "")}</b>`,
+          safeLine("Xe \u0111ang s\u1EB5n b\xE1n", p.availableCount),
+          safeLine("Xe \u0111ang \u0111\u1EB7t c\u1ECDc", p.depositedCount),
+          safeLine("Xe b\xE1n h\xF4m nay", p.soldTodayCount),
+          safeLine("Y\xEAu c\u1EA7u t\xECm xe m\u1EDBi", p.newRequestsCount),
+          safeLine("Vi\u1EC7c \u0111ang t\u1ED3n / qu\xE1 h\u1EA1n", `${p.pendingTasksCount ?? 0} / ${p.overdueTasksCount ?? 0}`),
+          safeLine("Th\u1EDDi gian", timeText)
+        ]),
+        inlineButton: buildSafeAdminButton(adminWebUrl, "/", "Xem Dashboard")
+      };
+  }
+}
+
+// gara-bot-server/src/notifications/topicRouter.ts
+var TopicRoutingError = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "TopicRoutingError";
+    this.code = code;
+  }
+};
+function parseStrictPositiveTopicId(raw) {
+  if (!raw || !/^\d+$/.test(raw.trim())) return 0;
+  const parsed = Number(raw.trim());
+  if (!Number.isSafeInteger(parsed) || parsed <= 1) return 0;
+  return parsed;
+}
+function parseStrictGroupChatId(raw) {
+  if (!raw || !/^-\d+$/.test(raw.trim())) return 0;
+  const parsed = Number(raw.trim());
+  if (!Number.isSafeInteger(parsed) || parsed >= 0) return 0;
+  return parsed;
+}
+function loadTelegramHubConfigFromEnv(env = process.env) {
+  return {
+    enabled: env.ENABLE_TELEGRAM_NOTIFICATION_HUB === "true",
+    botToken: (env.TELEGRAM_HUB_BOT_TOKEN || "").trim(),
+    chatId: parseStrictGroupChatId(env.TELEGRAM_HUB_CHAT_ID),
+    adminWebUrl: (env.ADMIN_WEB_URL || env.FRONTEND_URL || "https://admin-vtauto.vercel.app").trim(),
+    topics: {
+      vehicles: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_VEHICLES),
+      customers: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_CUSTOMERS),
+      staff: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_STAFF),
+      reminders: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REMINDERS),
+      reports: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REPORTS)
+    }
+  };
+}
+function resolveTopicRoute(topicKey, hubConfig = loadTelegramHubConfigFromEnv()) {
+  if (!hubConfig.botToken) {
+    throw new TopicRoutingError("bot_token_missing", "Thi\u1EBFu TELEGRAM_HUB_BOT_TOKEN");
+  }
+  if (!Number.isSafeInteger(hubConfig.chatId) || hubConfig.chatId >= 0) {
+    throw new TopicRoutingError(
+      "chat_id_missing_or_invalid",
+      "TELEGRAM_HUB_CHAT_ID kh\xF4ng h\u1EE3p l\u1EC7 (b\u1EAFt bu\u1ED9c l\xE0 ID nh\xF3m ri\xEAng t\u01B0 d\u1EA1ng s\u1ED1 \xE2m)"
+    );
+  }
+  const topicId = hubConfig.topics[topicKey];
+  if (!Number.isSafeInteger(topicId) || topicId <= 1) {
+    throw new TopicRoutingError(
+      "topic_id_missing_or_invalid",
+      `Thi\u1EBFu ho\u1EB7c sai Topic ID cho nh\xE1nh '${topicKey}' (tuy\u1EC7t \u0111\u1ED1i kh\xF4ng fallback sang General)`
+    );
+  }
+  return {
+    botToken: hubConfig.botToken,
+    chatId: hubConfig.chatId,
+    messageThreadId: topicId,
+    topicKey,
+    adminWebUrl: hubConfig.adminWebUrl
+  };
+}
+
+// gara-bot-server/src/notifications/notificationWorker.ts
+function computeRetryDelaySeconds(attemptCount, retryAfterSeconds, randomFn = Math.random) {
+  const jitterRatio = 0.2 * Math.min(1, Math.max(0, randomFn()));
+  if (typeof retryAfterSeconds === "number" && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) {
+    return Math.ceil(retryAfterSeconds * (1 + jitterRatio)) + 1;
+  }
+  const baseSeconds = 15 * Math.pow(2, Math.max(0, attemptCount - 1));
+  const capped = Math.min(300, baseSeconds);
+  return Math.max(5, Math.round(capped * (1 + jitterRatio)));
+}
+async function claimOutboxBatch(params) {
+  const db = params.db ?? getDatabasePool();
+  const batchSize = Math.min(50, Math.max(1, Math.floor(params.batchSize ?? 10)));
+  const leaseSeconds = Math.min(300, Math.max(10, Math.floor(params.leaseSeconds ?? 45)));
+  const res = await db.query(
+    `WITH candidates AS (
+       SELECT id
+       FROM public.notification_outbox
+       WHERE (
+         status = 'pending' AND next_retry_at <= now()
+       ) OR (
+         status = 'processing' AND locked_until IS NOT NULL AND locked_until < now()
+       )
+       ORDER BY next_retry_at ASC, created_at ASC
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED
+     )
+     UPDATE public.notification_outbox o
+     SET status = 'processing',
+         locked_by = $2,
+         locked_until = now() + ($3 * interval '1 second'),
+         attempt_count = o.attempt_count + 1
+     FROM candidates c
+     WHERE o.id = c.id
+     RETURNING o.*`,
+    [batchSize, params.workerId.slice(0, 100), leaseSeconds]
+  );
+  return res.rows;
+}
+async function recordDeliveryAttempt(params) {
+  await params.db.query(
+    `INSERT INTO public.notification_deliveries (
+       outbox_id, event_type, topic_key, telegram_topic_id,
+       attempt_number, delivery_status, telegram_message_id,
+       silent_mode, http_status, sanitized_error_code
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [
+      params.outbox.id,
+      params.outbox.event_type,
+      params.outbox.topic_key,
+      params.telegramTopicId,
+      Math.max(1, params.outbox.attempt_count),
+      params.deliveryStatus,
+      params.telegramMessageId ?? null,
+      params.silentMode,
+      params.httpStatus ?? null,
+      params.sanitizedErrorCode ?? null
+    ]
+  );
+}
+async function finalizeOutboxRow(params) {
+  const isTerminal = ["sent", "failed", "uncertain", "skipped"].includes(params.status);
+  if (isTerminal) {
+    await params.db.query(
+      `UPDATE public.notification_outbox
+       SET status = $2,
+           locked_by = NULL,
+           locked_until = NULL,
+           last_error_code = $3,
+           completed_at = now()
+       WHERE id = $1`,
+      [params.outboxId, params.status, params.errorCode ?? null]
+    );
+    return;
+  }
+  const delay = Math.max(1, Math.floor(params.retryDelaySeconds ?? 15));
+  await params.db.query(
+    `UPDATE public.notification_outbox
+     SET status = 'pending',
+         locked_by = NULL,
+         locked_until = NULL,
+         last_error_code = $2,
+         next_retry_at = now() + ($3 * interval '1 second')
+     WHERE id = $1`,
+    [params.outboxId, params.errorCode ?? null, delay]
+  );
+}
+async function processOutboxOnce(options = {}) {
+  const env = options.env ?? process.env;
+  if (!isNotificationHubEnabled(env)) {
+    return {
+      hubEnabled: false,
+      claimed: 0,
+      sent: 0,
+      retried: 0,
+      failed: 0,
+      uncertain: 0,
+      skipped: 0
+    };
+  }
+  const db = options.db ?? getDatabasePool();
+  const transport = options.transport ?? new FetchTelegramTransport();
+  const hubConfig = options.hubConfig ?? loadTelegramHubConfigFromEnv(env);
+  const workerId = options.workerId || `worker-${process.pid}`;
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const claimedRows = await claimOutboxBatch({
+    workerId,
+    batchSize: options.batchSize ?? 10,
+    leaseSeconds: options.leaseSeconds ?? 45,
+    db
+  });
+  const summary = {
+    hubEnabled: true,
+    claimed: claimedRows.length,
+    sent: 0,
+    retried: 0,
+    failed: 0,
+    uncertain: 0,
+    skipped: 0
+  };
+  if (claimedRows.length === 0) return summary;
+  const settings = await getNotificationSettings(db);
+  for (const row of claimedRows) {
+    if (!isEventEnabledInSettings(row.event_type, settings)) {
+      await recordDeliveryAttempt({
+        db,
+        outbox: row,
+        telegramTopicId: hubConfig.topics[row.topic_key] || 0,
+        deliveryStatus: "skipped",
+        silentMode: false,
+        sanitizedErrorCode: settings.enabled ? "event_disabled" : "settings_hub_disabled"
+      });
+      await finalizeOutboxRow({
+        db,
+        outboxId: row.id,
+        status: "skipped",
+        errorCode: settings.enabled ? "event_disabled" : "settings_hub_disabled"
+      });
+      summary.skipped += 1;
+      continue;
+    }
+    let route;
+    try {
+      route = resolveTopicRoute(row.topic_key, hubConfig);
+    } catch (err) {
+      const code = err instanceof TopicRoutingError ? err.code : "topic_routing_error";
+      await recordDeliveryAttempt({
+        db,
+        outbox: row,
+        telegramTopicId: 0,
+        deliveryStatus: "failed",
+        silentMode: false,
+        sanitizedErrorCode: code
+      });
+      await finalizeOutboxRow({
+        db,
+        outboxId: row.id,
+        status: "failed",
+        errorCode: code
+      });
+      summary.failed += 1;
+      continue;
+    }
+    const { disableNotification } = resolveSilentDelivery(row.event_type, settings, now);
+    const rendered = renderNotificationMessage({
+      eventType: row.event_type,
+      entityId: row.entity_id,
+      payload: row.payload || {},
+      adminWebUrl: route.adminWebUrl
+    });
+    const result = await transport.sendMessage({
+      botToken: route.botToken,
+      chatId: route.chatId,
+      messageThreadId: route.messageThreadId,
+      text: rendered.html,
+      parseMode: "HTML",
+      disableNotification,
+      inlineButton: rendered.inlineButton
+    });
+    if (result.outcome === "sent") {
+      await recordDeliveryAttempt({
+        db,
+        outbox: row,
+        telegramTopicId: route.messageThreadId,
+        deliveryStatus: "sent",
+        telegramMessageId: result.messageId,
+        silentMode: disableNotification,
+        httpStatus: 200
+      });
+      await finalizeOutboxRow({
+        db,
+        outboxId: row.id,
+        status: "sent"
+      });
+      summary.sent += 1;
+      continue;
+    }
+    if (result.outcome === "uncertain") {
+      const cleanErr2 = sanitizeTelegramError(result.errorCode, route.botToken);
+      await recordDeliveryAttempt({
+        db,
+        outbox: row,
+        telegramTopicId: route.messageThreadId,
+        deliveryStatus: "uncertain",
+        silentMode: disableNotification,
+        httpStatus: result.httpStatus,
+        sanitizedErrorCode: cleanErr2
+      });
+      await finalizeOutboxRow({
+        db,
+        outboxId: row.id,
+        status: "uncertain",
+        errorCode: cleanErr2
+      });
+      summary.uncertain += 1;
+      continue;
+    }
+    if (result.outcome === "permanent_error" || row.attempt_count >= row.max_attempts) {
+      const cleanErr2 = sanitizeTelegramError(result.errorCode, route.botToken);
+      await recordDeliveryAttempt({
+        db,
+        outbox: row,
+        telegramTopicId: route.messageThreadId,
+        deliveryStatus: "failed",
+        silentMode: disableNotification,
+        httpStatus: result.httpStatus,
+        sanitizedErrorCode: cleanErr2
+      });
+      await finalizeOutboxRow({
+        db,
+        outboxId: row.id,
+        status: "failed",
+        errorCode: cleanErr2
+      });
+      summary.failed += 1;
+      continue;
+    }
+    const retryAfter = result.outcome === "rate_limited" ? result.retryAfterSeconds : void 0;
+    const delaySeconds = computeRetryDelaySeconds(row.attempt_count, retryAfter, options.randomFn);
+    const cleanErr = sanitizeTelegramError(result.errorCode, route.botToken);
+    await recordDeliveryAttempt({
+      db,
+      outbox: row,
+      telegramTopicId: route.messageThreadId,
+      deliveryStatus: "retry_scheduled",
+      silentMode: disableNotification,
+      httpStatus: result.httpStatus,
+      sanitizedErrorCode: cleanErr
+    });
+    await finalizeOutboxRow({
+      db,
+      outboxId: row.id,
+      status: "pending",
+      errorCode: cleanErr,
+      retryDelaySeconds: delaySeconds
+    });
+    summary.retried += 1;
+  }
+  return summary;
+}
+
+// gara-bot-server/src/edge.ts
+var app = express();
+app.use(
+  cors({
+    origin: (_origin, cb) => cb(null, true),
+    credentials: true
+  })
+);
+app.use(express.json());
+app.use((req, _res, next) => {
+  if (req.url === "/vtauto-api" || req.url.startsWith("/vtauto-api/")) {
+    req.url = req.url.slice("/vtauto-api".length) || "/";
+  }
+  next();
+});
+app.use((req, res, next) => {
+  if (process.env.MAINTENANCE_WRITE_LOCK === "true" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+    return res.status(503).json({
+      ok: false,
+      error: "maintenance_write_lock",
+      message: "H\u1EC7 th\u1ED1ng \u0111ang b\u1EA3o tr\xEC chuy\u1EC3n \u0111\u1ED5i c\u01A1 s\u1EDF d\u1EEF li\u1EC7u, t\u1EA1m kh\xF3a thao t\xE1c ghi."
+    });
+  }
+  return next();
+});
+app.post("/api/notifications/process-outbox", async (req, res, next) => {
+  const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
+  const headerSecret = req.headers["x-cron-secret"];
+  if (cronSecret && headerSecret === cronSecret) {
+    try {
+      const summary = await processOutboxOnce();
+      return res.json({ ok: true, data: summary });
+    } catch (err) {
+      return next(err);
+    }
+  }
+  return authenticateJwt(
+    req,
+    res,
+    () => requireAdmin(req, res, async () => {
+      try {
+        const summary = await processOutboxOnce();
+        return res.json({ ok: true, data: summary });
+      } catch (err) {
+        return next(err);
+      }
+    })
+  );
+});
+app.use(routes_default);
+app.use(errorHandler);
+app.listen(8e3);
+export {
+  app
+};

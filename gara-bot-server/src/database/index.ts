@@ -4,8 +4,10 @@ import { fileURLToPath } from 'url';
 import pg from 'pg';
 import { config } from '../config/index.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = typeof import.meta.url === 'string' && import.meta.url.startsWith('file:')
+  ? fileURLToPath(import.meta.url)
+  : '';
+const __dirname = __filename ? path.dirname(__filename) : process.cwd();
 
 const { Pool } = pg;
 
@@ -50,6 +52,13 @@ function buildSslOptions(): pg.PoolConfig['ssl'] {
     connUrl.includes('@localhost:')
   ) {
     return false;
+  }
+  const caPem = config.database.sslCaPem;
+  if (caPem && caPem.includes('BEGIN CERTIFICATE')) {
+    return {
+      rejectUnauthorized: true,
+      ca: caPem.replace(/\\n/g, '\n'),
+    };
   }
   const caPath = config.database.sslCaPath;
   if (caPath) {

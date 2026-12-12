@@ -2,16 +2,27 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __filename = typeof import.meta.url === 'string' && import.meta.url.startsWith('file:')
+  ? fileURLToPath(import.meta.url)
+  : '';
+const __dirname = __filename ? path.dirname(__filename) : process.cwd();
 
-// Load .env from local directory and project root without overriding explicit process.env
-dotenv.config();
-dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: false });
-dotenv.config({ path: path.resolve(process.cwd(), '../.env'), override: false });
-dotenv.config({ path: path.resolve(process.cwd(), 'gara-bot-server/.env'), override: false });
-dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: false });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: false });
+const isEdgeRuntime = typeof (globalThis as any).Deno !== 'undefined' || process.env.EDGE_RUNTIME === 'true';
+
+// Load .env from local directory and project root without overriding explicit process.env.
+// Skip filesystem dotenv lookup when running inside Supabase Edge Runtime.
+if (!isEdgeRuntime) {
+  try {
+    dotenv.config();
+    dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: false });
+    dotenv.config({ path: path.resolve(process.cwd(), '../.env'), override: false });
+    dotenv.config({ path: path.resolve(process.cwd(), 'gara-bot-server/.env'), override: false });
+    if (__dirname) {
+      dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: false });
+      dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: false });
+    }
+  } catch {}
+}
 
 export const config = {
   env: process.env.NODE_ENV || 'development',
@@ -20,16 +31,17 @@ export const config = {
     frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
   },
   database: {
-    url: process.env.DATABASE_URL || '',
+    url: process.env.VT_DB_URL || process.env.DATABASE_URL || '',
     urlUnpooled: process.env.DATABASE_URL_UNPOOLED || '',
-    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || 10),
+    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (process.env.EDGE_RUNTIME === 'true' ? 3 : 10)),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
     sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
     sslCaPath: process.env.DB_SSL_CA || process.env.PGSSLROOTCERT || '',
+    sslCaPem: process.env.DB_SSL_CA_PEM || '',
   },
   jwt: {
-    secret: process.env.JWT_SECRET || 'vtauto-backend-jwt-secret-key-change-in-prod-2026',
+    secret: process.env.VT_JWT_SECRET || process.env.JWT_SECRET || 'vtauto-backend-jwt-secret-key-change-in-prod-2026',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   },
   r2: {
