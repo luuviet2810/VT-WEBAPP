@@ -2,8 +2,13 @@ import { Router } from 'express'
 import { sendTaskNotification, sendCallbackAnswer } from '../telegram/bot.js'
 import { getLinked, testMessage, getStatus as getBotStatus } from './telegram.service.js'
 import { supabaseAdmin, isSupabaseConfigured } from '../supabase.js'
+import { authenticateJwt } from '../middleware/auth.middleware.js'
+import { requireAdmin } from '../middleware/rbac.middleware.js'
 
 const router = Router()
+
+// These operations expose linked accounts or send messages; restrict all of them.
+router.use(authenticateJwt, requireAdmin)
 
 router.get('/status', async (req, res) => {
   try {

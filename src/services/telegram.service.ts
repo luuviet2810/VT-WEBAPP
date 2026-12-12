@@ -17,6 +17,8 @@ import type {
   TelegramUpdate,
 } from '../types/telegram'
 import { telegramConfig } from './telegramConfig.service'
+import { getAuthToken } from './auth.service'
+import { getApiBaseUrl } from './api.client'
 
 const API_BASE = (() => {
   const config = telegramConfig.getConfig()
@@ -25,13 +27,25 @@ const API_BASE = (() => {
 })()
 
 function isBackendConfigured(): boolean {
-  return telegramConfig.isEnabled() && !!API_BASE
+  try {
+    // Never send an app JWT to a separately configurable webhook URL.
+    return telegramConfig.isEnabled() && API_BASE === `${getApiBaseUrl()}/api/telegram`
+  } catch {
+    return false
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = (getAuthToken() || '').trim()
+  return token && token !== 'null' && token !== 'undefined'
+    ? { Authorization: `Bearer ${token}` }
+    : {}
 }
 
 async function apiCall(method: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const response = await fetch(`${API_BASE}/${method}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(body),
   })
 
@@ -157,7 +171,7 @@ export class TelegramService {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/status`)
+      const response = await fetch(`${API_BASE}/status`, { headers: authHeaders() })
       if (!response.ok) {
         return { ok: false, configured: false }
       }
@@ -173,7 +187,7 @@ export class TelegramService {
     }
 
     try {
-      const response = await fetch(`${API_BASE}/linked`)
+      const response = await fetch(`${API_BASE}/linked`, { headers: authHeaders() })
       if (!response.ok) {
         return []
       }

@@ -47,6 +47,10 @@ app.use((req, res, next) => {
   return next();
 });
 
+// Temporarily disable Telegram and outbox processing on Edge during cutover.
+app.use('/api/telegram', (_req, res) => res.status(503).json({ ok: false, error: 'telegram_disabled' }));
+app.use('/api/notifications/process-outbox', (_req, res) => res.status(503).json({ ok: false, error: 'notification_hub_disabled' }));
+
 // Serverless Notification Hub outbox processor (for Supabase Cron / Admin manual trigger)
 app.post('/api/notifications/process-outbox', async (req, res, next) => {
   const cronSecret = process.env.NOTIFICATION_CRON_SECRET;

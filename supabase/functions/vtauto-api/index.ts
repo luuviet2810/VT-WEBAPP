@@ -6330,6 +6330,7 @@ async function testMessage(chatId, text = "\u{1F9EA} Tin nh\u1EAFn test t\u1EEB 
 
 // gara-bot-server/src/api/telegram.routes.ts
 var router13 = Router13();
+router13.use(authenticateJwt, requireAdmin);
 router13.get("/status", async (req, res) => {
   try {
     const data = await getStatus();
@@ -9021,6 +9022,8 @@ app.use((req, res, next) => {
   }
   return next();
 });
+app.use("/api/telegram", (_req, res) => res.status(503).json({ ok: false, error: "telegram_disabled" }));
+app.use("/api/notifications/process-outbox", (_req, res) => res.status(503).json({ ok: false, error: "notification_hub_disabled" }));
 app.post("/api/notifications/process-outbox", async (req, res, next) => {
   const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
   const headerSecret = req.headers["x-cron-secret"];
