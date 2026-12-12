@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { query, getDatabasePool } from '../database/index.js';
-import { deleteObject, isR2Configured, R2BucketType } from '../storage/r2.service.js';
+import { deleteObject, generatePresignedDownloadUrl, isR2Configured, R2BucketType } from '../storage/r2.service.js';
 import { normalizeDateToYYYYMMDD } from '../utils/date.js';
 import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
 
@@ -67,6 +67,103 @@ export function mapVehicleRow(
   };
 }
 
+function isThumbnailKeyOrUrl(value: unknown): boolean {
+  const p = String(value || '');
+  return p.includes('_thumb_') || p.includes('/thumb_') || p.startsWith('thumb_');
+}
+
+function isPermanentHttpUrl(value: unknown): boolean {
+  return typeof value === 'string' && (value.startsWith('http://') || value.startsWith('https://'));
+}
+
+async function resolveCoverImageUrls(
+  imagesRows: Array<{ vehicle_id: string; path?: string | null; url: string; thumbnail?: string | null; sort_order?: number }>
+) {
+  const imagesByVehicle: Record<string, string[]> = {};
+  const thumbnailsByVehicle: Record<string, Record<string, string>> = {};
+  const thumbByVehicle = new Map<string, typeof imagesRows>();
+  const physicalRows: typeof imagesRows = [];
+
+  for (const row of imagesRows) {
+    if (isThumbnailKeyOrUrl(row.path || row.url)) {
+      const list = thumbByVehicle.get(row.vehicle_id) ?? [];
+      list.push(row);
+      thumbByVehicle.set(row.vehicle_id, list);
+    } else {
+      physicalRows.push(row);
+    }
+  }
+
+  // Only presign the cover (first) image + thumbnail per vehicle to avoid signing hundreds of unused URLs,
+  // while keeping remaining keys/URLs intact and ensuring every list card gets a valid fresh R2 URL.
+  const coverIndexSet = new Set<number>();
+  const seenVehicle = new Set<string>();
+  physicalRows.forEach((row, idx) => {
+    if (!seenVehicle.has(row.vehicle_id)) {
+      seenVehicle.add(row.vehicle_id);
+      coverIndexSet.add(idx);
+    }
+  });
+
+  const signedCache = new Map<string, string>();
+  const signKeyOnce = async (key: string): Promise<string> => {
+    if (signedCache.has(key)) return signedCache.get(key)!;
+    const res = await generatePresignedDownloadUrl('images', key);
+    signedCache.set(key, res.url);
+    return res.url;
+  };
+
+  await Promise.all(
+    physicalRows.map(async (img, idx) => {
+      const vid = img.vehicle_id;
+      let displayUrl = img.url;
+      let thumbRaw = img.thumbnail ?? null;
+
+      if (!thumbRaw) {
+        const vehThumbs = thumbByVehicle.get(vid);
+        if (vehThumbs && vehThumbs.length > 0) {
+          const origBase = String(img.path || '').split('/').pop() || '';
+          const matched = vehThumbs.find((t) => origBase && String(t.path || '').includes(origBase));
+          if (matched) thumbRaw = matched.path || matched.url;
+        }
+      }
+
+      if (coverIndexSet.has(idx) && isR2Configured()) {
+        const origKey = img.path || (!isPermanentHttpUrl(img.url) ? img.url : '');
+        const isLegacySupabase = typeof img.url === 'string' && img.url.includes('.supabase.co');
+
+        if (origKey && !isLegacySupabase) {
+          try {
+            displayUrl = await signKeyOnce(origKey);
+          } catch (err: any) {
+            console.warn('[Vehicles Controller] Failed to sign cover image:', err.message);
+          }
+        }
+
+        if (thumbRaw && !isPermanentHttpUrl(thumbRaw)) {
+          try {
+            thumbRaw = await signKeyOnce(thumbRaw);
+          } catch (err: any) {
+            console.warn('[Vehicles Controller] Failed to sign cover thumbnail:', err.message);
+            thumbRaw = null;
+          }
+        }
+      }
+
+      if (!imagesByVehicle[vid]) imagesByVehicle[vid] = [];
+      imagesByVehicle[vid].push(displayUrl);
+
+      const finalThumb = thumbRaw || (isPermanentHttpUrl(displayUrl) ? displayUrl : null);
+      if (finalThumb) {
+        if (!thumbnailsByVehicle[vid]) thumbnailsByVehicle[vid] = {};
+        thumbnailsByVehicle[vid][displayUrl] = finalThumb;
+      }
+    })
+  );
+
+  return { imagesByVehicle, thumbnailsByVehicle };
+}
+
 export async function getVehicles(req: Request, res: Response) {
   try {
     const { status, search } = req.query;
@@ -94,10 +191,10 @@ export async function getVehicles(req: Request, res: Response) {
     const [vehiclesRes, imagesRes, docsRes] = await Promise.all([
       query(sql, params),
       query(`
-        SELECT vehicle_id, url, thumbnail, sort_order
+        SELECT vehicle_id, path, url, thumbnail, sort_order
         FROM vehicle_images
         WHERE category = 'vehicle' OR category IS NULL
-        ORDER BY sort_order ASC
+        ORDER BY sort_order ASC, created_at ASC
       `),
       query(`
         SELECT vehicle_id, url, sort_order
@@ -106,20 +203,8 @@ export async function getVehicles(req: Request, res: Response) {
       `),
     ]);
 
-    const imagesByVehicle: Record<string, string[]> = {};
-    const thumbnailsByVehicle: Record<string, Record<string, string>> = {};
+    const { imagesByVehicle, thumbnailsByVehicle } = await resolveCoverImageUrls(imagesRes.rows);
     const docsByVehicle: Record<string, string[]> = {};
-
-    for (const img of imagesRes.rows) {
-      const vid = img.vehicle_id;
-      if (!imagesByVehicle[vid]) imagesByVehicle[vid] = [];
-      imagesByVehicle[vid].push(img.url);
-
-      if (img.thumbnail) {
-        if (!thumbnailsByVehicle[vid]) thumbnailsByVehicle[vid] = {};
-        thumbnailsByVehicle[vid][img.url] = img.thumbnail;
-      }
-    }
 
     for (const doc of docsRes.rows) {
       const vid = doc.vehicle_id;
@@ -165,7 +250,7 @@ export async function getVehicleById(req: Request, res: Response) {
 
     const [imagesRes, docsRes] = await Promise.all([
       query(
-        `SELECT vehicle_id, url, thumbnail, sort_order FROM vehicle_images WHERE vehicle_id = $1 AND (category = 'vehicle' OR category IS NULL) ORDER BY sort_order ASC`,
+        `SELECT vehicle_id, path, url, thumbnail, sort_order FROM vehicle_images WHERE vehicle_id = $1 AND (category = 'vehicle' OR category IS NULL) ORDER BY sort_order ASC, created_at ASC`,
         [id]
       ),
       query(
@@ -174,14 +259,15 @@ export async function getVehicleById(req: Request, res: Response) {
       ),
     ]);
 
-    const images = imagesRes.rows.map((r) => r.url);
-    const thumbnails: Record<string, string> = {};
-    for (const img of imagesRes.rows) {
-      if (img.thumbnail) thumbnails[img.url] = img.thumbnail;
-    }
+    const { imagesByVehicle, thumbnailsByVehicle } = await resolveCoverImageUrls(imagesRes.rows);
     const documents = docsRes.rows.map((r) => r.url);
 
-    const data = mapVehicleRow(vehicleRes.rows[0], images, documents, thumbnails);
+    const data = mapVehicleRow(
+      vehicleRes.rows[0],
+      imagesByVehicle[id] ?? [],
+      documents,
+      thumbnailsByVehicle[id] ?? {}
+    );
 
     return res.status(200).json({
       ok: true,

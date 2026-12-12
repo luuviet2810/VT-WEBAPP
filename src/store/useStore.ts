@@ -68,6 +68,9 @@ const defaultSettings: Settings = {
 }
 
 export const STORE_CACHE_KEY = 'vtauto_store_cache_v2';
+// R2 presigned download URLs expire after 15 minutes (900s); expire cache at 12 minutes
+// so stale signed URLs are never hydrated from localStorage as permanent URLs.
+export const STORE_CACHE_TTL_MS = 12 * 60 * 1000;
 
 export interface CachedStoreData {
   vehicles: Vehicle[];
@@ -84,7 +87,15 @@ export function getStoredCache(): CachedStoreData | null {
     const raw = localStorage.getItem(STORE_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0) {
+    if (
+      !parsed ||
+      typeof parsed.timestamp !== 'number' ||
+      Date.now() - parsed.timestamp > STORE_CACHE_TTL_MS
+    ) {
+      localStorage.removeItem(STORE_CACHE_KEY);
+      return null;
+    }
+    if (Array.isArray(parsed.vehicles) && parsed.vehicles.length > 0) {
       return parsed;
     }
   } catch {}

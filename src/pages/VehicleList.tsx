@@ -42,6 +42,14 @@ if (typeof window !== 'undefined') {
   window.addEventListener('scroll', () => { gLastScrollAt = performance.now() }, { passive: true })
 }
 
+// Guard against infinite retry loops when a cover image URL fails or is expired
+const refreshedVehicleIds = new Set<string>()
+
+function isValidRenderableSrc(src?: string | null): src is string {
+  if (!src || typeof src !== 'string') return false
+  return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:') || src.startsWith('blob:')
+}
+
 // ===== VEHICLE CARD (React.memo — prevents unnecessary re-renders) =====
 const VehicleCard = memo(function VehicleCard({
   vehicle: v,
@@ -70,6 +78,46 @@ const VehicleCard = memo(function VehicleCard({
   onNoteClick?: (id: string) => void
   onTogglePublic: (id: string) => void
 }) {
+  const coverSrc = v.images[0] ? (v.thumbnails?.[v.images[0]] ?? v.images[0]) : ''
+  const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [coverSrc])
+
+  async function refreshExpiredCover() {
+    if (refreshedVehicleIds.has(v.id)) {
+      setImgFailed(true)
+      return
+    }
+    refreshedVehicleIds.add(v.id)
+    try {
+      const rows = await vehicleMediaService.getVehicleImages(v.id)
+      const vehicleRows = rows
+        .filter((r) => r.category === 'vehicle' || !r.category)
+        .sort((a, b) => a.sort_order - b.sort_order)
+      if (vehicleRows.length === 0) {
+        setImgFailed(true)
+        return
+      }
+      const urls = vehicleRows.map((r) => r.downloadUrl || r.url)
+      const thumbs: Record<string, string> = {}
+      for (const r of vehicleRows) {
+        const displayUrl = r.downloadUrl || r.url
+        if (r.thumbnail) thumbs[displayUrl] = r.thumbnail
+      }
+      useStore.getState().setVehicleImages(v.id, urls, thumbs)
+    } catch {
+      setImgFailed(true)
+    }
+  }
+
+  useEffect(() => {
+    if (v.images[0] && !isValidRenderableSrc(coverSrc)) {
+      refreshExpiredCover()
+    }
+  }, [v.id, coverSrc])
+
   // [PERF] card render counter
   if (DEV_DISABLE_IMAGES) {
     gCardRenders.set(v.id, (gCardRenders.get(v.id) || 0) + 1)
@@ -83,8 +131,15 @@ const VehicleCard = memo(function VehicleCard({
     <Link key={v.id} to={`/xe/${v.id}`} className="card group overflow-hidden transition-transform hover:-translate-y-0.5 text-sm">
       {/* Vehicle Image — click navigates to Vehicle Detail */}
       <div className="relative aspect-[4/2.2] w-full overflow-hidden bg-slate-100">
-        {!DEV_DISABLE_IMAGES && v.images[0] ? (
-          <img src={v.thumbnails?.[v.images[0]] ?? v.images[0]} alt={v.model} className="h-full w-full object-cover" loading="lazy" decoding="async" />
+        {!DEV_DISABLE_IMAGES && isValidRenderableSrc(coverSrc) && !imgFailed ? (
+          <img
+            src={coverSrc}
+            alt={v.model}
+            className="h-full w-full object-cover"
+            loading="lazy"
+            decoding="async"
+            onError={refreshExpiredCover}
+          />
         ) : (
           <div className="flex h-full w-full items-center justify-center text-slate-300">
             <Car size={24} />
