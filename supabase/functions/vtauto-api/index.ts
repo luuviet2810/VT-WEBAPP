@@ -9384,7 +9384,7 @@ var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u20
 var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function displayDate(v) {
   const m = String(v ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : "Ch\u01B0a c\xF3";
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "Ch\u01B0a c\u1EADp nh\u1EADt";
 }
 function carName(v) {
   return escapeHtml(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
@@ -9399,13 +9399,18 @@ function parseIntent(text) {
   const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
   const plateMatch = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
   if (plateMatch) return { type: "vehicle", plate: plateMatch.replace(/[^A-Z0-9가-힣]/gu, "") };
+  const suffix = normalized.match(/(?:^|\D)(\d{4})(?!\d)/)?.[1];
+  const explicitList = /\b(?:xe nao|danh sach|nhung xe|cac xe|xe sap het|xe qua han|xe het han|xe da het han)\b/.test(normalized);
+  const afterXe = text.match(/\bxe\s+([^?!,.]+)/i)?.[1]?.trim();
+  const vehicleName = afterXe?.replace(/\b\d{4}\b/g, "").replace(/\s+/g, " ").trim();
+  const usableName = vehicleName && !/^(?:nào|nao|đã|da|đang|dang|sắp|sap|hết|het|quá|qua|có|co)\b/i.test(vehicleName) ? vehicleName : void 0;
+  if (suffix) return { type: "vehicle_suffix", suffix, ...usableName ? { name: usableName } : {} };
+  if (!explicitList && usableName && usableName.length <= 100) return { type: "model", name: usableName };
   const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? "expired" : "upcoming";
   const all = /tat ca trang thai|bao gom xe da ban|ca xe da ban/.test(normalized);
-  if (/dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period, all };
-  if (/song nung/.test(normalized) || text.includes("\uC131\uB2A5")) return { type: "expiry", column: "song_nung_expiry_date", period, all };
+  if (explicitList && /dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period, all };
+  if (explicitList && (/song nung/.test(normalized) || text.includes("\uC131\uB2A5"))) return { type: "expiry", column: "song_nung_expiry_date", period, all };
   if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: "count" };
-  const model = text.trim().match(/^(?:tìm|tim|tra cứu|tra cuu|xem)?\s*xe\s+(.+)$/i)?.[1]?.trim();
-  if (model && model.length >= 2 && model.length <= 100) return { type: "model", name: model };
   return { type: "help" };
 }
 async function answerQuery(text, db = query, callback) {
@@ -9427,10 +9432,24 @@ async function answerQuery(text, db = query, callback) {
     return { text: `<b>\u{1F698} XE \u0110ANG QU\u1EA2N L\xDD</b>
 T\u1ED5ng s\u1ED1: ${Number(result2.rows[0].count)}` };
   }
-  if (intent.type === "vehicle" || intent.type === "model") {
-    const where = intent.type === "vehicle" ? "regexp_replace(upper(plate), '[^A-Z0-9\uAC00-\uD7A3]', '', 'g') = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
-    const value = intent.type === "vehicle" ? intent.plate : `%${intent.name.replace(/[\\%_]/g, "\\$&")}%`;
-    const result2 = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, [value]);
+  if (intent.type === "vehicle" || intent.type === "vehicle_suffix" || intent.type === "model") {
+    let where;
+    let params;
+    if (intent.type === "vehicle") {
+      where = "regexp_replace(upper(plate), '[^A-Z0-9\uAC00-\uD7A3]', '', 'g') = $1";
+      params = [intent.plate];
+    } else if (intent.type === "vehicle_suffix") {
+      where = "right(regexp_replace(plate, '[^0-9]', '', 'g'), 4) = $1";
+      params = [intent.suffix];
+      if (intent.name) {
+        where += " AND (brand ILIKE $2 ESCAPE '\\' OR model ILIKE $2 ESCAPE '\\')";
+        params.push(`%${intent.name.replace(/[\\%_]/g, "\\$&")}%`);
+      }
+    } else {
+      where = "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
+      params = [`%${intent.name.replace(/[\\%_]/g, "\\$&")}%`];
+    }
+    const result2 = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, params);
     if (!result2.rows.length) return { text: "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe \u0111ang qu\u1EA3n l\xFD." };
     if (result2.rows.length === 1) {
       const v = result2.rows[0];

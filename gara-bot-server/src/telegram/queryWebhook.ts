@@ -4,13 +4,13 @@ import { query } from '../database/index.js';
 
 const router = Router();
 const help = 'Tra cứu: “xe 30A-12345”, “xe Hyundai”, “xe sắp hết đăng kiểm” hoặc “xe quá hạn 성능”. Sắp hết tính 30 ngày gồm hôm nay, theo giờ Hàn Quốc.';
-type Intent = { type: 'vehicle'; plate: string } | { type: 'model'; name: string } | { type: 'expiry'; column: 'registration_expiry_date' | 'song_nung_expiry_date'; period: 'expired' | 'upcoming'; all?: boolean } | { type: 'count' } | { type: 'help' };
+type Intent = { type: 'vehicle'; plate: string } | { type: 'vehicle_suffix'; suffix: string; name?: string } | { type: 'model'; name: string } | { type: 'expiry'; column: 'registration_expiry_date' | 'song_nung_expiry_date'; period: 'expired' | 'upcoming'; all?: boolean } | { type: 'count' } | { type: 'help' };
 type Button = { text: string; callback_data?: string; url?: string };
 type Answer = { text: string; buttons?: Button[][] };
 const escapeHtml = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function displayDate(v: unknown): string {
   const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : 'Chưa có';
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : 'Chưa cập nhật';
 }
 function carName(v: any): string { return escapeHtml(([v.brand, v.model].filter(Boolean).join(' ') || 'Xe').slice(0, 100)); }
 function plate(v: any): string { return escapeHtml(String(v.plate || 'Chưa có biển số').slice(0, 40)); }
@@ -20,13 +20,18 @@ export function parseIntent(text: string): Intent {
   const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
   const plateMatch = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
   if (plateMatch) return { type: 'vehicle', plate: plateMatch.replace(/[^A-Z0-9가-힣]/gu, '') };
+  const suffix = normalized.match(/(?:^|\D)(\d{4})(?!\d)/)?.[1];
+  const explicitList = /\b(?:xe nao|danh sach|nhung xe|cac xe|xe sap het|xe qua han|xe het han|xe da het han)\b/.test(normalized);
+  const afterXe = text.match(/\bxe\s+([^?!,.]+)/i)?.[1]?.trim();
+  const vehicleName = afterXe?.replace(/\b\d{4}\b/g, '').replace(/\s+/g, ' ').trim();
+  const usableName = vehicleName && !/^(?:nào|nao|đã|da|đang|dang|sắp|sap|hết|het|quá|qua|có|co)\b/i.test(vehicleName) ? vehicleName : undefined;
+  if (suffix) return { type: 'vehicle_suffix', suffix, ...(usableName ? { name: usableName } : {}) };
+  if (!explicitList && usableName && usableName.length <= 100) return { type: 'model', name: usableName };
   const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? 'expired' : 'upcoming';
   const all = /tat ca trang thai|bao gom xe da ban|ca xe da ban/.test(normalized);
-  if (/dang kiem|dang ky/.test(normalized)) return { type: 'expiry', column: 'registration_expiry_date', period, all };
-  if (/song nung/.test(normalized) || text.includes('성능')) return { type: 'expiry', column: 'song_nung_expiry_date', period, all };
+  if (explicitList && /dang kiem|dang ky/.test(normalized)) return { type: 'expiry', column: 'registration_expiry_date', period, all };
+  if (explicitList && (/song nung/.test(normalized) || text.includes('성능'))) return { type: 'expiry', column: 'song_nung_expiry_date', period, all };
   if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: 'count' };
-  const model = text.trim().match(/^(?:tìm|tim|tra cứu|tra cuu|xem)?\s*xe\s+(.+)$/i)?.[1]?.trim();
-  if (model && model.length >= 2 && model.length <= 100) return { type: 'model', name: model };
   return { type: 'help' };
 }
 
@@ -46,10 +51,24 @@ export async function answerQuery(text: string, db: typeof query = query, callba
     const result = await db("SELECT count(*)::int AS count FROM vehicles WHERE status <> 'sold'");
     return { text: `<b>🚘 XE ĐANG QUẢN LÝ</b>\nTổng số: ${Number(result.rows[0].count)}` };
   }
-  if (intent.type === 'vehicle' || intent.type === 'model') {
-    const where = intent.type === 'vehicle' ? "regexp_replace(upper(plate), '[^A-Z0-9가-힣]', '', 'g') = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
-    const value = intent.type === 'vehicle' ? intent.plate : `%${intent.name.replace(/[\\%_]/g, '\\$&')}%`;
-    const result = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, [value]);
+  if (intent.type === 'vehicle' || intent.type === 'vehicle_suffix' || intent.type === 'model') {
+    let where: string;
+    let params: string[];
+    if (intent.type === 'vehicle') {
+      where = "regexp_replace(upper(plate), '[^A-Z0-9가-힣]', '', 'g') = $1";
+      params = [intent.plate];
+    } else if (intent.type === 'vehicle_suffix') {
+      where = "right(regexp_replace(plate, '[^0-9]', '', 'g'), 4) = $1";
+      params = [intent.suffix];
+      if (intent.name) {
+        where += " AND (brand ILIKE $2 ESCAPE '\\' OR model ILIKE $2 ESCAPE '\\')";
+        params.push(`%${intent.name.replace(/[\\%_]/g, '\\$&')}%`);
+      }
+    } else {
+      where = "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
+      params = [`%${intent.name.replace(/[\\%_]/g, '\\$&')}%`];
+    }
+    const result = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, params);
     if (!result.rows.length) return { text: 'Không tìm thấy hồ sơ xe đang quản lý.' };
     if (result.rows.length === 1) {
       const v = result.rows[0];

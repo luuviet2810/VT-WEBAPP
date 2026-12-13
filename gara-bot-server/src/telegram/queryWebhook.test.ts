@@ -10,6 +10,29 @@ test('Vietnamese intent distinguishes expired registration and song nung', () =>
   assert.deepEqual(parseIntent('xóa xe'), { type: 'help' });
 });
 
+test('specific vehicle routing takes precedence over expiry lists', async () => {
+  const samples = [
+    ['Hạn đăng kiểm xe Grandeur 4482?', { type: 'vehicle_suffix', suffix: '4482', name: 'Grandeur' }],
+    ['Hạn song nưng xe 4482?', { type: 'vehicle_suffix', suffix: '4482' }],
+    ['Kiểm tra hạn xe 4482.', { type: 'vehicle_suffix', suffix: '4482' }],
+    ['Xe nào hết hạn đăng kiểm?', { type: 'expiry', column: 'registration_expiry_date', period: 'expired', all: false }],
+    ['Xe nào hết hạn song nưng?', { type: 'expiry', column: 'song_nung_expiry_date', period: 'expired', all: false }],
+    ['Xe nào sắp hết hạn đăng kiểm?', { type: 'expiry', column: 'registration_expiry_date', period: 'upcoming', all: false }],
+  ] as const;
+  for (const [text, expected] of samples) assert.deepEqual(parseIntent(text), expected);
+  const calls: Array<{ sql: string; params?: any[] }> = [];
+  const db = (async (sql: string, params?: any[]) => { calls.push({ sql, params }); return { rows: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', brand: 'Hyundai', model: 'Grandeur', plate: '12가4482', registration_expiry_date: '2026-12-01', song_nung_expiry_date: '2027-01-02' }] }; }) as unknown as typeof query;
+  const answer = await answerQuery('Hạn đăng kiểm xe Grandeur 4482?', db);
+  assert.match(answer.text, /Đăng kiểm: 01\/12\/2026/);
+  assert.match(answer.text, /성능: 02\/01\/2027/);
+  assert.deepEqual(calls[0].params, ['4482', '%Grandeur%']);
+  assert.match(calls[0].sql, /right\(regexp_replace/);
+  const missingDb = (async () => ({ rows: [] })) as unknown as typeof query;
+  assert.match((await answerQuery('Hạn đăng kiểm xe 4482?', missingDb)).text, /Không tìm thấy/);
+  const noDates = (async () => ({ rows: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }] })) as unknown as typeof query;
+  assert.match((await answerQuery('xe 4482', noDates)).text, /Đăng kiểm: Chưa cập nhật\n성능: Chưa cập nhật/);
+});
+
 test('expired list uses escaped HTML, Seoul dates, real totals and page navigation', async () => {
   const calls: Array<{ sql: string; params?: any[] }> = [];
   const db = (async (sql: string, params?: any[]) => {
@@ -40,6 +63,9 @@ test('duplicate matches provide disambiguation buttons without displayed identif
   assert.match(answer.text, /NHIỀU XE PHÙ HỢP/);
   assert.doesNotMatch(answer.text, /aaaaaaaa|bbbbbbbb/);
   assert.equal(answer.buttons?.length, 2);
+  const suffixAnswer = await answerQuery('Hạn song nưng xe 1234?', db);
+  assert.match(suffixAnswer.text, /NHIỀU XE PHÙ HỢP/);
+  assert.equal(suffixAnswer.buttons?.length, 2);
 });
 
 test('webhook authenticates group and private messages and uses HTML', async () => {
