@@ -47,12 +47,14 @@ app.use((req, res, next) => {
   return next();
 });
 
-// Temporarily disable Telegram and outbox processing on Edge during cutover.
+// Keep legacy /api/telegram routes disabled on Edge; outbound customer_request.created uses Notification Hub.
 app.use('/api/telegram', (_req, res) => res.status(503).json({ ok: false, error: 'telegram_disabled' }));
-app.use('/api/notifications/process-outbox', (_req, res) => res.status(503).json({ ok: false, error: 'notification_hub_disabled' }));
 
-// Serverless Notification Hub outbox processor (for Supabase Cron / Admin manual trigger)
+// Serverless Notification Hub outbox processor (used to retry failed customer_request.created notifications)
 app.post('/api/notifications/process-outbox', async (req, res, next) => {
+  if (process.env.ENABLE_TELEGRAM_NOTIFICATION_HUB !== 'true') {
+    return res.status(503).json({ ok: false, error: 'notification_hub_disabled' });
+  }
   const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
   const headerSecret = req.headers['x-cron-secret'];
   if (cronSecret && headerSecret === cronSecret) {

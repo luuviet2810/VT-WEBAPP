@@ -13,6 +13,16 @@ export function isNotificationHubEnabled(
   return env.ENABLE_TELEGRAM_NOTIFICATION_HUB === 'true';
 }
 
+export function isEventAllowedByEnv(
+  eventType: NotificationEventType,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const only = (env.NOTIFICATION_ONLY_EVENTS || '').trim();
+  if (!only) return true;
+  const allowed = new Set(only.split(',').map((s) => s.trim()).filter(Boolean));
+  return allowed.has(eventType);
+}
+
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettingsRecord = {
   id: 1,
   enabled: true,

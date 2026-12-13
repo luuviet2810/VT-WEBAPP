@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { getDatabasePool } from '../database/index.js';
 import { getEventDefinition, isRegisteredEventType, sanitizeNotificationPayload } from './eventRegistry.js';
-import { isNotificationHubEnabled } from './notificationSettings.service.js';
+import { isEventAllowedByEnv, isNotificationHubEnabled } from './notificationSettings.service.js';
 import { sanitizeTelegramError } from './telegramTransport.js';
 import type {
   DbQueryExecutor,
@@ -61,7 +61,7 @@ export async function enqueueNotification(
   input: EnqueueNotificationInput,
   options: EnqueueNotificationOptions = {},
 ): Promise<EnqueueNotificationResult> {
-  if (!isNotificationHubEnabled(options.env)) {
+  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
     return {
       enqueued: false,
       deduplicated: false,
@@ -175,7 +175,7 @@ export async function enqueueNotificationSafely(
   input: EnqueueNotificationInput,
   options: EnqueueNotificationOptions = {},
 ): Promise<EnqueueNotificationResult | null> {
-  if (!isNotificationHubEnabled(options.env)) {
+  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
     return {
       enqueued: false,
       deduplicated: false,

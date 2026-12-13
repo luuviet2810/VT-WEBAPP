@@ -17,6 +17,8 @@ import {
   ServiceHttpError,
   type ValidatedPublicCarRequestInput,
 } from '../services/vehicleRequest.service.js';
+import { processOutboxOnce } from '../notifications/notificationWorker.js';
+import { isNotificationHubEnabled } from '../notifications/notificationSettings.service.js';
 
 const brandIdSchema = z.string().trim().min(1).max(40);
 const modelKeySchema = z.string().trim().min(1).max(100);
@@ -266,6 +268,16 @@ export async function postPublicVehicleRequest(req: Request, res: Response) {
     const clientIp = extractPublicClientIp(req);
 
     const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
+
+    // Send customer_request.created notification immediately if Hub is enabled.
+    // Never fail the customer request response if Telegram delivery fails; outbox keeps it for retry.
+    if (!result.deduplicated && isNotificationHubEnabled()) {
+      try {
+        await processOutboxOnce({ batchSize: 5 });
+      } catch (notifyErr: any) {
+        console.warn('[PublicVehicleRequest] Immediate outbox flush failed (kept for retry):', notifyErr?.message || 'unknown');
+      }
+    }
 
     return res.status(result.deduplicated ? 200 : 201).json({
       ok: true,

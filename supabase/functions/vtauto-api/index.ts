@@ -2152,6 +2152,12 @@ function sanitizeNotificationPayload(rawPayload) {
 function isNotificationHubEnabled(env = process.env) {
   return env.ENABLE_TELEGRAM_NOTIFICATION_HUB === "true";
 }
+function isEventAllowedByEnv(eventType, env = process.env) {
+  const only = (env.NOTIFICATION_ONLY_EVENTS || "").trim();
+  if (!only) return true;
+  const allowed = new Set(only.split(",").map((s) => s.trim()).filter(Boolean));
+  return allowed.has(eventType);
+}
 var DEFAULT_NOTIFICATION_SETTINGS = {
   id: 1,
   enabled: true,
@@ -2371,7 +2377,7 @@ function buildDeterministicIdempotencyKey(eventType, entityId, revisionToken) {
   return `nh_${crypto.createHash("sha256").update(base).digest("hex").slice(0, 48)}`;
 }
 async function enqueueNotification(input, options = {}) {
-  if (!isNotificationHubEnabled(options.env)) {
+  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
     return {
       enqueued: false,
       deduplicated: false,
@@ -2443,7 +2449,7 @@ function recordOutboxMiss(input, err) {
   console.error("[NotificationHub:OUTBOX_MISSED]", JSON.stringify(miss));
 }
 async function enqueueNotificationSafely(input, options = {}) {
-  if (!isNotificationHubEnabled(options.env)) {
+  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
     return {
       enqueued: false,
       deduplicated: false,
@@ -7865,447 +7871,6 @@ async function getVehicleRequestStorageMetrics() {
   };
 }
 
-// gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
-var brandIdSchema = z3.string().trim().min(1).max(40);
-var modelKeySchema = z3.string().trim().min(1).max(100);
-var publicCarRequestSchema = z3.object({
-  seats: z3.enum(SEAT_VALUES).nullable().optional().default(null),
-  brands: z3.array(brandIdSchema).max(15).optional().default([]),
-  otherBrand: z3.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
-  models: z3.array(modelKeySchema).max(40).optional().default([]),
-  otherModel: z3.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
-  budgetMinKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  budgetMaxKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  fuels: z3.array(z3.enum(FUEL_VALUES)).max(6).optional().default([]),
-  paymentMethod: z3.enum(PAYMENT_VALUES).nullable().optional().default(null),
-  downPaymentKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
-  otherNotes: z3.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
-  fullName: z3.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
-  visaType: z3.enum(VISA_VALUES).nullable().optional().default(null),
-  otherVisa: z3.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
-  needsCosigner: z3.boolean().optional().default(false),
-  phoneRaw: z3.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
-  phoneNormalized: z3.string().trim().max(20).optional(),
-  consentAccepted: z3.boolean(),
-  privacyNoticeVersion: z3.string().trim().min(1).max(50),
-  submittedAt: z3.string().trim().max(40).nullable().optional().default(null),
-  idempotencyKey: z3.string().trim().min(16).max(80).optional(),
-  _hp: z3.string().max(100).optional()
-}).strict();
-function validateAndNormalizeDomainPayload(rawBody) {
-  if (rawBody.consentAccepted !== true) {
-    throw new ServiceHttpError(
-      400,
-      "consent_required",
-      "Vui l\xF2ng x\xE1c nh\u1EADn \u0111\u1ED3ng \xFD cung c\u1EA5p th\xF4ng tin \u0111\u1EC3 VT AUTO li\xEAn h\u1EC7 t\u01B0 v\u1EA5n."
-    );
-  }
-  if (rawBody.budgetMinKrw > rawBody.budgetMaxKrw) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_budget",
-      "Ng\xE2n s\xE1ch t\u1ED1i thi\u1EC3u kh\xF4ng \u0111\u01B0\u1EE3c l\u1EDBn h\u01A1n ng\xE2n s\xE1ch t\u1ED1i \u0111a."
-    );
-  }
-  let normalizedDownPayment = null;
-  if (rawBody.paymentMethod === "downpayment_installment") {
-    normalizedDownPayment = rawBody.downPaymentKrw ?? null;
-  } else if (rawBody.downPaymentKrw !== null) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_down_payment",
-      "Kho\u1EA3n tr\u1EA3 tr\u01B0\u1EDBc ch\u1EC9 \xE1p d\u1EE5ng khi ch\u1ECDn ph\u01B0\u01A1ng th\u1EE9c Tr\u1EA3 tr\u01B0\u1EDBc + g\xF3p."
-    );
-  }
-  const uniqueBrands = Array.from(new Set(rawBody.brands));
-  if (uniqueBrands.includes("any") && uniqueBrands.length > 1) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_brands",
-      "L\u1EF1a ch\u1ECDn Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi h\xE3ng xe c\u1EE5 th\u1EC3."
-    );
-  }
-  for (const b of uniqueBrands) {
-    if (b !== "any" && b !== "other" && !BRAND_BY_ID[b]) {
-      throw new ServiceHttpError(400, "invalid_brand", `H\xE3ng xe kh\xF4ng h\u1EE3p l\u1EC7: ${b}`);
-    }
-  }
-  const hasOtherBrand = uniqueBrands.includes("other");
-  const cleanOtherBrand = hasOtherBrand ? rawBody.otherBrand?.trim() || null : null;
-  if (hasOtherBrand && !cleanOtherBrand) {
-    throw new ServiceHttpError(400, "invalid_other_brand", "Vui l\xF2ng nh\u1EADp t\xEAn h\xE3ng xe kh\xE1c.");
-  }
-  if (!hasOtherBrand && rawBody.otherBrand?.trim()) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_other_brand",
-      "H\xE3ng xe nh\u1EADp tay kh\xF4ng kh\u1EDBp danh s\xE1ch h\xE3ng \u0111\xE3 ch\u1ECDn."
-    );
-  }
-  const uniqueModels = Array.from(new Set(rawBody.models));
-  if (uniqueModels.includes("any") && uniqueModels.length > 1) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_models",
-      "L\u1EF1a ch\u1ECDn d\xF2ng xe Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi d\xF2ng xe c\u1EE5 th\u1EC3."
-    );
-  }
-  for (const m of uniqueModels) {
-    if (m === "any" || m === "other") continue;
-    const parsed = parseModelKey(m);
-    if (!parsed) {
-      throw new ServiceHttpError(400, "invalid_model", "\u0110\u1ECBnh d\u1EA1ng d\xF2ng xe kh\xF4ng h\u1EE3p l\u1EC7.");
-    }
-    const brandDef = BRAND_BY_ID[parsed.brandId];
-    if (!brandDef || !brandDef.models.includes(parsed.modelName)) {
-      throw new ServiceHttpError(
-        400,
-        "invalid_model",
-        "D\xF2ng xe kh\xF4ng t\u1ED3n t\u1EA1i trong danh m\u1EE5c h\xE3ng t\u01B0\u01A1ng \u1EE9ng."
-      );
-    }
-    if (!uniqueBrands.includes(parsed.brandId)) {
-      throw new ServiceHttpError(
-        400,
-        "brand_model_mismatch",
-        "D\xF2ng xe \u0111\xE3 ch\u1ECDn kh\xF4ng thu\u1ED9c c\xE1c h\xE3ng xe b\u1EA1n \u0111\xE3 ch\u1ECDn."
-      );
-    }
-  }
-  const hasOtherModel = uniqueModels.includes("other");
-  const cleanOtherModel = hasOtherModel ? rawBody.otherModel?.trim() || null : null;
-  if (hasOtherModel && !cleanOtherModel) {
-    throw new ServiceHttpError(400, "invalid_other_model", "Vui l\xF2ng nh\u1EADp d\xF2ng xe kh\xE1c.");
-  }
-  const uniqueFuels = Array.from(new Set(rawBody.fuels));
-  if (uniqueFuels.includes("any") && uniqueFuels.length > 1) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_fuels",
-      "L\u1EF1a ch\u1ECDn nhi\xEAn li\u1EC7u Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi l\u1EF1a ch\u1ECDn kh\xE1c."
-    );
-  }
-  if (rawBody.needsCosigner && rawBody.visaType !== null) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_visa",
-      "Kh\xF4ng th\u1EC3 v\u1EEBa ch\u1ECDn Nh\u1EDD ng\u01B0\u1EDDi \u0111\u1EE9ng t\xEAn h\u1ED9 v\u1EEBa ch\u1ECDn m\xE3 Visa."
-    );
-  }
-  const cleanOtherVisa = rawBody.visaType === "other" ? rawBody.otherVisa?.trim() || null : null;
-  if (rawBody.visaType === "other" && !cleanOtherVisa) {
-    throw new ServiceHttpError(400, "invalid_other_visa", "Vui l\xF2ng nh\u1EADp lo\u1EA1i visa c\u1EE7a b\u1EA1n.");
-  }
-  const phoneParsed = parseAndValidateKoreanPhone(rawBody.phoneRaw);
-  if (!phoneParsed.valid) {
-    throw new ServiceHttpError(
-      400,
-      "invalid_phone",
-      phoneParsed.errorMessage || "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i H\xE0n Qu\u1ED1c kh\xF4ng h\u1EE3p l\u1EC7."
-    );
-  }
-  let validSubmittedAt = null;
-  if (rawBody.submittedAt) {
-    const dt = new Date(rawBody.submittedAt);
-    if (Number.isNaN(dt.getTime())) {
-      throw new ServiceHttpError(400, "invalid_submitted_at", "Th\u1EDDi gian g\u1EEDi kh\xF4ng h\u1EE3p l\u1EC7.");
-    }
-    validSubmittedAt = dt.toISOString();
-  }
-  return {
-    seats: rawBody.seats ?? null,
-    brands: uniqueBrands,
-    otherBrand: cleanOtherBrand,
-    models: uniqueModels,
-    otherModel: cleanOtherModel,
-    budgetMinKrw: rawBody.budgetMinKrw,
-    budgetMaxKrw: rawBody.budgetMaxKrw,
-    fuels: uniqueFuels,
-    paymentMethod: rawBody.paymentMethod ?? null,
-    downPaymentKrw: normalizedDownPayment,
-    otherNotes: rawBody.otherNotes?.trim() || null,
-    fullName: rawBody.fullName.trim(),
-    visaType: rawBody.visaType ?? null,
-    otherVisa: cleanOtherVisa,
-    needsCosigner: Boolean(rawBody.needsCosigner),
-    phoneRaw: rawBody.phoneRaw.trim(),
-    phoneNormalized: phoneParsed.normalized,
-    consentAccepted: true,
-    privacyNoticeVersion: rawBody.privacyNoticeVersion.trim(),
-    submittedAt: validSubmittedAt
-  };
-}
-function isPublicCarRequestEnabled() {
-  return process.env.ENABLE_PUBLIC_CAR_REQUEST !== "false";
-}
-async function postPublicVehicleRequest(req, res) {
-  if (!isPublicCarRequestEnabled()) {
-    return res.status(503).json({
-      ok: false,
-      error: "feature_disabled",
-      message: "T\xEDnh n\u0103ng g\u1EEDi y\xEAu c\u1EA7u t\xECm xe \u0111ang t\u1EA1m b\u1EA3o tr\xEC. Qu\xFD kh\xE1ch vui l\xF2ng li\xEAn h\u1EC7 tr\u1EF1c ti\u1EBFp qua hotline ho\u1EB7c Zalo/Kakao."
-    });
-  }
-  try {
-    const headerIdempotency = req.headers["idempotency-key"];
-    const rawKey = (typeof headerIdempotency === "string" ? headerIdempotency.trim() : "") || (typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : "");
-    if (!rawKey || !/^[A-Za-z0-9_-]{16,80}$/.test(rawKey)) {
-      return res.status(400).json({
-        ok: false,
-        error: "missing_idempotency_key",
-        message: "Thi\u1EBFu ho\u1EB7c sai \u0111\u1ECBnh d\u1EA1ng m\xE3 ch\u1ED1ng tr\xF9ng phi\xEAn g\u1EEDi (Idempotency-Key)."
-      });
-    }
-    const parsedBody = publicCarRequestSchema.parse(req.body);
-    if (parsedBody._hp && parsedBody._hp.trim().length > 0) {
-      return res.status(202).json({
-        ok: true,
-        data: {
-          requestId: "accepted",
-          requestCode: "VT-0000",
-          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-          deduplicated: false
-        }
-      });
-    }
-    const validatedInput = validateAndNormalizeDomainPayload(parsedBody);
-    const clientIp = extractPublicClientIp(req);
-    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
-    return res.status(result.deduplicated ? 200 : 201).json({
-      ok: true,
-      data: result
-    });
-  } catch (err) {
-    if (err instanceof ZodError2) {
-      const fields = err.issues.map((i) => ({
-        field: i.path.join(".") || "body",
-        message: i.message
-      }));
-      console.warn(
-        "[PublicVehicleRequest] Validation failed fields:",
-        fields.map((f) => f.field).join(", ")
-      );
-      return res.status(400).json({
-        ok: false,
-        error: "validation_error",
-        message: fields[0]?.message || "D\u1EEF li\u1EC7u y\xEAu c\u1EA7u ch\u01B0a h\u1EE3p l\u1EC7.",
-        errors: fields
-      });
-    }
-    if (err instanceof ServiceHttpError) {
-      if (err.extra?.retryAfterSeconds) {
-        res.setHeader("Retry-After", String(err.extra.retryAfterSeconds));
-      }
-      return res.status(err.statusCode).json({
-        ok: false,
-        error: err.code,
-        message: err.message,
-        ...err.extra || {}
-      });
-    }
-    console.error("[PublicVehicleRequest] Unexpected error:", err?.code || err?.message);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_server_error",
-      message: "H\u1EC7 th\u1ED1ng \u0111ang b\u1EADn. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
-    });
-  }
-}
-
-// gara-bot-server/src/routes/public.routes.ts
-var router14 = Router14();
-router14.get("/vehicles", getPublicVehicles);
-router14.get("/vehicles/:id", getPublicVehicleById);
-router14.get("/images", getAllPublicImages);
-router14.get("/vehicles/:id/images", getPublicVehicleImages);
-router14.get("/settings", getPublicSettings);
-router14.get("/options", getPublicOptionDefs);
-router14.post("/vehicle-requests", postPublicVehicleRequest);
-var public_routes_default = router14;
-
-// gara-bot-server/src/routes/vehicleRequests.routes.ts
-import { Router as Router15 } from "npm:express@4.21.2";
-
-// gara-bot-server/src/controllers/vehicleRequests.controller.ts
-import { z as z4, ZodError as ZodError3 } from "npm:zod@4.6.7";
-var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function assertValidUuid(id) {
-  if (!uuidRegex.test(id)) {
-    throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
-  }
-}
-var listQuerySchema = z4.object({
-  page: z4.coerce.number().int().min(1).max(1e3).optional().default(1),
-  limit: z4.coerce.number().int().min(1).max(50).optional().default(20),
-  search: z4.string().trim().max(100).optional(),
-  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
-  brand: z4.string().trim().max(40).optional(),
-  model: z4.string().trim().max(60).optional(),
-  budgetMin: z4.coerce.number().int().min(0).max(1e8).optional(),
-  budgetMax: z4.coerce.number().int().min(0).max(1e8).optional(),
-  assignedTo: z4.string().trim().max(40).optional()
-});
-var updateStatusSchema = z4.object({
-  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES),
-  note: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
-});
-var assignSchema = z4.object({
-  assignedTo: z4.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
-});
-var addNoteSchema = z4.object({
-  note: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
-});
-function handleError(res, err, context) {
-  if (err instanceof ZodError3) {
-    return res.status(400).json({
-      ok: false,
-      error: "validation_error",
-      message: err.issues[0]?.message || "D\u1EEF li\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7."
-    });
-  }
-  if (err instanceof ServiceHttpError) {
-    return res.status(err.statusCode).json({
-      ok: false,
-      error: err.code,
-      message: err.message
-    });
-  }
-  console.error(`[VehicleRequestsAdmin:${context}] Error:`, err?.code || err?.message);
-  return res.status(500).json({
-    ok: false,
-    error: "internal_server_error",
-    message: "Kh\xF4ng th\u1EC3 x\u1EED l\xFD y\xEAu c\u1EA7u l\xFAc n\xE0y."
-  });
-}
-async function getStats(req, res) {
-  try {
-    const data = await getVehicleRequestStats();
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "getStats");
-  }
-}
-async function getStorageMetrics(req, res) {
-  try {
-    const data = await getVehicleRequestStorageMetrics();
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "getStorageMetrics");
-  }
-}
-async function listRequests(req, res) {
-  try {
-    const parsed = listQuerySchema.parse(req.query);
-    if (parsed.assignedTo && parsed.assignedTo !== "unassigned" && !uuidRegex.test(parsed.assignedTo)) {
-      throw new ServiceHttpError(400, "invalid_assigned_to", "B\u1ED9 l\u1ECDc nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7.");
-    }
-    const data = await listVehicleRequests(parsed);
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "listRequests");
-  }
-}
-async function getRequestDetail(req, res) {
-  try {
-    assertValidUuid(req.params.id);
-    const data = await getVehicleRequestById(req.params.id);
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "getRequestDetail");
-  }
-}
-async function patchRequestStatus(req, res) {
-  try {
-    assertValidUuid(req.params.id);
-    const parsed = updateStatusSchema.parse(req.body);
-    const actor = { id: req.user.id, name: req.user.name };
-    const data = await updateVehicleRequestStatus(
-      req.params.id,
-      parsed.status,
-      parsed.note ?? null,
-      actor
-    );
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "patchRequestStatus");
-  }
-}
-async function patchRequestAssign(req, res) {
-  try {
-    assertValidUuid(req.params.id);
-    const parsed = assignSchema.parse(req.body);
-    const actor = { id: req.user.id, name: req.user.name };
-    const data = await assignVehicleRequest(req.params.id, parsed.assignedTo, actor);
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "patchRequestAssign");
-  }
-}
-async function postRequestNote(req, res) {
-  try {
-    assertValidUuid(req.params.id);
-    const parsed = addNoteSchema.parse(req.body);
-    const actor = { id: req.user.id, name: req.user.name };
-    const data = await addVehicleRequestNote(req.params.id, parsed.note, actor);
-    return res.status(201).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "postRequestNote");
-  }
-}
-async function getRequestMatches(req, res) {
-  try {
-    assertValidUuid(req.params.id);
-    const data = await findMatchingVehicles(req.params.id);
-    return res.status(200).json({ ok: true, data });
-  } catch (err) {
-    return handleError(res, err, "getRequestMatches");
-  }
-}
-
-// gara-bot-server/src/routes/vehicleRequests.routes.ts
-var router15 = Router15();
-router15.use(authenticateJwt, requireAdmin);
-router15.get("/stats", getStats);
-router15.get("/storage-metrics", getStorageMetrics);
-router15.get("/", listRequests);
-router15.get("/:id", getRequestDetail);
-router15.get("/:id/matches", getRequestMatches);
-router15.patch("/:id/status", patchRequestStatus);
-router15.patch("/:id/assign", patchRequestAssign);
-router15.post("/:id/notes", postRequestNote);
-var vehicleRequests_routes_default = router15;
-
-// gara-bot-server/src/routes/index.ts
-var router16 = Router16();
-router16.use("/health", health_routes_default);
-router16.use("/api/public", public_routes_default);
-router16.use("/api/auth", auth_routes_default);
-router16.use("/api/storage", storage_routes_default);
-router16.use("/api/positions", positions_routes_default);
-router16.use("/api/vehicles", vehicles_routes_default);
-router16.use("/api/vehicle-options", vehicleOptions_routes_default);
-router16.use("/api/website-settings", websiteSettings_routes_default);
-router16.use("/api/checksheets", checksheets_routes_default);
-router16.use("/api/tasks", tasks_routes_default);
-router16.use("/api/employees", employees_routes_default);
-router16.use("/api/move-logs", move_logs_routes_default);
-router16.use("/api/attendance", attendance_routes_default);
-router16.use("/api/vehicle-requests", vehicleRequests_routes_default);
-router16.use("/api/telegram", telegram_routes_default);
-var routes_default = router16;
-
-// gara-bot-server/src/middleware/error.middleware.ts
-function errorHandler(err, req, res, next) {
-  const sanitizedMessage = (err.message || "L\u1ED7i m\xE1y ch\u1EE7 n\u1ED9i b\u1ED9").replace(/(password|secret|key|token)=[^& ]+/gi, "$1=***").replace(/postgresql:\/\/[^@]+@/gi, "postgresql://***@");
-  console.error("[Server Error]", sanitizedMessage);
-  const statusCode = err.statusCode || err.status || 500;
-  res.status(statusCode).json({
-    ok: false,
-    error: err.code || "internal_server_error",
-    message: statusCode === 500 ? "\u0110\xE3 x\u1EA3y ra l\u1ED7i h\u1EC7 th\u1ED1ng. Vui l\xF2ng th\u1EED l\u1EA1i sau." : sanitizedMessage
-  });
-}
-
 // gara-bot-server/src/notifications/messageRenderer.ts
 var MAX_TELEGRAM_TEXT_LENGTH = 3800;
 function escapeTelegramHtml(value) {
@@ -8997,6 +8562,454 @@ async function processOutboxOnce(options = {}) {
   return summary;
 }
 
+// gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
+var brandIdSchema = z3.string().trim().min(1).max(40);
+var modelKeySchema = z3.string().trim().min(1).max(100);
+var publicCarRequestSchema = z3.object({
+  seats: z3.enum(SEAT_VALUES).nullable().optional().default(null),
+  brands: z3.array(brandIdSchema).max(15).optional().default([]),
+  otherBrand: z3.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
+  models: z3.array(modelKeySchema).max(40).optional().default([]),
+  otherModel: z3.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
+  budgetMinKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  budgetMaxKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  fuels: z3.array(z3.enum(FUEL_VALUES)).max(6).optional().default([]),
+  paymentMethod: z3.enum(PAYMENT_VALUES).nullable().optional().default(null),
+  downPaymentKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
+  otherNotes: z3.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
+  fullName: z3.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
+  visaType: z3.enum(VISA_VALUES).nullable().optional().default(null),
+  otherVisa: z3.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
+  needsCosigner: z3.boolean().optional().default(false),
+  phoneRaw: z3.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
+  phoneNormalized: z3.string().trim().max(20).optional(),
+  consentAccepted: z3.boolean(),
+  privacyNoticeVersion: z3.string().trim().min(1).max(50),
+  submittedAt: z3.string().trim().max(40).nullable().optional().default(null),
+  idempotencyKey: z3.string().trim().min(16).max(80).optional(),
+  _hp: z3.string().max(100).optional()
+}).strict();
+function validateAndNormalizeDomainPayload(rawBody) {
+  if (rawBody.consentAccepted !== true) {
+    throw new ServiceHttpError(
+      400,
+      "consent_required",
+      "Vui l\xF2ng x\xE1c nh\u1EADn \u0111\u1ED3ng \xFD cung c\u1EA5p th\xF4ng tin \u0111\u1EC3 VT AUTO li\xEAn h\u1EC7 t\u01B0 v\u1EA5n."
+    );
+  }
+  if (rawBody.budgetMinKrw > rawBody.budgetMaxKrw) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_budget",
+      "Ng\xE2n s\xE1ch t\u1ED1i thi\u1EC3u kh\xF4ng \u0111\u01B0\u1EE3c l\u1EDBn h\u01A1n ng\xE2n s\xE1ch t\u1ED1i \u0111a."
+    );
+  }
+  let normalizedDownPayment = null;
+  if (rawBody.paymentMethod === "downpayment_installment") {
+    normalizedDownPayment = rawBody.downPaymentKrw ?? null;
+  } else if (rawBody.downPaymentKrw !== null) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_down_payment",
+      "Kho\u1EA3n tr\u1EA3 tr\u01B0\u1EDBc ch\u1EC9 \xE1p d\u1EE5ng khi ch\u1ECDn ph\u01B0\u01A1ng th\u1EE9c Tr\u1EA3 tr\u01B0\u1EDBc + g\xF3p."
+    );
+  }
+  const uniqueBrands = Array.from(new Set(rawBody.brands));
+  if (uniqueBrands.includes("any") && uniqueBrands.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_brands",
+      "L\u1EF1a ch\u1ECDn Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi h\xE3ng xe c\u1EE5 th\u1EC3."
+    );
+  }
+  for (const b of uniqueBrands) {
+    if (b !== "any" && b !== "other" && !BRAND_BY_ID[b]) {
+      throw new ServiceHttpError(400, "invalid_brand", `H\xE3ng xe kh\xF4ng h\u1EE3p l\u1EC7: ${b}`);
+    }
+  }
+  const hasOtherBrand = uniqueBrands.includes("other");
+  const cleanOtherBrand = hasOtherBrand ? rawBody.otherBrand?.trim() || null : null;
+  if (hasOtherBrand && !cleanOtherBrand) {
+    throw new ServiceHttpError(400, "invalid_other_brand", "Vui l\xF2ng nh\u1EADp t\xEAn h\xE3ng xe kh\xE1c.");
+  }
+  if (!hasOtherBrand && rawBody.otherBrand?.trim()) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_other_brand",
+      "H\xE3ng xe nh\u1EADp tay kh\xF4ng kh\u1EDBp danh s\xE1ch h\xE3ng \u0111\xE3 ch\u1ECDn."
+    );
+  }
+  const uniqueModels = Array.from(new Set(rawBody.models));
+  if (uniqueModels.includes("any") && uniqueModels.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_models",
+      "L\u1EF1a ch\u1ECDn d\xF2ng xe Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi d\xF2ng xe c\u1EE5 th\u1EC3."
+    );
+  }
+  for (const m of uniqueModels) {
+    if (m === "any" || m === "other") continue;
+    const parsed = parseModelKey(m);
+    if (!parsed) {
+      throw new ServiceHttpError(400, "invalid_model", "\u0110\u1ECBnh d\u1EA1ng d\xF2ng xe kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    const brandDef = BRAND_BY_ID[parsed.brandId];
+    if (!brandDef || !brandDef.models.includes(parsed.modelName)) {
+      throw new ServiceHttpError(
+        400,
+        "invalid_model",
+        "D\xF2ng xe kh\xF4ng t\u1ED3n t\u1EA1i trong danh m\u1EE5c h\xE3ng t\u01B0\u01A1ng \u1EE9ng."
+      );
+    }
+    if (!uniqueBrands.includes(parsed.brandId)) {
+      throw new ServiceHttpError(
+        400,
+        "brand_model_mismatch",
+        "D\xF2ng xe \u0111\xE3 ch\u1ECDn kh\xF4ng thu\u1ED9c c\xE1c h\xE3ng xe b\u1EA1n \u0111\xE3 ch\u1ECDn."
+      );
+    }
+  }
+  const hasOtherModel = uniqueModels.includes("other");
+  const cleanOtherModel = hasOtherModel ? rawBody.otherModel?.trim() || null : null;
+  if (hasOtherModel && !cleanOtherModel) {
+    throw new ServiceHttpError(400, "invalid_other_model", "Vui l\xF2ng nh\u1EADp d\xF2ng xe kh\xE1c.");
+  }
+  const uniqueFuels = Array.from(new Set(rawBody.fuels));
+  if (uniqueFuels.includes("any") && uniqueFuels.length > 1) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_fuels",
+      "L\u1EF1a ch\u1ECDn nhi\xEAn li\u1EC7u Kh\xF4ng quan tr\u1ECDng kh\xF4ng th\u1EC3 k\u1EBFt h\u1EE3p v\u1EDBi l\u1EF1a ch\u1ECDn kh\xE1c."
+    );
+  }
+  if (rawBody.needsCosigner && rawBody.visaType !== null) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_visa",
+      "Kh\xF4ng th\u1EC3 v\u1EEBa ch\u1ECDn Nh\u1EDD ng\u01B0\u1EDDi \u0111\u1EE9ng t\xEAn h\u1ED9 v\u1EEBa ch\u1ECDn m\xE3 Visa."
+    );
+  }
+  const cleanOtherVisa = rawBody.visaType === "other" ? rawBody.otherVisa?.trim() || null : null;
+  if (rawBody.visaType === "other" && !cleanOtherVisa) {
+    throw new ServiceHttpError(400, "invalid_other_visa", "Vui l\xF2ng nh\u1EADp lo\u1EA1i visa c\u1EE7a b\u1EA1n.");
+  }
+  const phoneParsed = parseAndValidateKoreanPhone(rawBody.phoneRaw);
+  if (!phoneParsed.valid) {
+    throw new ServiceHttpError(
+      400,
+      "invalid_phone",
+      phoneParsed.errorMessage || "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i H\xE0n Qu\u1ED1c kh\xF4ng h\u1EE3p l\u1EC7."
+    );
+  }
+  let validSubmittedAt = null;
+  if (rawBody.submittedAt) {
+    const dt = new Date(rawBody.submittedAt);
+    if (Number.isNaN(dt.getTime())) {
+      throw new ServiceHttpError(400, "invalid_submitted_at", "Th\u1EDDi gian g\u1EEDi kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    validSubmittedAt = dt.toISOString();
+  }
+  return {
+    seats: rawBody.seats ?? null,
+    brands: uniqueBrands,
+    otherBrand: cleanOtherBrand,
+    models: uniqueModels,
+    otherModel: cleanOtherModel,
+    budgetMinKrw: rawBody.budgetMinKrw,
+    budgetMaxKrw: rawBody.budgetMaxKrw,
+    fuels: uniqueFuels,
+    paymentMethod: rawBody.paymentMethod ?? null,
+    downPaymentKrw: normalizedDownPayment,
+    otherNotes: rawBody.otherNotes?.trim() || null,
+    fullName: rawBody.fullName.trim(),
+    visaType: rawBody.visaType ?? null,
+    otherVisa: cleanOtherVisa,
+    needsCosigner: Boolean(rawBody.needsCosigner),
+    phoneRaw: rawBody.phoneRaw.trim(),
+    phoneNormalized: phoneParsed.normalized,
+    consentAccepted: true,
+    privacyNoticeVersion: rawBody.privacyNoticeVersion.trim(),
+    submittedAt: validSubmittedAt
+  };
+}
+function isPublicCarRequestEnabled() {
+  return process.env.ENABLE_PUBLIC_CAR_REQUEST !== "false";
+}
+async function postPublicVehicleRequest(req, res) {
+  if (!isPublicCarRequestEnabled()) {
+    return res.status(503).json({
+      ok: false,
+      error: "feature_disabled",
+      message: "T\xEDnh n\u0103ng g\u1EEDi y\xEAu c\u1EA7u t\xECm xe \u0111ang t\u1EA1m b\u1EA3o tr\xEC. Qu\xFD kh\xE1ch vui l\xF2ng li\xEAn h\u1EC7 tr\u1EF1c ti\u1EBFp qua hotline ho\u1EB7c Zalo/Kakao."
+    });
+  }
+  try {
+    const headerIdempotency = req.headers["idempotency-key"];
+    const rawKey = (typeof headerIdempotency === "string" ? headerIdempotency.trim() : "") || (typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : "");
+    if (!rawKey || !/^[A-Za-z0-9_-]{16,80}$/.test(rawKey)) {
+      return res.status(400).json({
+        ok: false,
+        error: "missing_idempotency_key",
+        message: "Thi\u1EBFu ho\u1EB7c sai \u0111\u1ECBnh d\u1EA1ng m\xE3 ch\u1ED1ng tr\xF9ng phi\xEAn g\u1EEDi (Idempotency-Key)."
+      });
+    }
+    const parsedBody = publicCarRequestSchema.parse(req.body);
+    if (parsedBody._hp && parsedBody._hp.trim().length > 0) {
+      return res.status(202).json({
+        ok: true,
+        data: {
+          requestId: "accepted",
+          requestCode: "VT-0000",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+          deduplicated: false
+        }
+      });
+    }
+    const validatedInput = validateAndNormalizeDomainPayload(parsedBody);
+    const clientIp = extractPublicClientIp(req);
+    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
+    if (!result.deduplicated && isNotificationHubEnabled()) {
+      try {
+        await processOutboxOnce({ batchSize: 5 });
+      } catch (notifyErr) {
+        console.warn("[PublicVehicleRequest] Immediate outbox flush failed (kept for retry):", notifyErr?.message || "unknown");
+      }
+    }
+    return res.status(result.deduplicated ? 200 : 201).json({
+      ok: true,
+      data: result
+    });
+  } catch (err) {
+    if (err instanceof ZodError2) {
+      const fields = err.issues.map((i) => ({
+        field: i.path.join(".") || "body",
+        message: i.message
+      }));
+      console.warn(
+        "[PublicVehicleRequest] Validation failed fields:",
+        fields.map((f) => f.field).join(", ")
+      );
+      return res.status(400).json({
+        ok: false,
+        error: "validation_error",
+        message: fields[0]?.message || "D\u1EEF li\u1EC7u y\xEAu c\u1EA7u ch\u01B0a h\u1EE3p l\u1EC7.",
+        errors: fields
+      });
+    }
+    if (err instanceof ServiceHttpError) {
+      if (err.extra?.retryAfterSeconds) {
+        res.setHeader("Retry-After", String(err.extra.retryAfterSeconds));
+      }
+      return res.status(err.statusCode).json({
+        ok: false,
+        error: err.code,
+        message: err.message,
+        ...err.extra || {}
+      });
+    }
+    console.error("[PublicVehicleRequest] Unexpected error:", err?.code || err?.message);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_server_error",
+      message: "H\u1EC7 th\u1ED1ng \u0111ang b\u1EADn. Vui l\xF2ng th\u1EED l\u1EA1i sau \xEDt ph\xFAt."
+    });
+  }
+}
+
+// gara-bot-server/src/routes/public.routes.ts
+var router14 = Router14();
+router14.get("/vehicles", getPublicVehicles);
+router14.get("/vehicles/:id", getPublicVehicleById);
+router14.get("/images", getAllPublicImages);
+router14.get("/vehicles/:id/images", getPublicVehicleImages);
+router14.get("/settings", getPublicSettings);
+router14.get("/options", getPublicOptionDefs);
+router14.post("/vehicle-requests", postPublicVehicleRequest);
+var public_routes_default = router14;
+
+// gara-bot-server/src/routes/vehicleRequests.routes.ts
+import { Router as Router15 } from "npm:express@4.21.2";
+
+// gara-bot-server/src/controllers/vehicleRequests.controller.ts
+import { z as z4, ZodError as ZodError3 } from "npm:zod@4.6.7";
+var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function assertValidUuid(id) {
+  if (!uuidRegex.test(id)) {
+    throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
+  }
+}
+var listQuerySchema = z4.object({
+  page: z4.coerce.number().int().min(1).max(1e3).optional().default(1),
+  limit: z4.coerce.number().int().min(1).max(50).optional().default(20),
+  search: z4.string().trim().max(100).optional(),
+  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
+  brand: z4.string().trim().max(40).optional(),
+  model: z4.string().trim().max(60).optional(),
+  budgetMin: z4.coerce.number().int().min(0).max(1e8).optional(),
+  budgetMax: z4.coerce.number().int().min(0).max(1e8).optional(),
+  assignedTo: z4.string().trim().max(40).optional()
+});
+var updateStatusSchema = z4.object({
+  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES),
+  note: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
+});
+var assignSchema = z4.object({
+  assignedTo: z4.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
+});
+var addNoteSchema = z4.object({
+  note: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
+});
+function handleError(res, err, context) {
+  if (err instanceof ZodError3) {
+    return res.status(400).json({
+      ok: false,
+      error: "validation_error",
+      message: err.issues[0]?.message || "D\u1EEF li\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7."
+    });
+  }
+  if (err instanceof ServiceHttpError) {
+    return res.status(err.statusCode).json({
+      ok: false,
+      error: err.code,
+      message: err.message
+    });
+  }
+  console.error(`[VehicleRequestsAdmin:${context}] Error:`, err?.code || err?.message);
+  return res.status(500).json({
+    ok: false,
+    error: "internal_server_error",
+    message: "Kh\xF4ng th\u1EC3 x\u1EED l\xFD y\xEAu c\u1EA7u l\xFAc n\xE0y."
+  });
+}
+async function getStats(req, res) {
+  try {
+    const data = await getVehicleRequestStats();
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getStats");
+  }
+}
+async function getStorageMetrics(req, res) {
+  try {
+    const data = await getVehicleRequestStorageMetrics();
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getStorageMetrics");
+  }
+}
+async function listRequests(req, res) {
+  try {
+    const parsed = listQuerySchema.parse(req.query);
+    if (parsed.assignedTo && parsed.assignedTo !== "unassigned" && !uuidRegex.test(parsed.assignedTo)) {
+      throw new ServiceHttpError(400, "invalid_assigned_to", "B\u1ED9 l\u1ECDc nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    const data = await listVehicleRequests(parsed);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "listRequests");
+  }
+}
+async function getRequestDetail(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const data = await getVehicleRequestById(req.params.id);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getRequestDetail");
+  }
+}
+async function patchRequestStatus(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = updateStatusSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await updateVehicleRequestStatus(
+      req.params.id,
+      parsed.status,
+      parsed.note ?? null,
+      actor
+    );
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "patchRequestStatus");
+  }
+}
+async function patchRequestAssign(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = assignSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await assignVehicleRequest(req.params.id, parsed.assignedTo, actor);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "patchRequestAssign");
+  }
+}
+async function postRequestNote(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const parsed = addNoteSchema.parse(req.body);
+    const actor = { id: req.user.id, name: req.user.name };
+    const data = await addVehicleRequestNote(req.params.id, parsed.note, actor);
+    return res.status(201).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "postRequestNote");
+  }
+}
+async function getRequestMatches(req, res) {
+  try {
+    assertValidUuid(req.params.id);
+    const data = await findMatchingVehicles(req.params.id);
+    return res.status(200).json({ ok: true, data });
+  } catch (err) {
+    return handleError(res, err, "getRequestMatches");
+  }
+}
+
+// gara-bot-server/src/routes/vehicleRequests.routes.ts
+var router15 = Router15();
+router15.use(authenticateJwt, requireAdmin);
+router15.get("/stats", getStats);
+router15.get("/storage-metrics", getStorageMetrics);
+router15.get("/", listRequests);
+router15.get("/:id", getRequestDetail);
+router15.get("/:id/matches", getRequestMatches);
+router15.patch("/:id/status", patchRequestStatus);
+router15.patch("/:id/assign", patchRequestAssign);
+router15.post("/:id/notes", postRequestNote);
+var vehicleRequests_routes_default = router15;
+
+// gara-bot-server/src/routes/index.ts
+var router16 = Router16();
+router16.use("/health", health_routes_default);
+router16.use("/api/public", public_routes_default);
+router16.use("/api/auth", auth_routes_default);
+router16.use("/api/storage", storage_routes_default);
+router16.use("/api/positions", positions_routes_default);
+router16.use("/api/vehicles", vehicles_routes_default);
+router16.use("/api/vehicle-options", vehicleOptions_routes_default);
+router16.use("/api/website-settings", websiteSettings_routes_default);
+router16.use("/api/checksheets", checksheets_routes_default);
+router16.use("/api/tasks", tasks_routes_default);
+router16.use("/api/employees", employees_routes_default);
+router16.use("/api/move-logs", move_logs_routes_default);
+router16.use("/api/attendance", attendance_routes_default);
+router16.use("/api/vehicle-requests", vehicleRequests_routes_default);
+router16.use("/api/telegram", telegram_routes_default);
+var routes_default = router16;
+
+// gara-bot-server/src/middleware/error.middleware.ts
+function errorHandler(err, req, res, next) {
+  const sanitizedMessage = (err.message || "L\u1ED7i m\xE1y ch\u1EE7 n\u1ED9i b\u1ED9").replace(/(password|secret|key|token)=[^& ]+/gi, "$1=***").replace(/postgresql:\/\/[^@]+@/gi, "postgresql://***@");
+  console.error("[Server Error]", sanitizedMessage);
+  const statusCode = err.statusCode || err.status || 500;
+  res.status(statusCode).json({
+    ok: false,
+    error: err.code || "internal_server_error",
+    message: statusCode === 500 ? "\u0110\xE3 x\u1EA3y ra l\u1ED7i h\u1EC7 th\u1ED1ng. Vui l\xF2ng th\u1EED l\u1EA1i sau." : sanitizedMessage
+  });
+}
+
 // gara-bot-server/src/edge.ts
 var app = express();
 app.use(
@@ -9023,8 +9036,10 @@ app.use((req, res, next) => {
   return next();
 });
 app.use("/api/telegram", (_req, res) => res.status(503).json({ ok: false, error: "telegram_disabled" }));
-app.use("/api/notifications/process-outbox", (_req, res) => res.status(503).json({ ok: false, error: "notification_hub_disabled" }));
 app.post("/api/notifications/process-outbox", async (req, res, next) => {
+  if (process.env.ENABLE_TELEGRAM_NOTIFICATION_HUB !== "true") {
+    return res.status(503).json({ ok: false, error: "notification_hub_disabled" });
+  }
   const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
   const headerSecret = req.headers["x-cron-secret"];
   if (cronSecret && headerSecret === cronSecret) {
