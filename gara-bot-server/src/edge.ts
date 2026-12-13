@@ -13,6 +13,8 @@ import cors from 'cors';
 import routes from './routes/index.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { processOutboxOnce } from './notifications/notificationWorker.js';
+import { isEventAllowedByEnv, isNotificationHubEnabled } from './notifications/notificationSettings.service.js';
+import { enqueueCustomerRequestNotificationByCode } from './services/vehicleRequest.service.js';
 import { authenticateJwt } from './middleware/auth.middleware.js';
 import { requireAdmin } from './middleware/rbac.middleware.js';
 
@@ -52,10 +54,11 @@ app.use('/api/telegram', (_req, res) => res.status(503).json({ ok: false, error:
 
 // Serverless Notification Hub outbox processor (used to retry failed customer_request.created notifications)
 app.post('/api/notifications/process-outbox', async (req, res, next) => {
-  if (process.env.ENABLE_TELEGRAM_NOTIFICATION_HUB !== 'true') {
+  if (!isNotificationHubEnabled()) {
     return res.status(503).json({ ok: false, error: 'notification_hub_disabled' });
   }
-  const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
+  const denoCron = (globalThis as any)?.Deno?.env?.get?.('NOTIFICATION_CRON_SECRET');
+  const cronSecret = denoCron ?? process.env.NOTIFICATION_CRON_SECRET;
   const headerSecret = req.headers['x-cron-secret'];
   if (cronSecret && headerSecret === cronSecret) {
     try {
@@ -75,6 +78,25 @@ app.post('/api/notifications/process-outbox', async (req, res, next) => {
       }
     })
   );
+});
+
+app.post('/api/notifications/resend-customer-request/:requestCode', authenticateJwt, requireAdmin, async (req, res, next) => {
+  if (!isNotificationHubEnabled() || !isEventAllowedByEnv('customer_request.created')) {
+    return res.status(503).json({ ok: false, error: 'notification_hub_disabled' });
+  }
+  try {
+    const enqueueResult = await enqueueCustomerRequestNotificationByCode(req.params.requestCode);
+    if (!enqueueResult.found) {
+      return res.status(404).json({ ok: false, error: 'not_found', message: 'Không tìm thấy mã yêu cầu.' });
+    }
+    if ((!enqueueResult.enqueued && !enqueueResult.canProcess) || !enqueueResult.outboxId) {
+      return res.json({ ok: true, data: { ...enqueueResult, processSummary: null } });
+    }
+    const processSummary = await processOutboxOnce({ batchSize: 1, outboxId: enqueueResult.outboxId });
+    return res.json({ ok: true, data: { ...enqueueResult, processSummary } });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.use(routes);

@@ -44,6 +44,7 @@ export async function claimOutboxBatch(params: {
   workerId: string;
   batchSize?: number;
   leaseSeconds?: number;
+  outboxId?: string;
   db?: DbQueryExecutor;
 }): Promise<NotificationOutboxRecord[]> {
   const db = params.db ?? getDatabasePool();
@@ -54,11 +55,12 @@ export async function claimOutboxBatch(params: {
     `WITH candidates AS (
        SELECT id
        FROM public.notification_outbox
-       WHERE (
-         status = 'pending' AND next_retry_at <= now()
-       ) OR (
-         status = 'processing' AND locked_until IS NOT NULL AND locked_until < now()
-       )
+       WHERE (($4::uuid IS NULL AND (
+         (status = 'pending' AND next_retry_at <= now()) OR
+         (status = 'processing' AND locked_until IS NOT NULL AND locked_until < now())
+       )) OR ($4::uuid IS NOT NULL AND id = $4::uuid AND status = 'pending' AND next_retry_at <= now()
+         AND NOT EXISTS (SELECT 1 FROM public.notification_deliveries d
+                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))))
        ORDER BY next_retry_at ASC, created_at ASC
        LIMIT $1
        FOR UPDATE SKIP LOCKED
@@ -71,7 +73,7 @@ export async function claimOutboxBatch(params: {
      FROM candidates c
      WHERE o.id = c.id
      RETURNING o.*`,
-    [batchSize, params.workerId.slice(0, 100), leaseSeconds],
+    [batchSize, params.workerId.slice(0, 100), leaseSeconds, params.outboxId ?? null],
   );
 
   return res.rows;
@@ -148,6 +150,7 @@ export interface ProcessBatchOptions {
   workerId?: string;
   batchSize?: number;
   leaseSeconds?: number;
+  outboxId?: string;
   db?: DbQueryExecutor;
   transport?: TelegramTransport;
   hubConfig?: TelegramHubRuntimeConfig;
@@ -192,6 +195,7 @@ export async function processOutboxOnce(
     workerId,
     batchSize: options.batchSize ?? 10,
     leaseSeconds: options.leaseSeconds ?? 45,
+    outboxId: options.outboxId,
     db,
   });
 

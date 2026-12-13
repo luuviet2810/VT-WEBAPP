@@ -7,17 +7,36 @@ import type {
   NotificationSettingsRecord,
 } from './types.js';
 
+function readRuntimeEnv(
+  key: string,
+  env?: Record<string, string | undefined>,
+): string | undefined {
+  if (env && env !== process.env) {
+    return env[key];
+  }
+  const denoEnvGet = (globalThis as any)?.Deno?.env?.get;
+  if (typeof denoEnvGet === 'function') {
+    try {
+      const val = denoEnvGet(key);
+      if (val !== undefined) return val;
+    } catch {
+      // ignore if --allow-env is scoped
+    }
+  }
+  return (env ?? process.env)[key];
+}
+
 export function isNotificationHubEnabled(
-  env: Record<string, string | undefined> = process.env,
+  env?: Record<string, string | undefined>,
 ): boolean {
-  return env.ENABLE_TELEGRAM_NOTIFICATION_HUB === 'true';
+  return readRuntimeEnv('ENABLE_TELEGRAM_NOTIFICATION_HUB', env) === 'true';
 }
 
 export function isEventAllowedByEnv(
   eventType: NotificationEventType,
-  env: Record<string, string | undefined> = process.env,
+  env?: Record<string, string | undefined>,
 ): boolean {
-  const only = (env.NOTIFICATION_ONLY_EVENTS || '').trim();
+  const only = (readRuntimeEnv('NOTIFICATION_ONLY_EVENTS', env) || '').trim();
   if (!only) return true;
   const allowed = new Set(only.split(',').map((s) => s.trim()).filter(Boolean));
   return allowed.has(eventType);

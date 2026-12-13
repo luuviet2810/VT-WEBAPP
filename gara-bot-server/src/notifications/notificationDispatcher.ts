@@ -175,7 +175,18 @@ export async function enqueueNotificationSafely(
   input: EnqueueNotificationInput,
   options: EnqueueNotificationOptions = {},
 ): Promise<EnqueueNotificationResult | null> {
-  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
+  const hubEnabled = isNotificationHubEnabled(options.env);
+  const eventAllowed = isEventAllowedByEnv(input.eventType, options.env);
+  if (!hubEnabled || !eventAllowed) {
+    console.warn(
+      '[NotificationHub:ENQUEUE_SKIPPED]',
+      JSON.stringify({
+        eventType: input.eventType,
+        entityId: String(input.entityId || 'unknown').slice(0, 80),
+        hubEnabled,
+        eventAllowed,
+      }),
+    );
     return {
       enqueued: false,
       deduplicated: false,

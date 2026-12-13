@@ -1233,3 +1233,165 @@ export async function getVehicleRequestStorageMetrics() {
     },
   };
 }
+
+/**
+ * Đưa 1 yêu cầu khách hàng cụ thể (theo request_code, vd 'VT-0005') vào outbox
+ * CHỈ KHI yêu cầu đó chưa từng có outbox/delivery gửi thành công trước đó.
+ * Không gửi các yêu cầu cũ khác và không đưa SĐT/họ tên/visa vào payload.
+ */
+export async function enqueueCustomerRequestNotificationByCode(requestCode: string): Promise<{
+  found: boolean;
+  alreadySent: boolean;
+  enqueued: boolean;
+  deduplicated: boolean;
+  requestId?: string;
+  requestCode?: string;
+  outboxId?: string;
+  skippedReason?: string;
+  outboxStatus?: string;
+  lastErrorCode?: string | null;
+  canProcess?: boolean;
+}> {
+  const normalizedCode = (requestCode || '').trim().toUpperCase();
+  if (!/^VT-\d{1,10}$/.test(normalizedCode)) {
+    throw new ServiceHttpError(400, 'invalid_request_code', 'Mã yêu cầu không hợp lệ.');
+  }
+
+  const reqRes = await query<{
+    id: string;
+    request_code: string;
+    seat_preference: ValidatedPublicCarRequestInput['seats'];
+    preferred_brands: string[] | null;
+    preferred_models: string[] | null;
+    custom_brand: string | null;
+    custom_model: string | null;
+    budget_min_krw: number;
+    budget_max_krw: number;
+    fuel_preferences: string[] | null;
+    payment_method: ValidatedPublicCarRequestInput['paymentMethod'];
+    down_payment_krw: number | null;
+    created_at: Date | string;
+  }>(
+    `SELECT id, request_code, seat_preference, preferred_brands, preferred_models,
+            custom_brand, custom_model, budget_min_krw, budget_max_krw,
+            fuel_preferences, payment_method, down_payment_krw, created_at
+     FROM public.vehicle_requests
+     WHERE request_code = $1
+     LIMIT 1`,
+    [normalizedCode],
+  );
+
+  if (reqRes.rows.length === 0) {
+    return { found: false, alreadySent: false, enqueued: false, deduplicated: false };
+  }
+
+  const row = reqRes.rows[0];
+  const existingCheck = await query<{ id: string; status: string; last_error_code: string | null; has_sent_delivery: boolean }>(
+    `SELECT o.id, o.status, o.last_error_code,
+            EXISTS (
+              SELECT 1 FROM public.notification_deliveries d
+              WHERE d.outbox_id = o.id AND d.delivery_status = 'sent'
+            ) AS has_sent_delivery
+     FROM public.notification_outbox o
+     WHERE o.event_type = 'customer_request.created'
+       AND o.entity_id = $1
+     ORDER BY o.created_at DESC
+     LIMIT 1`,
+    [row.id],
+  );
+
+  if (existingCheck.rows.length > 0) {
+    const existing = existingCheck.rows[0];
+    // Chỉ mở lại lỗi thất bại có bằng chứng HTTP tạm thời, còn lượt thử,
+    // và không có lần gửi thành công hoặc kết quả không chắc chắn.
+    if (existing.status === 'failed' && !existing.has_sent_delivery) {
+      const retry = await query<{ id: string }>(
+        `UPDATE public.notification_outbox o
+         SET status = 'pending', next_retry_at = now(), completed_at = NULL
+         WHERE o.id = $1 AND o.status = 'failed' AND o.attempt_count < o.max_attempts
+           AND EXISTS (
+             SELECT 1 FROM public.notification_deliveries d
+             WHERE d.outbox_id = o.id AND d.attempt_number = o.attempt_count
+               AND d.delivery_status = 'failed' AND (d.http_status = 429 OR d.http_status >= 500)
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM public.notification_deliveries d
+             WHERE d.outbox_id = o.id AND d.delivery_status IN ('sent', 'uncertain')
+           )
+         RETURNING o.id`,
+        [existing.id],
+      );
+      if (retry.rows.length) {
+        return { found: true, alreadySent: false, enqueued: false, deduplicated: true,
+          requestId: row.id, requestCode: row.request_code, outboxId: existing.id,
+          outboxStatus: 'pending', lastErrorCode: existing.last_error_code, canProcess: true };
+      }
+    }
+    return {
+      found: true,
+      alreadySent: existing.status === 'sent' || existing.has_sent_delivery,
+      enqueued: false,
+      deduplicated: true,
+      requestId: row.id,
+      requestCode: row.request_code,
+      outboxId: existing.id,
+      outboxStatus: existing.status,
+      lastErrorCode: existing.last_error_code,
+      canProcess: existing.status === 'pending' && !existing.has_sent_delivery,
+    };
+  }
+
+  const formattedInput: ValidatedPublicCarRequestInput = {
+    seats: row.seat_preference,
+    brands: Array.isArray(row.preferred_brands) ? row.preferred_brands : [],
+    models: Array.isArray(row.preferred_models) ? row.preferred_models : [],
+    otherBrand: row.custom_brand,
+    otherModel: row.custom_model,
+    budgetMinKrw: Number(row.budget_min_krw),
+    budgetMaxKrw: Number(row.budget_max_krw),
+    fuels: Array.isArray(row.fuel_preferences) ? row.fuel_preferences : [],
+    paymentMethod: row.payment_method,
+    downPaymentKrw: row.down_payment_krw !== null ? Number(row.down_payment_krw) : null,
+    otherNotes: null,
+    fullName: '',
+    phoneRaw: '',
+    phoneNormalized: '',
+    visaType: '',
+    otherVisa: null,
+    needsCosigner: false,
+    consentAccepted: true,
+    privacyNoticeVersion: '1.0',
+    submittedAt: null,
+  };
+
+  const enqueueRes = await enqueueNotificationSafely({
+    eventType: 'customer_request.created',
+    entityId: row.id,
+    idempotencyKey: `customer_request.created:${row.id}`,
+    payload: {
+      requestCode: row.request_code,
+      seatsSummary: formatRequestSeatSummary(formattedInput.seats),
+      brandsModelsSummary: formatRequestBrandsModelsSummary(formattedInput),
+      budgetSummary: formatRequestBudgetSummary(formattedInput.budgetMinKrw, formattedInput.budgetMaxKrw),
+      fuelsSummary: formatRequestFuelsSummary(formattedInput.fuels),
+      paymentSummary: formatRequestPaymentSummary(formattedInput.paymentMethod),
+      downPaymentKrw: formattedInput.downPaymentKrw,
+      occurredAt: new Date(row.created_at).toISOString(),
+    },
+  });
+
+  if (!enqueueRes) {
+    throw new ServiceHttpError(500, 'notification_enqueue_failed', 'Không thể tạo thông báo; xem log OUTBOX_MISSED.');
+  }
+
+  return {
+    found: true,
+    alreadySent: false,
+    enqueued: Boolean(enqueueRes.enqueued),
+    deduplicated: Boolean(enqueueRes?.deduplicated),
+    requestId: row.id,
+    requestCode: row.request_code,
+    outboxId: enqueueRes?.outboxId,
+    skippedReason: enqueueRes?.skippedReason,
+  };
+}

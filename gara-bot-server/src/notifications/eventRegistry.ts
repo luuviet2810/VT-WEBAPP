@@ -256,7 +256,7 @@ export function sanitizeNotificationPayload(rawPayload: Record<string, unknown>)
     sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
       ? (sanitized as Record<string, unknown>)
       : {};
-  const byteSize = Buffer.byteLength(JSON.stringify(result), 'utf8');
+  const byteSize = new TextEncoder().encode(JSON.stringify(result)).byteLength;
   if (byteSize > 8000) {
     throw new Error(`Notification payload exceeds minimal 8KB limit (${byteSize} bytes)`);
   }

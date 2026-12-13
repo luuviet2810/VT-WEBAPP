@@ -2141,7 +2141,7 @@ function sanitizeValue(value, depth = 0) {
 function sanitizeNotificationPayload(rawPayload) {
   const sanitized = sanitizeValue(rawPayload, 0);
   const result = sanitized && typeof sanitized === "object" && !Array.isArray(sanitized) ? sanitized : {};
-  const byteSize = Buffer.byteLength(JSON.stringify(result), "utf8");
+  const byteSize = new TextEncoder().encode(JSON.stringify(result)).byteLength;
   if (byteSize > 8e3) {
     throw new Error(`Notification payload exceeds minimal 8KB limit (${byteSize} bytes)`);
   }
@@ -2149,11 +2149,25 @@ function sanitizeNotificationPayload(rawPayload) {
 }
 
 // gara-bot-server/src/notifications/notificationSettings.service.ts
-function isNotificationHubEnabled(env = process.env) {
-  return env.ENABLE_TELEGRAM_NOTIFICATION_HUB === "true";
+function readRuntimeEnv(key, env) {
+  if (env && env !== process.env) {
+    return env[key];
+  }
+  const denoEnvGet = globalThis?.Deno?.env?.get;
+  if (typeof denoEnvGet === "function") {
+    try {
+      const val = denoEnvGet(key);
+      if (val !== void 0) return val;
+    } catch {
+    }
+  }
+  return (env ?? process.env)[key];
 }
-function isEventAllowedByEnv(eventType, env = process.env) {
-  const only = (env.NOTIFICATION_ONLY_EVENTS || "").trim();
+function isNotificationHubEnabled(env) {
+  return readRuntimeEnv("ENABLE_TELEGRAM_NOTIFICATION_HUB", env) === "true";
+}
+function isEventAllowedByEnv(eventType, env) {
+  const only = (readRuntimeEnv("NOTIFICATION_ONLY_EVENTS", env) || "").trim();
   if (!only) return true;
   const allowed = new Set(only.split(",").map((s) => s.trim()).filter(Boolean));
   return allowed.has(eventType);
@@ -2449,7 +2463,18 @@ function recordOutboxMiss(input, err) {
   console.error("[NotificationHub:OUTBOX_MISSED]", JSON.stringify(miss));
 }
 async function enqueueNotificationSafely(input, options = {}) {
-  if (!isNotificationHubEnabled(options.env) || !isEventAllowedByEnv(input.eventType, options.env)) {
+  const hubEnabled = isNotificationHubEnabled(options.env);
+  const eventAllowed = isEventAllowedByEnv(input.eventType, options.env);
+  if (!hubEnabled || !eventAllowed) {
+    console.warn(
+      "[NotificationHub:ENQUEUE_SKIPPED]",
+      JSON.stringify({
+        eventType: input.eventType,
+        entityId: String(input.entityId || "unknown").slice(0, 80),
+        hubEnabled,
+        eventAllowed
+      })
+    );
     return {
       enqueued: false,
       deduplicated: false,
@@ -7870,6 +7895,135 @@ async function getVehicleRequestStorageMetrics() {
     }
   };
 }
+async function enqueueCustomerRequestNotificationByCode(requestCode) {
+  const normalizedCode = (requestCode || "").trim().toUpperCase();
+  if (!/^VT-\d{1,10}$/.test(normalizedCode)) {
+    throw new ServiceHttpError(400, "invalid_request_code", "M\xE3 y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
+  }
+  const reqRes = await query(
+    `SELECT id, request_code, seat_preference, preferred_brands, preferred_models,
+            custom_brand, custom_model, budget_min_krw, budget_max_krw,
+            fuel_preferences, payment_method, down_payment_krw, created_at
+     FROM public.vehicle_requests
+     WHERE request_code = $1
+     LIMIT 1`,
+    [normalizedCode]
+  );
+  if (reqRes.rows.length === 0) {
+    return { found: false, alreadySent: false, enqueued: false, deduplicated: false };
+  }
+  const row = reqRes.rows[0];
+  const existingCheck = await query(
+    `SELECT o.id, o.status, o.last_error_code,
+            EXISTS (
+              SELECT 1 FROM public.notification_deliveries d
+              WHERE d.outbox_id = o.id AND d.delivery_status = 'sent'
+            ) AS has_sent_delivery
+     FROM public.notification_outbox o
+     WHERE o.event_type = 'customer_request.created'
+       AND o.entity_id = $1
+     ORDER BY o.created_at DESC
+     LIMIT 1`,
+    [row.id]
+  );
+  if (existingCheck.rows.length > 0) {
+    const existing = existingCheck.rows[0];
+    if (existing.status === "failed" && !existing.has_sent_delivery) {
+      const retry = await query(
+        `UPDATE public.notification_outbox o
+         SET status = 'pending', next_retry_at = now(), completed_at = NULL
+         WHERE o.id = $1 AND o.status = 'failed' AND o.attempt_count < o.max_attempts
+           AND EXISTS (
+             SELECT 1 FROM public.notification_deliveries d
+             WHERE d.outbox_id = o.id AND d.attempt_number = o.attempt_count
+               AND d.delivery_status = 'failed' AND (d.http_status = 429 OR d.http_status >= 500)
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM public.notification_deliveries d
+             WHERE d.outbox_id = o.id AND d.delivery_status IN ('sent', 'uncertain')
+           )
+         RETURNING o.id`,
+        [existing.id]
+      );
+      if (retry.rows.length) {
+        return {
+          found: true,
+          alreadySent: false,
+          enqueued: false,
+          deduplicated: true,
+          requestId: row.id,
+          requestCode: row.request_code,
+          outboxId: existing.id,
+          outboxStatus: "pending",
+          lastErrorCode: existing.last_error_code,
+          canProcess: true
+        };
+      }
+    }
+    return {
+      found: true,
+      alreadySent: existing.status === "sent" || existing.has_sent_delivery,
+      enqueued: false,
+      deduplicated: true,
+      requestId: row.id,
+      requestCode: row.request_code,
+      outboxId: existing.id,
+      outboxStatus: existing.status,
+      lastErrorCode: existing.last_error_code,
+      canProcess: existing.status === "pending" && !existing.has_sent_delivery
+    };
+  }
+  const formattedInput = {
+    seats: row.seat_preference,
+    brands: Array.isArray(row.preferred_brands) ? row.preferred_brands : [],
+    models: Array.isArray(row.preferred_models) ? row.preferred_models : [],
+    otherBrand: row.custom_brand,
+    otherModel: row.custom_model,
+    budgetMinKrw: Number(row.budget_min_krw),
+    budgetMaxKrw: Number(row.budget_max_krw),
+    fuels: Array.isArray(row.fuel_preferences) ? row.fuel_preferences : [],
+    paymentMethod: row.payment_method,
+    downPaymentKrw: row.down_payment_krw !== null ? Number(row.down_payment_krw) : null,
+    otherNotes: null,
+    fullName: "",
+    phoneRaw: "",
+    phoneNormalized: "",
+    visaType: "",
+    otherVisa: null,
+    needsCosigner: false,
+    consentAccepted: true,
+    privacyNoticeVersion: "1.0",
+    submittedAt: null
+  };
+  const enqueueRes = await enqueueNotificationSafely({
+    eventType: "customer_request.created",
+    entityId: row.id,
+    idempotencyKey: `customer_request.created:${row.id}`,
+    payload: {
+      requestCode: row.request_code,
+      seatsSummary: formatRequestSeatSummary(formattedInput.seats),
+      brandsModelsSummary: formatRequestBrandsModelsSummary(formattedInput),
+      budgetSummary: formatRequestBudgetSummary(formattedInput.budgetMinKrw, formattedInput.budgetMaxKrw),
+      fuelsSummary: formatRequestFuelsSummary(formattedInput.fuels),
+      paymentSummary: formatRequestPaymentSummary(formattedInput.paymentMethod),
+      downPaymentKrw: formattedInput.downPaymentKrw,
+      occurredAt: new Date(row.created_at).toISOString()
+    }
+  });
+  if (!enqueueRes) {
+    throw new ServiceHttpError(500, "notification_enqueue_failed", "Kh\xF4ng th\u1EC3 t\u1EA1o th\xF4ng b\xE1o; xem log OUTBOX_MISSED.");
+  }
+  return {
+    found: true,
+    alreadySent: false,
+    enqueued: Boolean(enqueueRes.enqueued),
+    deduplicated: Boolean(enqueueRes?.deduplicated),
+    requestId: row.id,
+    requestCode: row.request_code,
+    outboxId: enqueueRes?.outboxId,
+    skippedReason: enqueueRes?.skippedReason
+  };
+}
 
 // gara-bot-server/src/notifications/messageRenderer.ts
 var MAX_TELEGRAM_TEXT_LENGTH = 3800;
@@ -8259,18 +8413,32 @@ function parseStrictGroupChatId(raw) {
   if (!Number.isSafeInteger(parsed) || parsed >= 0) return 0;
   return parsed;
 }
-function loadTelegramHubConfigFromEnv(env = process.env) {
+function readRuntimeEnv2(key, env) {
+  if (env && env !== process.env) {
+    return env[key];
+  }
+  const denoEnvGet = globalThis?.Deno?.env?.get;
+  if (typeof denoEnvGet === "function") {
+    try {
+      const val = denoEnvGet(key);
+      if (val !== void 0) return val;
+    } catch {
+    }
+  }
+  return (env ?? process.env)[key];
+}
+function loadTelegramHubConfigFromEnv(env) {
   return {
-    enabled: env.ENABLE_TELEGRAM_NOTIFICATION_HUB === "true",
-    botToken: (env.TELEGRAM_HUB_BOT_TOKEN || "").trim(),
-    chatId: parseStrictGroupChatId(env.TELEGRAM_HUB_CHAT_ID),
-    adminWebUrl: (env.ADMIN_WEB_URL || env.FRONTEND_URL || "https://admin-vtauto.vercel.app").trim(),
+    enabled: readRuntimeEnv2("ENABLE_TELEGRAM_NOTIFICATION_HUB", env) === "true",
+    botToken: (readRuntimeEnv2("TELEGRAM_HUB_BOT_TOKEN", env) || "").trim(),
+    chatId: parseStrictGroupChatId(readRuntimeEnv2("TELEGRAM_HUB_CHAT_ID", env)),
+    adminWebUrl: (readRuntimeEnv2("ADMIN_WEB_URL", env) || readRuntimeEnv2("FRONTEND_URL", env) || "https://admin-vtauto.vercel.app").trim(),
     topics: {
-      vehicles: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_VEHICLES),
-      customers: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_CUSTOMERS),
-      staff: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_STAFF),
-      reminders: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REMINDERS),
-      reports: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REPORTS)
+      vehicles: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_VEHICLES", env)),
+      customers: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_CUSTOMERS", env)),
+      staff: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_STAFF", env)),
+      reminders: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REMINDERS", env)),
+      reports: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REPORTS", env))
     }
   };
 }
@@ -8318,11 +8486,12 @@ async function claimOutboxBatch(params) {
     `WITH candidates AS (
        SELECT id
        FROM public.notification_outbox
-       WHERE (
-         status = 'pending' AND next_retry_at <= now()
-       ) OR (
-         status = 'processing' AND locked_until IS NOT NULL AND locked_until < now()
-       )
+       WHERE (($4::uuid IS NULL AND (
+         (status = 'pending' AND next_retry_at <= now()) OR
+         (status = 'processing' AND locked_until IS NOT NULL AND locked_until < now())
+       )) OR ($4::uuid IS NOT NULL AND id = $4::uuid AND status = 'pending' AND next_retry_at <= now()
+         AND NOT EXISTS (SELECT 1 FROM public.notification_deliveries d
+                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))))
        ORDER BY next_retry_at ASC, created_at ASC
        LIMIT $1
        FOR UPDATE SKIP LOCKED
@@ -8335,7 +8504,7 @@ async function claimOutboxBatch(params) {
      FROM candidates c
      WHERE o.id = c.id
      RETURNING o.*`,
-    [batchSize, params.workerId.slice(0, 100), leaseSeconds]
+    [batchSize, params.workerId.slice(0, 100), leaseSeconds, params.outboxId ?? null]
   );
   return res.rows;
 }
@@ -8410,6 +8579,7 @@ async function processOutboxOnce(options = {}) {
     workerId,
     batchSize: options.batchSize ?? 10,
     leaseSeconds: options.leaseSeconds ?? 45,
+    outboxId: options.outboxId,
     db
   });
   const summary = {
@@ -9037,10 +9207,11 @@ app.use((req, res, next) => {
 });
 app.use("/api/telegram", (_req, res) => res.status(503).json({ ok: false, error: "telegram_disabled" }));
 app.post("/api/notifications/process-outbox", async (req, res, next) => {
-  if (process.env.ENABLE_TELEGRAM_NOTIFICATION_HUB !== "true") {
+  if (!isNotificationHubEnabled()) {
     return res.status(503).json({ ok: false, error: "notification_hub_disabled" });
   }
-  const cronSecret = process.env.NOTIFICATION_CRON_SECRET;
+  const denoCron = globalThis?.Deno?.env?.get?.("NOTIFICATION_CRON_SECRET");
+  const cronSecret = denoCron ?? process.env.NOTIFICATION_CRON_SECRET;
   const headerSecret = req.headers["x-cron-secret"];
   if (cronSecret && headerSecret === cronSecret) {
     try {
@@ -9062,6 +9233,24 @@ app.post("/api/notifications/process-outbox", async (req, res, next) => {
       }
     })
   );
+});
+app.post("/api/notifications/resend-customer-request/:requestCode", authenticateJwt, requireAdmin, async (req, res, next) => {
+  if (!isNotificationHubEnabled() || !isEventAllowedByEnv("customer_request.created")) {
+    return res.status(503).json({ ok: false, error: "notification_hub_disabled" });
+  }
+  try {
+    const enqueueResult = await enqueueCustomerRequestNotificationByCode(req.params.requestCode);
+    if (!enqueueResult.found) {
+      return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y m\xE3 y\xEAu c\u1EA7u." });
+    }
+    if (!enqueueResult.enqueued && !enqueueResult.canProcess || !enqueueResult.outboxId) {
+      return res.json({ ok: true, data: { ...enqueueResult, processSummary: null } });
+    }
+    const processSummary = await processOutboxOnce({ batchSize: 1, outboxId: enqueueResult.outboxId });
+    return res.json({ ok: true, data: { ...enqueueResult, processSummary } });
+  } catch (err) {
+    return next(err);
+  }
 });
 app.use(routes_default);
 app.use(errorHandler);

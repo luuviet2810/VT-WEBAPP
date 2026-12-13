@@ -25,20 +25,43 @@ function parseStrictGroupChatId(raw: string | undefined): number {
   return parsed;
 }
 
+function readRuntimeEnv(
+  key: string,
+  env?: Record<string, string | undefined>,
+): string | undefined {
+  if (env && env !== process.env) {
+    return env[key];
+  }
+  const denoEnvGet = (globalThis as any)?.Deno?.env?.get;
+  if (typeof denoEnvGet === 'function') {
+    try {
+      const val = denoEnvGet(key);
+      if (val !== undefined) return val;
+    } catch {
+      // ignore if --allow-env is scoped
+    }
+  }
+  return (env ?? process.env)[key];
+}
+
 export function loadTelegramHubConfigFromEnv(
-  env: Record<string, string | undefined> = process.env,
+  env?: Record<string, string | undefined>,
 ): TelegramHubRuntimeConfig {
   return {
-    enabled: env.ENABLE_TELEGRAM_NOTIFICATION_HUB === 'true',
-    botToken: (env.TELEGRAM_HUB_BOT_TOKEN || '').trim(),
-    chatId: parseStrictGroupChatId(env.TELEGRAM_HUB_CHAT_ID),
-    adminWebUrl: (env.ADMIN_WEB_URL || env.FRONTEND_URL || 'https://admin-vtauto.vercel.app').trim(),
+    enabled: readRuntimeEnv('ENABLE_TELEGRAM_NOTIFICATION_HUB', env) === 'true',
+    botToken: (readRuntimeEnv('TELEGRAM_HUB_BOT_TOKEN', env) || '').trim(),
+    chatId: parseStrictGroupChatId(readRuntimeEnv('TELEGRAM_HUB_CHAT_ID', env)),
+    adminWebUrl: (
+      readRuntimeEnv('ADMIN_WEB_URL', env) ||
+      readRuntimeEnv('FRONTEND_URL', env) ||
+      'https://admin-vtauto.vercel.app'
+    ).trim(),
     topics: {
-      vehicles: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_VEHICLES),
-      customers: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_CUSTOMERS),
-      staff: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_STAFF),
-      reminders: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REMINDERS),
-      reports: parseStrictPositiveTopicId(env.TELEGRAM_TOPIC_REPORTS),
+      vehicles: parseStrictPositiveTopicId(readRuntimeEnv('TELEGRAM_TOPIC_VEHICLES', env)),
+      customers: parseStrictPositiveTopicId(readRuntimeEnv('TELEGRAM_TOPIC_CUSTOMERS', env)),
+      staff: parseStrictPositiveTopicId(readRuntimeEnv('TELEGRAM_TOPIC_STAFF', env)),
+      reminders: parseStrictPositiveTopicId(readRuntimeEnv('TELEGRAM_TOPIC_REMINDERS', env)),
+      reports: parseStrictPositiveTopicId(readRuntimeEnv('TELEGRAM_TOPIC_REPORTS', env)),
     },
   };
 }
