@@ -7,6 +7,7 @@ import type { query } from '../database/index.js';
 test('Vietnamese intents and normalized plates', () => {
   assert.deepEqual(parseIntent('Xe 30A-123.45 thế nào?'), { type: 'vehicle', plate: '30A12345' });
   assert.deepEqual(parseIntent('xe sắp hết đăng kiểm'), { type: 'expiry', column: 'registration_expiry_date', period: 'upcoming' });
+  assert.deepEqual(parseIntent('Xe nào đã hết hạn đăng kiểm?'), { type: 'expiry', column: 'registration_expiry_date', period: 'expired' });
   assert.deepEqual(parseIntent('xe sap het song nung'), { type: 'expiry', column: 'song_nung_expiry_date', period: 'upcoming' });
   assert.deepEqual(parseIntent('xe quá hạn 성능'), { type: 'expiry', column: 'song_nung_expiry_date', period: 'expired' });
   assert.deepEqual(parseIntent('xe Hyundai'), { type: 'model', name: 'Hyundai' });
@@ -64,9 +65,9 @@ test('webhook fails closed and only answers the authorized sender in configured 
     }
     return nativeFetch(input, init);
   }) as typeof fetch;
-  const post = (secret: string, user: number, chat: number) => nativeFetch(`http://127.0.0.1:${address.port}/api/telegram/webhook`, {
+  const post = (secret: string, user: number, chat: number, type = 'supergroup') => nativeFetch(`http://127.0.0.1:${address.port}/api/telegram/webhook`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
-    body: JSON.stringify({ message: { message_id: 5, message_thread_id: 17, from: { id: user, is_bot: false }, chat: { id: chat }, text: '/help' } }),
+    body: JSON.stringify({ message: { message_id: 5, message_thread_id: 17, from: { id: user, is_bot: false }, chat: { id: chat, type }, text: '/help' } }),
   });
   try {
     assert.equal((await post('wrong', 123456789, -10012345)).status, 401);
@@ -76,6 +77,12 @@ test('webhook fails closed and only answers the authorized sender in configured 
     assert.equal((await post('test-secret', 123456789, -10012345)).status, 200);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].message_thread_id, 17);
+    assert.equal((await post('test-secret', 123456789, 123456789, 'private')).status, 200);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].chat_id, 123456789);
+    assert.equal((await post('test-secret', 1, 1, 'private')).status, 200);
+    assert.equal((await post('test-secret', 123456789, 777, 'private')).status, 200);
+    assert.equal(sent.length, 2);
     delete process.env.TELEGRAM_QUERY_ALLOWED_USER_ID;
     assert.equal((await post('test-secret', 123456789, -10012345)).status, 503);
     process.env.TELEGRAM_QUERY_ALLOWED_USER_ID = '123456789';

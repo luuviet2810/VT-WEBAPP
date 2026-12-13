@@ -65,11 +65,13 @@ router.post('/api/telegram/webhook', async (req, res) => {
   const suppliedBytes = new TextEncoder().encode(supplied);
   if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
   const message = req.body?.message;
-  if (!message || String(message.from?.id) !== allowedUserId || message.from?.is_bot !== false || String(message.chat?.id) !== chatId || typeof message.text !== 'string' || !message.text.trim()) return res.json({ ok: true });
+  const privateChat = message?.chat?.type === 'private' && String(message.chat.id) === allowedUserId;
+  const authorizedGroup = ['group', 'supergroup'].includes(message?.chat?.type) && String(message.chat.id) === chatId;
+  if (!message || String(message.from?.id) !== allowedUserId || message.from?.is_bot !== false || (!privateChat && !authorizedGroup) || typeof message.text !== 'string' || !message.text.trim()) return res.json({ ok: true });
   try {
     const answer = await answerQuery(message.text.slice(0, 1000));
     const text = answer.length > 4000 ? `${answer.slice(0, 3960)}\nDanh sách đã được rút gọn.` : answer;
-    const payload: Record<string, unknown> = { chat_id: chatId, text, reply_to_message_id: message.message_id };
+    const payload: Record<string, unknown> = { chat_id: message.chat.id, text, reply_to_message_id: message.message_id };
     if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id;
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
     if (!response.ok || !(await response.json() as any).ok) throw new Error('telegram_send_failed');
