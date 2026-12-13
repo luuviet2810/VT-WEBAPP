@@ -8,3 +8,4 @@ export * from './notificationDispatcher.js';
 export * from './notificationWorker.js';
 export * from './checksheetInspector.js';
 export * from './taskOverdue.service.js';
+export * from './scheduledProducers.service.js';

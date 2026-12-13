@@ -195,8 +195,7 @@ export function extractVerifiedCheckSheetIssues(row: any): {
 
     for (const [k, label] of OUT_CHECK_KEYS) {
       if (outCheck[k]?.status === 'error') {
-        const detail = outCheck[k]?.detail ? `: ${outCheck[k].detail}` : ' lỗi';
-        issues.push(`${label}${detail}`);
+        issues.push(`${label} lỗi`);
       }
     }
 

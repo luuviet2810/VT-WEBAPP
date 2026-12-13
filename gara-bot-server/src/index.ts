@@ -7,6 +7,7 @@ import routes from './routes/index.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { checkDatabaseHealth, closeDatabasePool } from './database/index.js';
 import { setupTelegramBot, startBotPolling } from './telegram/bot.js';
+import telegramQueryWebhook from './telegram/queryWebhook.js';
 
 export const app = express();
 
@@ -38,6 +39,7 @@ app.use(cors({
 // Giới hạn payload riêng 16KB cho form công khai gửi nhu cầu tìm xe trước parser toàn cục
 app.use('/api/public/vehicle-requests', express.json({ limit: '16kb' }));
 app.use(express.json());
+app.use(telegramQueryWebhook);
 
 // Real write-lock for cutover maintenance window (OFF by default).
 // Blocks all mutating HTTP requests (POST/PUT/PATCH/DELETE) before any route

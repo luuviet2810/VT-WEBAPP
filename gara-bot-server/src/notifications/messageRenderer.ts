@@ -1,4 +1,25 @@
 import type { NotificationEventType, TelegramInlineButton } from './types.js';
+import { CAR_BRAND_CATALOG } from '../utils/carCatalog.js';
+
+function catalogSummary(brands: unknown, models: unknown): string | null {
+  if (!Array.isArray(brands) && !Array.isArray(models)) return null;
+  const brandLabels = (Array.isArray(brands) ? brands : []).flatMap((id) => {
+    if (id === 'any') return ['Không quan trọng'];
+    if (id === 'other') return ['Hãng khác'];
+    const brand = CAR_BRAND_CATALOG.find((item) => item.id === id);
+    return brand ? [brand.label] : [];
+  });
+  const modelLabels = (Array.isArray(models) ? models : []).flatMap((key) => {
+    if (key === 'any') return ['Dòng xe: Không quan trọng'];
+    if (key === 'other') return ['Dòng xe khác'];
+    for (const brand of CAR_BRAND_CATALOG) {
+      const model = brand.models.find((name) => key === `${brand.id}::${name}`);
+      if (model) return [model];
+    }
+    return [];
+  });
+  return [brandLabels.join(', ') || 'Chưa chọn hãng', modelLabels.join(', ')].filter(Boolean).join(' | ');
+}
 
 const MAX_TELEGRAM_TEXT_LENGTH = 3800;
 
@@ -95,8 +116,7 @@ function formatMileage(mileage: unknown): string | null {
   if (Number.isFinite(n) && n >= 0) {
     return `${Math.round(n).toLocaleString('vi-VN')} km`;
   }
-  const s = String(mileage).trim();
-  return s || null;
+  return null;
 }
 
 function formatDisplayDateVi(dateStr: unknown): string {
@@ -184,7 +204,9 @@ export function renderNotificationMessage(params: {
   const { eventType, entityId, payload, adminWebUrl } = params;
   const p = payload || {};
 
-  const vehicleName = formatVehicleShortName(p.model, p.plate, p.vehicleLabel);
+  // Vehicle model and label are free text; only show the numeric plate suffix.
+  const plateDigits = String(p.plate ?? '').replace(/\D/g, '');
+  const vehicleName = plateDigits.length >= 4 ? `Xe ${plateDigits.slice(-4)}` : 'Xe chưa rõ tên';
   const timeText = formatKoreaDateTime(p.occurredAt);
   const actorText = p.actorName || 'Hệ thống';
 
@@ -196,7 +218,6 @@ export function renderNotificationMessage(params: {
           `🚘 <b>NHẬP XE MỚI</b>`,
           safeLine('Tên xe', vehicleName),
           safeLine('Đời xe', p.year),
-          safeLine('Nhiên liệu', p.fuelType),
           safeLine('ODO', formatMileage(p.mileage)),
           safeLine('Giá nhập', formatKrw(p.costPrice, true)),
           Number(p.sellPrice) > 0 ? safeLine('Giá bán dự kiến', formatKrw(p.sellPrice)) : null,
@@ -286,7 +307,7 @@ export function renderNotificationMessage(params: {
           `🛎️ <b>KHÁCH TÌM XE MỚI</b>`,
           safeLine('Mã yêu cầu', p.requestCode || entityId),
           safeLine('Số chỗ mong muốn', p.seatsSummary),
-          safeLine('Hãng và dòng xe', p.brandsModelsSummary),
+          safeLine('Hãng và dòng xe', catalogSummary(p.preferredBrands, p.preferredModels)),
           safeLine('Ngân sách', p.budgetSummary),
           safeLine('Nhiên liệu', p.fuelsSummary),
           safeLine('Thanh toán', p.paymentSummary),
@@ -335,13 +356,11 @@ export function renderNotificationMessage(params: {
       ];
       if (taskList.length > 0) {
         taskList.forEach((t, idx) => {
-          const title = escapeTelegramHtml(t.title || 'Công việc');
-          const veh = escapeTelegramHtml(t.vehicleLabel || 'Không gắn xe');
           const assignee = escapeTelegramHtml(t.assigneeName || 'Chưa phân công');
           const deadline = escapeTelegramHtml(t.deadlineDisplay || 'Chưa rõ');
           const overdue = escapeTelegramHtml(t.overdueDurationText || 'Quá hạn');
           lines.push(
-            `${idx + 1}. <b>${title}</b> • ${veh}\n   Phụ trách: ${assignee} | Hạn: ${deadline} (${overdue})`,
+            `${idx + 1}. <b>Công việc</b>\n   Phụ trách: ${assignee} | Hạn: ${deadline} (${overdue})`,
           );
         });
         const rem = Number(p.remainingCount ?? 0);
@@ -350,8 +369,6 @@ export function renderNotificationMessage(params: {
         }
       } else {
         lines.push(
-          safeLine('Công việc', p.taskTitle),
-          safeLine('Xe liên quan', p.vehicleLabel),
           safeLine('Phụ trách', p.assigneeName || 'Chưa phân công'),
           safeLine('Deadline', [p.dueDate, p.dueTime].filter(Boolean).join(' ')),
           safeLine('Quá hạn', p.overdueDurationText),
@@ -375,7 +392,6 @@ export function renderNotificationMessage(params: {
           p.issueCount !== undefined && p.issueCount !== null
             ? safeLine('Số vấn đề phát hiện', `${p.issueCount} vấn đề`)
             : null,
-          p.issueSummary ? safeLine('Vấn đề cần xử lý', p.issueSummary) : null,
         ]),
         inlineButton: buildSafeAdminButton(
           adminWebUrl,

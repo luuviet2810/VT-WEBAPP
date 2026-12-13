@@ -29,7 +29,7 @@ async function enqueueCheckSheetCompletedInTx(
 
   const vehicle = vehRes.rows[0] || { model: '', plate: '' };
   const checkerName = checkerRes.rows[0]?.name || fallbackUserName || 'Chưa rõ';
-  const { issueCount, issueSummary } = extractVerifiedCheckSheetIssues(row);
+  const { issueCount } = extractVerifiedCheckSheetIssues(row);
 
   await enqueueNotificationSafely(
     {
@@ -43,7 +43,6 @@ async function enqueueCheckSheetCompletedInTx(
         checkType: row.type,
         checkerName,
         issueCount,
-        issueSummary,
         occurredAt: new Date(row.updated_at || row.created_at || Date.now()).toISOString(),
       },
     },

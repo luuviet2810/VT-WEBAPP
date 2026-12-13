@@ -132,30 +132,8 @@ export function resolveSilentDelivery(
   settings: NotificationSettingsRecord,
   now: Date = new Date(),
 ): { disableNotification: boolean; reason: string } {
-  const def = getEventDefinition(eventType);
-  const override = settings.eventConfigs?.[eventType];
-
-  if (override?.soundMode === 'silent') {
-    return { disableNotification: true, reason: 'event_silent_override' };
+  if (eventType === 'attendance.clock_in' || eventType === 'attendance.clock_out' || eventType === 'checksheet.completed') {
+    return { disableNotification: true, reason: 'event_requires_silent' };
   }
-  if (override?.soundMode === 'normal') {
-    const useQuiet = override.respectQuietHours ?? def.respectsQuietHours;
-    if (useQuiet && isWithinSilentHours(settings, now)) {
-      return { disableNotification: true, reason: 'quiet_hours' };
-    }
-    return { disableNotification: false, reason: 'event_normal_override' };
-  }
-
-  if (settings.defaultSoundMode === 'silent' || def.defaultSoundMode === 'silent') {
-    return { disableNotification: true, reason: 'default_silent' };
-  }
-
-  if (
-    (settings.defaultSoundMode === 'respect_quiet_hours' || def.respectsQuietHours) &&
-    isWithinSilentHours(settings, now)
-  ) {
-    return { disableNotification: true, reason: 'quiet_hours' };
-  }
-
-  return { disableNotification: false, reason: 'normal' };
+  return { disableNotification: false, reason: 'event_requires_sound' };
 }

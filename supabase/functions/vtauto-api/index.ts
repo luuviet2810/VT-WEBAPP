@@ -2010,8 +2010,8 @@ var EVENT_REGISTRY = {
   },
   "task.overdue": {
     eventType: "task.overdue",
-    topicKey: "staff",
-    topicLabel: "NH\xC2N VI\xCAN",
+    topicKey: "reminders",
+    topicLabel: "NH\u1EAEC NH\u1EDE",
     entityType: "task",
     defaultEnabled: true,
     defaultSoundMode: "normal",
@@ -2149,9 +2149,9 @@ function sanitizeNotificationPayload(rawPayload) {
 }
 
 // gara-bot-server/src/notifications/notificationSettings.service.ts
-function readRuntimeEnv(key, env) {
-  if (env && env !== process.env) {
-    return env[key];
+function readRuntimeEnv(key, env2) {
+  if (env2 && env2 !== process.env) {
+    return env2[key];
   }
   const denoEnvGet = globalThis?.Deno?.env?.get;
   if (typeof denoEnvGet === "function") {
@@ -2161,13 +2161,13 @@ function readRuntimeEnv(key, env) {
     } catch {
     }
   }
-  return (env ?? process.env)[key];
+  return (env2 ?? process.env)[key];
 }
-function isNotificationHubEnabled(env) {
-  return readRuntimeEnv("ENABLE_TELEGRAM_NOTIFICATION_HUB", env) === "true";
+function isNotificationHubEnabled(env2) {
+  return readRuntimeEnv("ENABLE_TELEGRAM_NOTIFICATION_HUB", env2) === "true";
 }
-function isEventAllowedByEnv(eventType, env) {
-  const only = (readRuntimeEnv("NOTIFICATION_ONLY_EVENTS", env) || "").trim();
+function isEventAllowedByEnv(eventType, env2) {
+  const only = (readRuntimeEnv("NOTIFICATION_ONLY_EVENTS", env2) || "").trim();
   if (!only) return true;
   const allowed = new Set(only.split(",").map((s) => s.trim()).filter(Boolean));
   return allowed.has(eventType);
@@ -2213,51 +2213,11 @@ function isEventEnabledInSettings(eventType, settings) {
   }
   return getEventDefinition(eventType).defaultEnabled;
 }
-function getHourInTimezone(date, timeZone) {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      hour: "numeric",
-      hour12: false,
-      timeZone
-    }).formatToParts(date);
-    const hourStr = parts.find((p) => p.type === "hour")?.value;
-    const h = Number(hourStr);
-    if (Number.isFinite(h)) return h === 24 ? 0 : h;
-  } catch {
-  }
-  return (date.getUTCHours() + 9) % 24;
-}
-function isWithinSilentHours(settings, now = /* @__PURE__ */ new Date()) {
-  if (!settings.silentHoursEnabled) return false;
-  const hour = getHourInTimezone(now, settings.timezone || "Asia/Seoul");
-  const start = settings.silentStartHour;
-  const end = settings.silentEndHour;
-  if (start === end) return false;
-  if (start < end) {
-    return hour >= start && hour < end;
-  }
-  return hour >= start || hour < end;
-}
 function resolveSilentDelivery(eventType, settings, now = /* @__PURE__ */ new Date()) {
-  const def = getEventDefinition(eventType);
-  const override = settings.eventConfigs?.[eventType];
-  if (override?.soundMode === "silent") {
-    return { disableNotification: true, reason: "event_silent_override" };
+  if (eventType === "attendance.clock_in" || eventType === "attendance.clock_out" || eventType === "checksheet.completed") {
+    return { disableNotification: true, reason: "event_requires_silent" };
   }
-  if (override?.soundMode === "normal") {
-    const useQuiet = override.respectQuietHours ?? def.respectsQuietHours;
-    if (useQuiet && isWithinSilentHours(settings, now)) {
-      return { disableNotification: true, reason: "quiet_hours" };
-    }
-    return { disableNotification: false, reason: "event_normal_override" };
-  }
-  if (settings.defaultSoundMode === "silent" || def.defaultSoundMode === "silent") {
-    return { disableNotification: true, reason: "default_silent" };
-  }
-  if ((settings.defaultSoundMode === "respect_quiet_hours" || def.respectsQuietHours) && isWithinSilentHours(settings, now)) {
-    return { disableNotification: true, reason: "quiet_hours" };
-  }
-  return { disableNotification: false, reason: "normal" };
+  return { disableNotification: false, reason: "event_requires_sound" };
 }
 
 // gara-bot-server/src/notifications/telegramTransport.ts
@@ -4322,8 +4282,7 @@ function extractVerifiedCheckSheetIssues(row) {
     if (outCheck.suoiGhe?.status === "broken") issues.push("H\u1ECFng s\u01B0\u1EDFi gh\u1EBF");
     for (const [k, label] of OUT_CHECK_KEYS) {
       if (outCheck[k]?.status === "error") {
-        const detail = outCheck[k]?.detail ? `: ${outCheck[k].detail}` : " l\u1ED7i";
-        issues.push(`${label}${detail}`);
+        issues.push(`${label} l\u1ED7i`);
       }
     }
     const outTire = parseJsonObj(row.out_tire_state);
@@ -4352,7 +4311,7 @@ async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
   ]);
   const vehicle = vehRes.rows[0] || { model: "", plate: "" };
   const checkerName = checkerRes.rows[0]?.name || fallbackUserName || "Ch\u01B0a r\xF5";
-  const { issueCount, issueSummary } = extractVerifiedCheckSheetIssues(row);
+  const { issueCount } = extractVerifiedCheckSheetIssues(row);
   await enqueueNotificationSafely(
     {
       eventType: "checksheet.completed",
@@ -4365,7 +4324,6 @@ async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
         checkType: row.type,
         checkerName,
         issueCount,
-        issueSummary,
         occurredAt: new Date(row.updated_at || row.created_at || Date.now()).toISOString()
       }
     },
@@ -6989,7 +6947,7 @@ function formatRequestFuelsSummary(fuels) {
     hybrid: "Hybrid",
     electric: "\u0110i\u1EC7n"
   };
-  return fuels.map((f) => labels[f] || f).join(", ");
+  return fuels.flatMap((f) => Object.hasOwn(labels, f) ? [labels[f]] : []).join(", ") || "Ch\u01B0a ch\u1ECDn";
 }
 function formatRequestPaymentSummary(method) {
   switch (method) {
@@ -7002,35 +6960,6 @@ function formatRequestPaymentSummary(method) {
     default:
       return "Ch\u01B0a ch\u1ECDn";
   }
-}
-function formatRequestBrandsModelsSummary(input) {
-  const brandParts = [];
-  if (input.brands.includes("any")) {
-    brandParts.push("Kh\xF4ng quan tr\u1ECDng");
-  } else {
-    for (const b of input.brands) {
-      if (b === "other") {
-        brandParts.push(input.otherBrand ? `H\xE3ng kh\xE1c (${input.otherBrand})` : "H\xE3ng kh\xE1c");
-      } else {
-        brandParts.push(BRAND_BY_ID[b]?.label || b.toUpperCase());
-      }
-    }
-  }
-  const modelParts = [];
-  if (input.models.includes("any")) {
-    modelParts.push("D\xF2ng xe: Kh\xF4ng quan tr\u1ECDng");
-  } else {
-    for (const m of input.models) {
-      if (m === "other") {
-        modelParts.push(input.otherModel ? `D\xF2ng kh\xE1c (${input.otherModel})` : "D\xF2ng xe kh\xE1c");
-      } else {
-        const parsed = parseModelKey(m);
-        modelParts.push(parsed ? parsed.modelName : m);
-      }
-    }
-  }
-  const bStr = brandParts.length > 0 ? brandParts.join(", ") : "Ch\u01B0a ch\u1ECDn h\xE3ng";
-  return modelParts.length > 0 ? `${bStr} | ${modelParts.join(", ")}` : bStr;
 }
 var ServiceHttpError = class extends Error {
   statusCode;
@@ -7312,7 +7241,8 @@ async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
         payload: {
           requestCode: created.request_code,
           seatsSummary: formatRequestSeatSummary(input.seats),
-          brandsModelsSummary: formatRequestBrandsModelsSummary(input),
+          preferredBrands: input.brands.filter((b) => b === "any" || b === "other" || Object.hasOwn(BRAND_BY_ID, b)),
+          preferredModels: input.models.filter((m) => m === "any" || m === "other" || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
           budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
           fuelsSummary: formatRequestFuelsSummary(input.fuels),
           paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
@@ -8002,7 +7932,8 @@ async function enqueueCustomerRequestNotificationByCode(requestCode) {
     payload: {
       requestCode: row.request_code,
       seatsSummary: formatRequestSeatSummary(formattedInput.seats),
-      brandsModelsSummary: formatRequestBrandsModelsSummary(formattedInput),
+      preferredBrands: formattedInput.brands.filter((b) => b === "any" || b === "other" || Object.hasOwn(BRAND_BY_ID, b)),
+      preferredModels: formattedInput.models.filter((m) => m === "any" || m === "other" || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
       budgetSummary: formatRequestBudgetSummary(formattedInput.budgetMinKrw, formattedInput.budgetMaxKrw),
       fuelsSummary: formatRequestFuelsSummary(formattedInput.fuels),
       paymentSummary: formatRequestPaymentSummary(formattedInput.paymentMethod),
@@ -8026,6 +7957,25 @@ async function enqueueCustomerRequestNotificationByCode(requestCode) {
 }
 
 // gara-bot-server/src/notifications/messageRenderer.ts
+function catalogSummary(brands, models) {
+  if (!Array.isArray(brands) && !Array.isArray(models)) return null;
+  const brandLabels = (Array.isArray(brands) ? brands : []).flatMap((id) => {
+    if (id === "any") return ["Kh\xF4ng quan tr\u1ECDng"];
+    if (id === "other") return ["H\xE3ng kh\xE1c"];
+    const brand = CAR_BRAND_CATALOG.find((item) => item.id === id);
+    return brand ? [brand.label] : [];
+  });
+  const modelLabels = (Array.isArray(models) ? models : []).flatMap((key) => {
+    if (key === "any") return ["D\xF2ng xe: Kh\xF4ng quan tr\u1ECDng"];
+    if (key === "other") return ["D\xF2ng xe kh\xE1c"];
+    for (const brand of CAR_BRAND_CATALOG) {
+      const model = brand.models.find((name) => key === `${brand.id}::${name}`);
+      if (model) return [model];
+    }
+    return [];
+  });
+  return [brandLabels.join(", ") || "Ch\u01B0a ch\u1ECDn h\xE3ng", modelLabels.join(", ")].filter(Boolean).join(" | ");
+}
 var MAX_TELEGRAM_TEXT_LENGTH = 3800;
 function escapeTelegramHtml(value) {
   const str = value === null || value === void 0 ? "" : String(value);
@@ -8105,8 +8055,7 @@ function formatMileage(mileage) {
   if (Number.isFinite(n) && n >= 0) {
     return `${Math.round(n).toLocaleString("vi-VN")} km`;
   }
-  const s = String(mileage).trim();
-  return s || null;
+  return null;
 }
 function formatDisplayDateVi(dateStr) {
   const s = String(dateStr ?? "").trim();
@@ -8164,7 +8113,8 @@ function clampHtmlLines(lines, maxLen = MAX_TELEGRAM_TEXT_LENGTH) {
 function renderNotificationMessage(params) {
   const { eventType, entityId, payload, adminWebUrl } = params;
   const p = payload || {};
-  const vehicleName = formatVehicleShortName(p.model, p.plate, p.vehicleLabel);
+  const plateDigits = String(p.plate ?? "").replace(/\D/g, "");
+  const vehicleName = plateDigits.length >= 4 ? `Xe ${plateDigits.slice(-4)}` : "Xe ch\u01B0a r\xF5 t\xEAn";
   const timeText = formatKoreaDateTime(p.occurredAt);
   const actorText = p.actorName || "H\u1EC7 th\u1ED1ng";
   switch (eventType) {
@@ -8174,7 +8124,6 @@ function renderNotificationMessage(params) {
           `\u{1F698} <b>NH\u1EACP XE M\u1EDAI</b>`,
           safeLine("T\xEAn xe", vehicleName),
           safeLine("\u0110\u1EDDi xe", p.year),
-          safeLine("Nhi\xEAn li\u1EC7u", p.fuelType),
           safeLine("ODO", formatMileage(p.mileage)),
           safeLine("Gi\xE1 nh\u1EADp", formatKrw(p.costPrice, true)),
           Number(p.sellPrice) > 0 ? safeLine("Gi\xE1 b\xE1n d\u1EF1 ki\u1EBFn", formatKrw(p.sellPrice)) : null,
@@ -8255,7 +8204,7 @@ function renderNotificationMessage(params) {
           `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`,
           safeLine("M\xE3 y\xEAu c\u1EA7u", p.requestCode || entityId),
           safeLine("S\u1ED1 ch\u1ED7 mong mu\u1ED1n", p.seatsSummary),
-          safeLine("H\xE3ng v\xE0 d\xF2ng xe", p.brandsModelsSummary),
+          safeLine("H\xE3ng v\xE0 d\xF2ng xe", catalogSummary(p.preferredBrands, p.preferredModels)),
           safeLine("Ng\xE2n s\xE1ch", p.budgetSummary),
           safeLine("Nhi\xEAn li\u1EC7u", p.fuelsSummary),
           safeLine("Thanh to\xE1n", p.paymentSummary),
@@ -8298,13 +8247,11 @@ function renderNotificationMessage(params) {
       ];
       if (taskList.length > 0) {
         taskList.forEach((t, idx) => {
-          const title = escapeTelegramHtml(t.title || "C\xF4ng vi\u1EC7c");
-          const veh = escapeTelegramHtml(t.vehicleLabel || "Kh\xF4ng g\u1EAFn xe");
           const assignee = escapeTelegramHtml(t.assigneeName || "Ch\u01B0a ph\xE2n c\xF4ng");
           const deadline = escapeTelegramHtml(t.deadlineDisplay || "Ch\u01B0a r\xF5");
           const overdue = escapeTelegramHtml(t.overdueDurationText || "Qu\xE1 h\u1EA1n");
           lines.push(
-            `${idx + 1}. <b>${title}</b> \u2022 ${veh}
+            `${idx + 1}. <b>C\xF4ng vi\u1EC7c</b>
    Ph\u1EE5 tr\xE1ch: ${assignee} | H\u1EA1n: ${deadline} (${overdue})`
           );
         });
@@ -8314,8 +8261,6 @@ function renderNotificationMessage(params) {
         }
       } else {
         lines.push(
-          safeLine("C\xF4ng vi\u1EC7c", p.taskTitle),
-          safeLine("Xe li\xEAn quan", p.vehicleLabel),
           safeLine("Ph\u1EE5 tr\xE1ch", p.assigneeName || "Ch\u01B0a ph\xE2n c\xF4ng"),
           safeLine("Deadline", [p.dueDate, p.dueTime].filter(Boolean).join(" ")),
           safeLine("Qu\xE1 h\u1EA1n", p.overdueDurationText)
@@ -8335,8 +8280,7 @@ function renderNotificationMessage(params) {
           safeLine("Lo\u1EA1i phi\u1EBFu", p.checkType === "out" ? "\u0110\u1EA7u ra" : "\u0110\u1EA7u v\xE0o"),
           safeLine("Ng\u01B0\u1EDDi ki\u1EC3m tra", p.checkerName || "Ch\u01B0a r\xF5"),
           safeLine("Th\u1EDDi gian ho\xE0n th\xE0nh", timeText),
-          p.issueCount !== void 0 && p.issueCount !== null ? safeLine("S\u1ED1 v\u1EA5n \u0111\u1EC1 ph\xE1t hi\u1EC7n", `${p.issueCount} v\u1EA5n \u0111\u1EC1`) : null,
-          p.issueSummary ? safeLine("V\u1EA5n \u0111\u1EC1 c\u1EA7n x\u1EED l\xFD", p.issueSummary) : null
+          p.issueCount !== void 0 && p.issueCount !== null ? safeLine("S\u1ED1 v\u1EA5n \u0111\u1EC1 ph\xE1t hi\u1EC7n", `${p.issueCount} v\u1EA5n \u0111\u1EC1`) : null
         ]),
         inlineButton: buildSafeAdminButton(
           adminWebUrl,
@@ -8413,9 +8357,9 @@ function parseStrictGroupChatId(raw) {
   if (!Number.isSafeInteger(parsed) || parsed >= 0) return 0;
   return parsed;
 }
-function readRuntimeEnv2(key, env) {
-  if (env && env !== process.env) {
-    return env[key];
+function readRuntimeEnv2(key, env2) {
+  if (env2 && env2 !== process.env) {
+    return env2[key];
   }
   const denoEnvGet = globalThis?.Deno?.env?.get;
   if (typeof denoEnvGet === "function") {
@@ -8425,20 +8369,20 @@ function readRuntimeEnv2(key, env) {
     } catch {
     }
   }
-  return (env ?? process.env)[key];
+  return (env2 ?? process.env)[key];
 }
-function loadTelegramHubConfigFromEnv(env) {
+function loadTelegramHubConfigFromEnv(env2) {
   return {
-    enabled: readRuntimeEnv2("ENABLE_TELEGRAM_NOTIFICATION_HUB", env) === "true",
-    botToken: (readRuntimeEnv2("TELEGRAM_HUB_BOT_TOKEN", env) || "").trim(),
-    chatId: parseStrictGroupChatId(readRuntimeEnv2("TELEGRAM_HUB_CHAT_ID", env)),
-    adminWebUrl: (readRuntimeEnv2("ADMIN_WEB_URL", env) || readRuntimeEnv2("FRONTEND_URL", env) || "https://admin-vtauto.vercel.app").trim(),
+    enabled: readRuntimeEnv2("ENABLE_TELEGRAM_NOTIFICATION_HUB", env2) === "true",
+    botToken: (readRuntimeEnv2("TELEGRAM_HUB_BOT_TOKEN", env2) || "").trim(),
+    chatId: parseStrictGroupChatId(readRuntimeEnv2("TELEGRAM_HUB_CHAT_ID", env2)),
+    adminWebUrl: (readRuntimeEnv2("ADMIN_WEB_URL", env2) || readRuntimeEnv2("FRONTEND_URL", env2) || "https://admin-vtauto.vercel.app").trim(),
     topics: {
-      vehicles: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_VEHICLES", env)),
-      customers: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_CUSTOMERS", env)),
-      staff: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_STAFF", env)),
-      reminders: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REMINDERS", env)),
-      reports: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REPORTS", env))
+      vehicles: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_VEHICLES", env2)),
+      customers: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_CUSTOMERS", env2)),
+      staff: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_STAFF", env2)),
+      reminders: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REMINDERS", env2)),
+      reports: parseStrictPositiveTopicId(readRuntimeEnv2("TELEGRAM_TOPIC_REPORTS", env2))
     }
   };
 }
@@ -8482,16 +8426,19 @@ async function claimOutboxBatch(params) {
   const db = params.db ?? getDatabasePool();
   const batchSize = Math.min(50, Math.max(1, Math.floor(params.batchSize ?? 10)));
   const leaseSeconds = Math.min(300, Math.max(10, Math.floor(params.leaseSeconds ?? 45)));
+  await db.query(
+    `UPDATE public.notification_outbox SET status = 'uncertain', last_error_code = 'lease_expired_delivery_unknown',
+       locked_by = NULL, locked_until = NULL, completed_at = now()
+     WHERE status = 'processing' AND locked_until < now()`
+  );
   const res = await db.query(
     `WITH candidates AS (
        SELECT id
        FROM public.notification_outbox
-       WHERE (($4::uuid IS NULL AND (
-         (status = 'pending' AND next_retry_at <= now()) OR
-         (status = 'processing' AND locked_until IS NOT NULL AND locked_until < now())
-       )) OR ($4::uuid IS NOT NULL AND id = $4::uuid AND status = 'pending' AND next_retry_at <= now()
+       WHERE status = 'pending' AND next_retry_at <= now()
+         AND ($4::uuid IS NULL OR id = $4::uuid)
          AND NOT EXISTS (SELECT 1 FROM public.notification_deliveries d
-                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))))
+                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))
        ORDER BY next_retry_at ASC, created_at ASC
        LIMIT $1
        FOR UPDATE SKIP LOCKED
@@ -8540,7 +8487,7 @@ async function finalizeOutboxRow(params) {
            locked_until = NULL,
            last_error_code = $3,
            completed_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'processing'`,
       [params.outboxId, params.status, params.errorCode ?? null]
     );
     return;
@@ -8553,13 +8500,13 @@ async function finalizeOutboxRow(params) {
          locked_until = NULL,
          last_error_code = $2,
          next_retry_at = now() + ($3 * interval '1 second')
-     WHERE id = $1`,
+     WHERE id = $1 AND status = 'processing'`,
     [params.outboxId, params.errorCode ?? null, delay]
   );
 }
 async function processOutboxOnce(options = {}) {
-  const env = options.env ?? process.env;
-  if (!isNotificationHubEnabled(env)) {
+  const env2 = options.env ?? process.env;
+  if (!isNotificationHubEnabled(env2)) {
     return {
       hubEnabled: false,
       claimed: 0,
@@ -8572,7 +8519,7 @@ async function processOutboxOnce(options = {}) {
   }
   const db = options.db ?? getDatabasePool();
   const transport = options.transport ?? new FetchTelegramTransport();
-  const hubConfig = options.hubConfig ?? loadTelegramHubConfigFromEnv(env);
+  const hubConfig = options.hubConfig ?? loadTelegramHubConfigFromEnv(env2);
   const workerId = options.workerId || `worker-${process.pid}`;
   const now = options.now ?? /* @__PURE__ */ new Date();
   const claimedRows = await claimOutboxBatch({
@@ -8730,6 +8677,30 @@ async function processOutboxOnce(options = {}) {
     summary.retried += 1;
   }
   return summary;
+}
+async function purgeExpiredNotificationHistory(params) {
+  const days = Math.max(1, Math.floor(params?.retentionDays ?? 7));
+  const db = params?.db ?? getDatabasePool();
+  const delDeliveries = await db.query(
+    `DELETE FROM public.notification_deliveries d
+     USING public.notification_outbox o
+     WHERE d.outbox_id = o.id
+       AND d.delivery_status IN ('sent', 'skipped')
+       AND o.status IN ('sent', 'skipped')
+       AND d.sent_at < now() - ($1 * interval '1 day')`,
+    [days]
+  );
+  const delOutbox = await db.query(
+    `DELETE FROM public.notification_outbox
+     WHERE status IN ('sent', 'skipped')
+       AND completed_at IS NOT NULL
+       AND completed_at < now() - ($1 * interval '1 day')`,
+    [days]
+  );
+  return {
+    deletedDeliveries: delDeliveries.rowCount ?? 0,
+    deletedOutbox: delOutbox.rowCount ?? 0
+  };
 }
 
 // gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
@@ -9180,6 +9151,314 @@ function errorHandler(err, req, res, next) {
   });
 }
 
+// gara-bot-server/src/notifications/taskOverdue.service.ts
+function getSeoulClockParts(now) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false
+  }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t)?.value || "00";
+  const y = Number(get("year"));
+  const m = Number(get("month"));
+  const d = Number(get("day"));
+  let hh = Number(get("hour"));
+  if (hh === 24) hh = 0;
+  const mm = Number(get("minute"));
+  const ss = Number(get("second"));
+  return {
+    dateStr: `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+    year: y,
+    month: m,
+    day: d,
+    hour: hh,
+    minute: mm,
+    second: ss
+  };
+}
+function normalizeDateStr(val) {
+  if (!val) return null;
+  if (typeof val === "string") {
+    const m = val.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+  }
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    return getSeoulClockParts(val).dateStr;
+  }
+  return null;
+}
+function normalizeTimeStr(val) {
+  if (!val || typeof val !== "string") return null;
+  const m = val.trim().match(/^(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  return `${m[1]}:${m[2]}`;
+}
+function formatOverdueDurationVi(diffMs) {
+  const totalMinutes = Math.max(1, Math.floor(diffMs / 6e4));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const remHours = Math.floor(totalMinutes % (24 * 60) / 60);
+  const remMins = totalMinutes % 60;
+  if (days > 0) {
+    return remHours > 0 ? `Qu\xE1 h\u1EA1n ${days} ng\xE0y ${remHours} gi\u1EDD` : `Qu\xE1 h\u1EA1n ${days} ng\xE0y`;
+  }
+  if (remHours > 0) {
+    return remMins > 0 ? `Qu\xE1 h\u1EA1n ${remHours} gi\u1EDD ${remMins} ph\xFAt` : `Qu\xE1 h\u1EA1n ${remHours} gi\u1EDD`;
+  }
+  return `Qu\xE1 h\u1EA1n ${remMins} ph\xFAt`;
+}
+async function queryOverdueTasksForSummary(params) {
+  const now = params?.now ?? /* @__PURE__ */ new Date();
+  const db = params?.db ?? getDatabasePool();
+  const seoul = getSeoulClockParts(now);
+  const res = await db.query(
+    `SELECT t.id, t.title, t.status::text AS status, t.due_date, t.due_time,
+            t.vehicle_model_snapshot, t.vehicle_plate_snapshot,
+            v.model AS vehicle_model, v.plate AS vehicle_plate,
+            u.name AS assignee_name
+     FROM public.tasks t
+     LEFT JOIN public.vehicles v ON v.id = t.vehicle_id
+     LEFT JOIN public.users u ON u.id = t.assignee_id
+     WHERE t.status <> 'done'
+       AND t.due_date IS NOT NULL
+     ORDER BY t.due_date ASC, t.due_time ASC NULLS LAST, t.created_at ASC`
+  );
+  const overdueItems = [];
+  for (const row of res.rows) {
+    const dueDateStr = normalizeDateStr(row.due_date);
+    if (!dueDateStr) continue;
+    const dueTimeStr = normalizeTimeStr(row.due_time);
+    const deadlineIso = dueTimeStr ? `${dueDateStr}T${dueTimeStr}:00+09:00` : `${dueDateStr}T23:59:59+09:00`;
+    const deadlineDate = new Date(deadlineIso);
+    if (Number.isNaN(deadlineDate.getTime())) continue;
+    const diffMs = now.getTime() - deadlineDate.getTime();
+    if (diffMs <= 0) continue;
+    const [yy, mm, dd] = dueDateStr.split("-");
+    const deadlineDisplay = dueTimeStr ? `${dd}/${mm}/${yy} ${dueTimeStr}` : `${dd}/${mm}/${yy}`;
+    const vehicleLabel = row.vehicle_model || row.vehicle_plate || row.vehicle_model_snapshot || row.vehicle_plate_snapshot ? formatVehicleShortName(
+      row.vehicle_model ?? row.vehicle_model_snapshot,
+      row.vehicle_plate ?? row.vehicle_plate_snapshot
+    ) : "Kh\xF4ng g\u1EAFn xe";
+    overdueItems.push({
+      taskId: row.id,
+      title: String(row.title || "C\xF4ng vi\u1EC7c kh\xF4ng t\xEAn"),
+      vehicleLabel,
+      assigneeName: row.assignee_name ? String(row.assignee_name) : "Ch\u01B0a ph\xE2n c\xF4ng",
+      deadlineDisplay,
+      overdueDurationText: formatOverdueDurationVi(diffMs)
+    });
+  }
+  return {
+    seoulDate: seoul.dateStr,
+    totalOverdue: overdueItems.length,
+    items: overdueItems
+  };
+}
+async function enqueueDailyOverdueTasksSummary(params) {
+  const summary = await queryOverdueTasksForSummary({
+    now: params?.now,
+    db: params?.tx ?? params?.db
+  });
+  if (summary.totalOverdue === 0) {
+    return {
+      enqueued: false,
+      deduplicated: false,
+      totalOverdue: 0,
+      skippedReason: "no_overdue_tasks"
+    };
+  }
+  const maxPreview = 10;
+  const previewItems = summary.items.slice(0, maxPreview).map((item) => ({
+    title: item.title,
+    vehicleLabel: item.vehicleLabel,
+    assigneeName: item.assigneeName,
+    deadlineDisplay: item.deadlineDisplay,
+    overdueDurationText: item.overdueDurationText
+  }));
+  const enq = await enqueueNotificationSafely(
+    {
+      eventType: "task.overdue",
+      entityId: `overdue:${summary.seoulDate}`,
+      entityType: "daily_report",
+      idempotencyKey: `task.overdue:daily:${summary.seoulDate}`,
+      payload: {
+        reportDate: summary.seoulDate,
+        totalOverdue: summary.totalOverdue,
+        tasks: previewItems,
+        remainingCount: Math.max(0, summary.totalOverdue - previewItems.length),
+        occurredAt: (params?.now ?? /* @__PURE__ */ new Date()).toISOString()
+      }
+    },
+    { tx: params?.tx, db: params?.db, env: params?.env }
+  );
+  return {
+    ...enq,
+    totalOverdue: summary.totalOverdue,
+    seoulDate: summary.seoulDate
+  };
+}
+
+// gara-bot-server/src/notifications/scheduledProducers.service.ts
+async function runScheduledNotificationProducers(options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  if (Number.isNaN(now.getTime())) throw new Error("Invalid scheduler time");
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(now);
+  const part = (name) => parts.find((p) => p.type === name).value;
+  const date = `${part("year")}-${part("month")}-${part("day")}`;
+  const time = `${part("hour")}:${part("minute")}`;
+  if (!isNotificationHubEnabled(options.env) || time < "08:00") {
+    return { date, time, ran: false };
+  }
+  const activationRaw = options.env?.NOTIFICATION_SCHEDULE_ACTIVATED_AT ?? globalThis.Deno?.env?.get?.("NOTIFICATION_SCHEDULE_ACTIVATED_AT") ?? process.env.NOTIFICATION_SCHEDULE_ACTIVATED_AT;
+  const activation = new Date(activationRaw || "").getTime();
+  if (!Number.isFinite(activation)) return { date, time, ran: false };
+  const midnight = (/* @__PURE__ */ new Date(`${date}T00:00:00+09:00`)).getTime();
+  const morningEligible = activation <= midnight + 8 * 36e5;
+  const eveningEligible = activation <= midnight + 21 * 36e5;
+  const db = options.db ?? getDatabasePool();
+  const morning = morningEligible ? await (async () => {
+    const vehicles = await db.query(
+      `SELECT id, model, plate, song_nung_expiry_date::text, registration_expiry_date::text
+       FROM public.vehicles
+       WHERE status <> 'sold' AND (song_nung_expiry_date = $1::date OR registration_expiry_date = $1::date)
+       ORDER BY id`,
+      [date]
+    );
+    const results = [];
+    for (const vehicle of vehicles.rows) {
+      const kinds = [
+        ["reminder.songnung_expiring", vehicle.song_nung_expiry_date],
+        ["reminder.inspection_expiring", vehicle.registration_expiry_date]
+      ];
+      for (const [eventType, expiryDate] of kinds) {
+        if (expiryDate !== date) continue;
+        results.push(await enqueueNotification({
+          eventType,
+          entityId: String(vehicle.id),
+          idempotencyKey: buildDeterministicIdempotencyKey(eventType, String(vehicle.id), date),
+          payload: { vehicleId: vehicle.id, model: vehicle.model, plate: vehicle.plate, expiryDate: date, daysRemaining: 0, occurredAt: now.toISOString() }
+        }, { db, env: options.env }));
+      }
+    }
+    const overdue2 = await enqueueDailyOverdueTasksSummary({ now, db, env: options.env });
+    return { reminders: results, overdue: overdue2 };
+  })() : {};
+  if (time < "21:00" || !eveningEligible) return { date, time, ran: morningEligible, ...morning };
+  const counts = await db.query(
+    `SELECT
+       (SELECT count(*) FROM public.vehicles WHERE status = 'available') AS available_count,
+       (SELECT count(*) FROM public.vehicles WHERE status = 'deposited') AS deposited_count,
+       (SELECT count(*) FROM public.vehicles WHERE status = 'sold' AND sold_date = $1::date) AS sold_today_count,
+       (SELECT count(*) FROM public.vehicle_requests WHERE created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Seoul') AND created_at < (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul')) AS new_requests_count,
+       (SELECT count(*) FROM public.tasks WHERE status <> 'done') AS pending_tasks_count`,
+    [date]
+  );
+  const overdue = await queryOverdueTasksForSummary({ now, db });
+  const row = counts.rows[0];
+  const report = await enqueueNotification({
+    eventType: "report.daily",
+    entityId: date,
+    idempotencyKey: buildDeterministicIdempotencyKey("report.daily", date),
+    payload: { reportDate: date, availableCount: Number(row.available_count), depositedCount: Number(row.deposited_count), soldTodayCount: Number(row.sold_today_count), newRequestsCount: Number(row.new_requests_count), pendingTasksCount: Number(row.pending_tasks_count), overdueTasksCount: overdue.totalOverdue, occurredAt: now.toISOString() }
+  }, { db, env: options.env });
+  return { date, time, ran: true, ...morning, report };
+}
+
+// gara-bot-server/src/telegram/queryWebhook.ts
+import { Router as Router17 } from "npm:express@4.21.2";
+import { timingSafeEqual } from "node:crypto";
+var router17 = Router17();
+var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D, \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D ho\u1EB7c \u201Cc\xF3 bao nhi\xEAu xe\u201D. Ch\u1ECDn h\u1ED3 s\u01A1 b\u1EB1ng \u201Cch\u1ECDn ID\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
+function parseIntent(text) {
+  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+  const selection = normalized.match(/^(?:chon|select)\s+([a-z0-9-]{1,80})\s*$/);
+  if (selection) return { type: "select", id: selection[1] };
+  const plate = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
+  if (plate) return { type: "vehicle", plate: plate.replace(/[^A-Z0-9가-힣]/gu, "") };
+  const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? "expired" : "upcoming";
+  if (/dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period };
+  if (/song nung/.test(normalized) || text.includes("\uC131\uB2A5")) return { type: "expiry", column: "song_nung_expiry_date", period };
+  if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: "count" };
+  const model = text.trim().match(/^(?:tìm|tim|tra cứu|tra cuu|xem)?\s*xe\s+(.+)$/i)?.[1]?.trim();
+  if (model && model.length >= 2 && model.length <= 100) return { type: "model", name: model };
+  return { type: "help" };
+}
+async function answerQuery(text, db = query) {
+  const intent = parseIntent(text);
+  if (intent.type === "help") return help;
+  if (intent.type === "count") {
+    const result2 = await db("SELECT count(*)::int AS count FROM vehicles");
+    return `T\u1ED5ng s\u1ED1 h\u1ED3 s\u01A1 xe: ${result2.rows[0].count} (bao g\u1ED3m m\u1ECDi tr\u1EA1ng th\xE1i).`;
+  }
+  if (intent.type === "vehicle" || intent.type === "model" || intent.type === "select") {
+    const where = intent.type === "vehicle" ? "regexp_replace(upper(plate), '[^A-Z0-9\uAC00-\uD7A3]', '', 'g') = $1" : intent.type === "select" ? "id::text = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
+    const value = intent.type === "vehicle" ? intent.plate : intent.type === "select" ? intent.id : `%${intent.name.replace(/[\\%_]/g, "\\$&")}%`;
+    const result2 = await db(`SELECT id, plate, brand, model, status FROM vehicles WHERE ${where} ORDER BY created_at DESC LIMIT 11`, [value]);
+    if (!result2.rows.length) return "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe.";
+    if (result2.rows.length > 1) return `C\xF3 nhi\u1EC1u h\u1ED3 s\u01A1 ph\xF9 h\u1EE3p, g\u1EEDi \u201Cch\u1ECDn ID\u201D \u0111\u1EC3 xem chi ti\u1EBFt:
+${result2.rows.slice(0, 10).map((v2) => `\u2022 ${v2.plate} \u2014 ${[v2.brand, v2.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | tr\u1EA1ng th\xE1i: ${v2.status || "kh\xF4ng r\xF5"} | ID: ${v2.id}`).join("\n")}${result2.rows.length > 10 ? "\nC\xF2n h\u1ED3 s\u01A1 kh\xE1c ch\u01B0a hi\u1EC3n th\u1ECB." : ""}`;
+    const details = await db("SELECT id, plate, brand, model, status, registration_expiry_date, song_nung_expiry_date FROM vehicles WHERE id::text = $1", [String(result2.rows[0].id)]);
+    const v = details.rows[0];
+    if (!v) return "H\u1ED3 s\u01A1 xe kh\xF4ng c\xF2n t\u1ED3n t\u1EA1i.";
+    return `\u2022 ${v.plate} \u2014 ${[v.brand, v.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | tr\u1EA1ng th\xE1i: ${v.status || "kh\xF4ng r\xF5"} | ID: ${v.id}
+\u0110\u0103ng ki\u1EC3m: ${v.registration_expiry_date || "ch\u01B0a c\xF3"}; song nung: ${v.song_nung_expiry_date || "ch\u01B0a c\xF3"}`;
+  }
+  const column = intent.column;
+  const dateCondition = intent.period === "expired" ? `${column} < (now() AT TIME ZONE 'Asia/Seoul')::date` : `${column} >= (now() AT TIME ZONE 'Asia/Seoul')::date AND ${column} < (now() AT TIME ZONE 'Asia/Seoul')::date + 30`;
+  const result = await db(`SELECT id, plate, brand, model, ${column} AS expiry FROM vehicles WHERE ${dateCondition} ORDER BY ${column}, plate, id LIMIT 51`);
+  const label = column === "registration_expiry_date" ? "\u0111\u0103ng ki\u1EC3m" : "song nung";
+  const periodLabel = intent.period === "expired" ? "\u0111\xE3 qu\xE1 h\u1EA1n" : "h\u1EBFt h\u1EA1n trong 30 ng\xE0y t\u1EDBi (g\u1ED3m h\xF4m nay)";
+  if (!result.rows.length) return `Kh\xF4ng c\xF3 h\u1ED3 s\u01A1 xe ${periodLabel} ${label}.`;
+  return `H\u1ED3 s\u01A1 xe ${periodLabel} ${label} (gi\u1EDD H\xE0n Qu\u1ED1c; m\u1ECDi tr\u1EA1ng th\xE1i):
+${result.rows.slice(0, 50).map((v) => `\u2022 ${v.plate} \u2014 ${[v.brand, v.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | ${v.expiry} | ID: ${v.id}`).join("\n")}${result.rows.length > 50 ? "\nC\xF2n k\u1EBFt qu\u1EA3 ch\u01B0a hi\u1EC3n th\u1ECB." : ""}`;
+}
+function env(name) {
+  try {
+    return globalThis.Deno?.env?.get?.(name) ?? process.env[name] ?? "";
+  } catch {
+    return process.env[name] ?? "";
+  }
+}
+router17.post("/api/telegram/webhook", async (req, res) => {
+  const secret = env("TELEGRAM_WEBHOOK_SECRET");
+  const chatId = env("TELEGRAM_HUB_CHAT_ID").trim();
+  const token = env("TELEGRAM_HUB_BOT_TOKEN").trim();
+  const allowedUserId = env("TELEGRAM_QUERY_ALLOWED_USER_ID").trim();
+  if (!secret || !/^-[0-9]+$/.test(chatId) || !token || !/^[1-9][0-9]*$/.test(allowedUserId)) return res.status(503).json({ ok: false });
+  const supplied = req.get("X-Telegram-Bot-Api-Secret-Token") || "";
+  const expectedBytes = new TextEncoder().encode(secret);
+  const suppliedBytes = new TextEncoder().encode(supplied);
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
+  const message = req.body?.message;
+  if (!message || String(message.from?.id) !== allowedUserId || message.from?.is_bot !== false || String(message.chat?.id) !== chatId || typeof message.text !== "string" || !message.text.trim()) return res.json({ ok: true });
+  try {
+    const answer = await answerQuery(message.text.slice(0, 1e3));
+    const text = answer.length > 4e3 ? `${answer.slice(0, 3960)}
+Danh s\xE1ch \u0111\xE3 \u0111\u01B0\u1EE3c r\xFAt g\u1ECDn.` : answer;
+    const payload = { chat_id: chatId, text, reply_to_message_id: message.message_id };
+    if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id;
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(1e4) });
+    if (!response.ok || !(await response.json()).ok) throw new Error("telegram_send_failed");
+    return res.json({ ok: true });
+  } catch {
+    console.error("[telegram-query] request failed");
+    return res.status(500).json({ ok: false });
+  }
+});
+var queryWebhook_default = router17;
+
 // gara-bot-server/src/edge.ts
 var app = express();
 app.use(
@@ -9195,6 +9474,7 @@ app.use((req, _res, next) => {
   }
   next();
 });
+app.use(queryWebhook_default);
 app.use((req, res, next) => {
   if (process.env.MAINTENANCE_WRITE_LOCK === "true" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     return res.status(503).json({
@@ -9206,6 +9486,12 @@ app.use((req, res, next) => {
   return next();
 });
 app.use("/api/telegram", (_req, res) => res.status(503).json({ ok: false, error: "telegram_disabled" }));
+async function runNotificationTick() {
+  const scheduled = await runScheduledNotificationProducers();
+  if (scheduled.ran && scheduled.time === "21:00") await purgeExpiredNotificationHistory();
+  const summary = await processOutboxOnce();
+  return { scheduled, ...summary };
+}
 app.post("/api/notifications/process-outbox", async (req, res, next) => {
   if (!isNotificationHubEnabled()) {
     return res.status(503).json({ ok: false, error: "notification_hub_disabled" });
@@ -9215,7 +9501,7 @@ app.post("/api/notifications/process-outbox", async (req, res, next) => {
   const headerSecret = req.headers["x-cron-secret"];
   if (cronSecret && headerSecret === cronSecret) {
     try {
-      const summary = await processOutboxOnce();
+      const summary = await runNotificationTick();
       return res.json({ ok: true, data: summary });
     } catch (err) {
       return next(err);
@@ -9226,7 +9512,7 @@ app.post("/api/notifications/process-outbox", async (req, res, next) => {
     res,
     () => requireAdmin(req, res, async () => {
       try {
-        const summary = await processOutboxOnce();
+        const summary = await runNotificationTick();
         return res.json({ ok: true, data: summary });
       } catch (err) {
         return next(err);

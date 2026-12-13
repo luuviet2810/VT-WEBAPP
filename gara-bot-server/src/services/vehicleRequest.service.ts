@@ -50,7 +50,7 @@ function formatRequestFuelsSummary(fuels: string[]): string {
     hybrid: 'Hybrid',
     electric: 'Điện',
   };
-  return fuels.map((f) => labels[f] || f).join(', ');
+  return fuels.flatMap((f) => Object.hasOwn(labels, f) ? [labels[f]] : []).join(', ') || 'Chưa chọn';
 }
 
 function formatRequestPaymentSummary(
@@ -66,38 +66,6 @@ function formatRequestPaymentSummary(
     default:
       return 'Chưa chọn';
   }
-}
-
-function formatRequestBrandsModelsSummary(input: ValidatedPublicCarRequestInput): string {
-  const brandParts: string[] = [];
-  if (input.brands.includes('any')) {
-    brandParts.push('Không quan trọng');
-  } else {
-    for (const b of input.brands) {
-      if (b === 'other') {
-        brandParts.push(input.otherBrand ? `Hãng khác (${input.otherBrand})` : 'Hãng khác');
-      } else {
-        brandParts.push(BRAND_BY_ID[b]?.label || b.toUpperCase());
-      }
-    }
-  }
-
-  const modelParts: string[] = [];
-  if (input.models.includes('any')) {
-    modelParts.push('Dòng xe: Không quan trọng');
-  } else {
-    for (const m of input.models) {
-      if (m === 'other') {
-        modelParts.push(input.otherModel ? `Dòng khác (${input.otherModel})` : 'Dòng xe khác');
-      } else {
-        const parsed = parseModelKey(m);
-        modelParts.push(parsed ? parsed.modelName : m);
-      }
-    }
-  }
-
-  const bStr = brandParts.length > 0 ? brandParts.join(', ') : 'Chưa chọn hãng';
-  return modelParts.length > 0 ? `${bStr} | ${modelParts.join(', ')}` : bStr;
 }
 
 export interface ValidatedPublicCarRequestInput {
@@ -489,7 +457,8 @@ export async function createPublicVehicleRequest(
         payload: {
           requestCode: created.request_code,
           seatsSummary: formatRequestSeatSummary(input.seats),
-          brandsModelsSummary: formatRequestBrandsModelsSummary(input),
+          preferredBrands: input.brands.filter((b) => b === 'any' || b === 'other' || Object.hasOwn(BRAND_BY_ID, b)),
+          preferredModels: input.models.filter((m) => m === 'any' || m === 'other' || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
           budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
           fuelsSummary: formatRequestFuelsSummary(input.fuels),
           paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
@@ -1371,7 +1340,8 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
     payload: {
       requestCode: row.request_code,
       seatsSummary: formatRequestSeatSummary(formattedInput.seats),
-      brandsModelsSummary: formatRequestBrandsModelsSummary(formattedInput),
+      preferredBrands: formattedInput.brands.filter((b) => b === 'any' || b === 'other' || Object.hasOwn(BRAND_BY_ID, b)),
+      preferredModels: formattedInput.models.filter((m) => m === 'any' || m === 'other' || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
       budgetSummary: formatRequestBudgetSummary(formattedInput.budgetMinKrw, formattedInput.budgetMaxKrw),
       fuelsSummary: formatRequestFuelsSummary(formattedInput.fuels),
       paymentSummary: formatRequestPaymentSummary(formattedInput.paymentMethod),

@@ -38,7 +38,7 @@ export function computeRetryDelaySeconds(
 /**
  * Claim nguyên tử lô outbox bằng FOR UPDATE SKIP LOCKED:
  * - Không xung đột khi chạy nhiều worker đồng thời
- * - Tự động thu hồi bản ghi 'processing' bị treo quá hạn lease (khi server restart)
+ * - Không gửi lại lease hết hạn: kết quả có thể đã được Telegram nhận.
  */
 export async function claimOutboxBatch(params: {
   workerId: string;
@@ -51,16 +51,20 @@ export async function claimOutboxBatch(params: {
   const batchSize = Math.min(50, Math.max(1, Math.floor(params.batchSize ?? 10)));
   const leaseSeconds = Math.min(300, Math.max(10, Math.floor(params.leaseSeconds ?? 45)));
 
+  // A lease can expire after Telegram accepted the message. Never reclaim it for sending.
+  await db.query(
+    `UPDATE public.notification_outbox SET status = 'uncertain', last_error_code = 'lease_expired_delivery_unknown',
+       locked_by = NULL, locked_until = NULL, completed_at = now()
+     WHERE status = 'processing' AND locked_until < now()`
+  );
   const res = await db.query<NotificationOutboxRecord>(
     `WITH candidates AS (
        SELECT id
        FROM public.notification_outbox
-       WHERE (($4::uuid IS NULL AND (
-         (status = 'pending' AND next_retry_at <= now()) OR
-         (status = 'processing' AND locked_until IS NOT NULL AND locked_until < now())
-       )) OR ($4::uuid IS NOT NULL AND id = $4::uuid AND status = 'pending' AND next_retry_at <= now()
+       WHERE status = 'pending' AND next_retry_at <= now()
+         AND ($4::uuid IS NULL OR id = $4::uuid)
          AND NOT EXISTS (SELECT 1 FROM public.notification_deliveries d
-                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))))
+                         WHERE d.outbox_id = notification_outbox.id AND d.delivery_status IN ('sent', 'uncertain'))
        ORDER BY next_retry_at ASC, created_at ASC
        LIMIT $1
        FOR UPDATE SKIP LOCKED
@@ -127,7 +131,7 @@ async function finalizeOutboxRow(params: {
            locked_until = NULL,
            last_error_code = $3,
            completed_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'processing'`,
       [params.outboxId, params.status, params.errorCode ?? null],
     );
     return;
@@ -141,7 +145,7 @@ async function finalizeOutboxRow(params: {
          locked_until = NULL,
          last_error_code = $2,
          next_retry_at = now() + ($3 * interval '1 second')
-     WHERE id = $1`,
+     WHERE id = $1 AND status = 'processing'`,
     [params.outboxId, params.errorCode ?? null, delay],
   );
 }

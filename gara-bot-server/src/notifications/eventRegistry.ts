@@ -109,8 +109,8 @@ export const EVENT_REGISTRY: Record<NotificationEventType, NotificationEventDefi
   },
   'task.overdue': {
     eventType: 'task.overdue',
-    topicKey: 'staff',
-    topicLabel: 'NHÂN VIÊN',
+    topicKey: 'reminders',
+    topicLabel: 'NHẮC NHỞ',
     entityType: 'task',
     defaultEnabled: true,
     defaultSoundMode: 'normal',
