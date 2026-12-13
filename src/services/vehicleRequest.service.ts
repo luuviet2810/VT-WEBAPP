@@ -43,6 +43,10 @@ export async function getVehicleRequests(
   )
 }
 
+export async function deleteVehicleRequests(ids: string[]): Promise<{ deletedCount: number }> {
+  return apiPost('/api/vehicle-requests/delete-batch', { ids })
+}
+
 export async function getVehicleRequestDetail(id: string): Promise<VehicleRequestDetailResponse> {
   return apiGet<VehicleRequestDetailResponse>(`/api/vehicle-requests/${id}`)
 }

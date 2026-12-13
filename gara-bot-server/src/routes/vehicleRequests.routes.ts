@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  deleteRequests,
   getRequestDetail,
   getRequestMatches,
   getStats,
@@ -18,6 +19,7 @@ const router = Router();
 // Staff gọi vào sẽ bị requireAdmin chặn 403 Forbidden; Public gọi sẽ bị authenticateJwt chặn 401.
 router.use(authenticateJwt, requireAdmin);
 
+router.post('/delete-batch', deleteRequests);
 router.get('/stats', getStats);
 router.get('/storage-metrics', getStorageMetrics);
 router.get('/', listRequests);

@@ -1239,7 +1239,42 @@ export async function getVehicleRequestStorageMetrics() {
  * CHỈ KHI yêu cầu đó chưa từng có outbox/delivery gửi thành công trước đó.
  * Không gửi các yêu cầu cũ khác và không đưa SĐT/họ tên/visa vào payload.
  */
-export async function enqueueCustomerRequestNotificationByCode(requestCode: string): Promise<{
+export async function deleteVehicleRequests(ids: string[]): Promise<{ deletedCount: number }> {
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query('BEGIN');
+    const rows = await client.query('SELECT id FROM public.vehicle_requests WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [ids]);
+    if (rows.rowCount !== ids.length) throw new ServiceHttpError(404, 'not_found', 'Một hoặc nhiều yêu cầu không còn tồn tại.');
+    const outbox = await client.query<{ status: string }>(
+      `SELECT status FROM public.notification_outbox WHERE event_type = 'customer_request.created' AND entity_id = ANY($1::text[]) FOR UPDATE`, [ids],
+    );
+    if (outbox.rows.some((row) => row.status === 'processing')) {
+      throw new ServiceHttpError(409, 'notification_processing', 'Thông báo đang được xử lý. Vui lòng thử xóa lại sau.');
+    }
+    await client.query(`DELETE FROM public.notification_outbox WHERE event_type = 'customer_request.created' AND entity_id = ANY($1::text[]) AND status IN ('pending', 'failed', 'skipped')`, [ids]);
+    const deleted = await client.query('DELETE FROM public.vehicle_requests WHERE id = ANY($1::uuid[]) RETURNING id', [ids]);
+    await client.query('COMMIT');
+    return { deletedCount: deleted.rowCount ?? 0 };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally { client.release(); }
+}
+
+export async function enqueueCustomerRequestNotificationByCode(requestCode: string) {
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await enqueueCustomerRequestNotificationByCodeInTransaction(requestCode, client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally { client.release(); }
+}
+
+async function enqueueCustomerRequestNotificationByCodeInTransaction(requestCode: string, client: import('pg').PoolClient): Promise<{
   found: boolean;
   alreadySent: boolean;
   enqueued: boolean;
@@ -1257,7 +1292,7 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
     throw new ServiceHttpError(400, 'invalid_request_code', 'Mã yêu cầu không hợp lệ.');
   }
 
-  const reqRes = await query<{
+  const reqRes = await client.query<{
     id: string;
     request_code: string;
     seat_preference: ValidatedPublicCarRequestInput['seats'];
@@ -1277,7 +1312,7 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
             fuel_preferences, payment_method, down_payment_krw, created_at
      FROM public.vehicle_requests
      WHERE request_code = $1
-     LIMIT 1`,
+     LIMIT 1 FOR UPDATE`,
     [normalizedCode],
   );
 
@@ -1286,7 +1321,7 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
   }
 
   const row = reqRes.rows[0];
-  const existingCheck = await query<{ id: string; status: string; last_error_code: string | null; has_sent_delivery: boolean }>(
+  const existingCheck = await client.query<{ id: string; status: string; last_error_code: string | null; has_sent_delivery: boolean }>(
     `SELECT o.id, o.status, o.last_error_code,
             EXISTS (
               SELECT 1 FROM public.notification_deliveries d
@@ -1305,7 +1340,7 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
     // Chỉ mở lại lỗi thất bại có bằng chứng HTTP tạm thời, còn lượt thử,
     // và không có lần gửi thành công hoặc kết quả không chắc chắn.
     if (existing.status === 'failed' && !existing.has_sent_delivery) {
-      const retry = await query<{ id: string }>(
+      const retry = await client.query<{ id: string }>(
         `UPDATE public.notification_outbox o
          SET status = 'pending', next_retry_at = now(), completed_at = NULL
          WHERE o.id = $1 AND o.status = 'failed' AND o.attempt_count < o.max_attempts
@@ -1378,7 +1413,7 @@ export async function enqueueCustomerRequestNotificationByCode(requestCode: stri
       downPaymentKrw: formattedInput.downPaymentKrw,
       occurredAt: new Date(row.created_at).toISOString(),
     },
-  });
+  }, { tx: client });
 
   if (!enqueueRes) {
     throw new ServiceHttpError(500, 'notification_enqueue_failed', 'Không thể tạo thông báo; xem log OUTBOX_MISSED.');

@@ -3,6 +3,7 @@ import { z, ZodError } from 'zod';
 import { VEHICLE_REQUEST_STATUS_VALUES } from '../utils/carCatalog.js';
 import {
   addVehicleRequestNote,
+  deleteVehicleRequests,
   assignVehicleRequest,
   findMatchingVehicles,
   getVehicleRequestById,
@@ -67,6 +68,16 @@ function handleError(res: Response, err: any, context: string) {
     error: 'internal_server_error',
     message: 'Không thể xử lý yêu cầu lúc này.',
   });
+}
+
+export async function deleteRequests(req: Request, res: Response) {
+  try {
+    const parsed = z.object({ ids: z.array(z.string().regex(uuidRegex)).min(1).max(200) }).parse(req.body);
+    const ids = [...new Set(parsed.ids)];
+    return res.status(200).json({ ok: true, data: await deleteVehicleRequests(ids) });
+  } catch (err) {
+    return handleError(res, err, 'deleteRequests');
+  }
 }
 
 export async function getStats(req: Request, res: Response) {

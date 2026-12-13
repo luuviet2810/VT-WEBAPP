@@ -7895,25 +7895,65 @@ async function getVehicleRequestStorageMetrics() {
     }
   };
 }
+async function deleteVehicleRequests(ids) {
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const rows = await client.query("SELECT id FROM public.vehicle_requests WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE", [ids]);
+    if (rows.rowCount !== ids.length) throw new ServiceHttpError(404, "not_found", "M\u1ED9t ho\u1EB7c nhi\u1EC1u y\xEAu c\u1EA7u kh\xF4ng c\xF2n t\u1ED3n t\u1EA1i.");
+    const outbox = await client.query(
+      `SELECT status FROM public.notification_outbox WHERE event_type = 'customer_request.created' AND entity_id = ANY($1::text[]) FOR UPDATE`,
+      [ids]
+    );
+    if (outbox.rows.some((row) => row.status === "processing")) {
+      throw new ServiceHttpError(409, "notification_processing", "Th\xF4ng b\xE1o \u0111ang \u0111\u01B0\u1EE3c x\u1EED l\xFD. Vui l\xF2ng th\u1EED x\xF3a l\u1EA1i sau.");
+    }
+    await client.query(`DELETE FROM public.notification_outbox WHERE event_type = 'customer_request.created' AND entity_id = ANY($1::text[]) AND status IN ('pending', 'failed', 'skipped')`, [ids]);
+    const deleted = await client.query("DELETE FROM public.vehicle_requests WHERE id = ANY($1::uuid[]) RETURNING id", [ids]);
+    await client.query("COMMIT");
+    return { deletedCount: deleted.rowCount ?? 0 };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 async function enqueueCustomerRequestNotificationByCode(requestCode) {
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await enqueueCustomerRequestNotificationByCodeInTransaction(requestCode, client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function enqueueCustomerRequestNotificationByCodeInTransaction(requestCode, client) {
   const normalizedCode = (requestCode || "").trim().toUpperCase();
   if (!/^VT-\d{1,10}$/.test(normalizedCode)) {
     throw new ServiceHttpError(400, "invalid_request_code", "M\xE3 y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
   }
-  const reqRes = await query(
+  const reqRes = await client.query(
     `SELECT id, request_code, seat_preference, preferred_brands, preferred_models,
             custom_brand, custom_model, budget_min_krw, budget_max_krw,
             fuel_preferences, payment_method, down_payment_krw, created_at
      FROM public.vehicle_requests
      WHERE request_code = $1
-     LIMIT 1`,
+     LIMIT 1 FOR UPDATE`,
     [normalizedCode]
   );
   if (reqRes.rows.length === 0) {
     return { found: false, alreadySent: false, enqueued: false, deduplicated: false };
   }
   const row = reqRes.rows[0];
-  const existingCheck = await query(
+  const existingCheck = await client.query(
     `SELECT o.id, o.status, o.last_error_code,
             EXISTS (
               SELECT 1 FROM public.notification_deliveries d
@@ -7929,7 +7969,7 @@ async function enqueueCustomerRequestNotificationByCode(requestCode) {
   if (existingCheck.rows.length > 0) {
     const existing = existingCheck.rows[0];
     if (existing.status === "failed" && !existing.has_sent_delivery) {
-      const retry = await query(
+      const retry = await client.query(
         `UPDATE public.notification_outbox o
          SET status = 'pending', next_retry_at = now(), completed_at = NULL
          WHERE o.id = $1 AND o.status = 'failed' AND o.attempt_count < o.max_attempts
@@ -8009,7 +8049,7 @@ async function enqueueCustomerRequestNotificationByCode(requestCode) {
       downPaymentKrw: formattedInput.downPaymentKrw,
       occurredAt: new Date(row.created_at).toISOString()
     }
-  });
+  }, { tx: client });
   if (!enqueueRes) {
     throw new ServiceHttpError(500, "notification_enqueue_failed", "Kh\xF4ng th\u1EC3 t\u1EA1o th\xF4ng b\xE1o; xem log OUTBOX_MISSED.");
   }
@@ -9051,6 +9091,15 @@ function handleError(res, err, context) {
     message: "Kh\xF4ng th\u1EC3 x\u1EED l\xFD y\xEAu c\u1EA7u l\xFAc n\xE0y."
   });
 }
+async function deleteRequests(req, res) {
+  try {
+    const parsed = z4.object({ ids: z4.array(z4.string().regex(uuidRegex)).min(1).max(200) }).parse(req.body);
+    const ids = [...new Set(parsed.ids)];
+    return res.status(200).json({ ok: true, data: await deleteVehicleRequests(ids) });
+  } catch (err) {
+    return handleError(res, err, "deleteRequests");
+  }
+}
 async function getStats(req, res) {
   try {
     const data = await getVehicleRequestStats();
@@ -9139,6 +9188,7 @@ async function getRequestMatches(req, res) {
 // gara-bot-server/src/routes/vehicleRequests.routes.ts
 var router15 = Router15();
 router15.use(authenticateJwt, requireAdmin);
+router15.post("/delete-batch", deleteRequests);
 router15.get("/stats", getStats);
 router15.get("/storage-metrics", getStorageMetrics);
 router15.get("/", listRequests);

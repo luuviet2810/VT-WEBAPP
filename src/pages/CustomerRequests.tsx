@@ -9,6 +9,7 @@ import {
   Search,
   UserCheck,
   UserSearch,
+  Trash2,
 } from 'lucide-react'
 import VehicleRequestDetailDrawer, {
   ALL_REQUEST_STATUSES,
@@ -20,7 +21,8 @@ import VehicleRequestDetailDrawer, {
 } from '../components/VehicleRequestDetailDrawer'
 import { Badge } from '../components/ui'
 import { CAR_BRAND_CATALOG, formatBudgetRangeDisplay } from '../public/config/carCatalog'
-import { getVehicleRequests, getVehicleRequestStats } from '../services/vehicleRequest.service'
+import { deleteVehicleRequests, getVehicleRequests, getVehicleRequestStats } from '../services/vehicleRequest.service'
+import { useAuthStore } from '../store/useAuthStore'
 import { useStore } from '../store/useStore'
 import { useVehicleRequestBadgeStore } from '../store/useVehicleRequestBadgeStore'
 import type {
@@ -42,7 +44,11 @@ export default function CustomerRequests() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
 
+  const isAdmin = useAuthStore((s) => s.currentUser?.role === 'admin')
   const employees = useStore((s) => s.employees)
+  const [checkedIds, setCheckedIds] = useState<string[]>([])
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const setBadgeNewCount = useVehicleRequestBadgeStore((s) => s.setNewCount)
 
   const [stats, setStats] = useState<VehicleRequestStats | null>(null)
@@ -128,6 +134,31 @@ export default function CustomerRequests() {
   useEffect(() => {
     fetchAll()
   }, [fetchAll])
+
+  const allVisibleChecked = items.length > 0 && items.every((item) => checkedIds.includes(item.id))
+  function toggleAllVisible() {
+    const visible = new Set(items.map((item) => item.id))
+    setCheckedIds((prev) => allVisibleChecked ? prev.filter((id) => !visible.has(id)) : [...new Set([...prev, ...visible])])
+  }
+  function toggleChecked(id: string) {
+    setCheckedIds((prev) => prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id])
+  }
+  async function handleDelete(ids: string[], label: string) {
+    if (!window.confirm(`Bạn có chắc muốn xóa ${label}? Thao tác này không thể hoàn tác.`)) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await deleteVehicleRequests(ids)
+      setCheckedIds((prev) => prev.filter((id) => !ids.includes(id)))
+      if (selectedId && ids.includes(selectedId)) handleCloseDetail()
+      if (page > 1 && items.every((item) => ids.includes(item.id))) setPage((p) => p - 1)
+      else await fetchAll()
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Không thể xóa yêu cầu.')
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   function handleOpenDetail(id: string) {
     setSelectedId(id)
@@ -373,6 +404,16 @@ export default function CustomerRequests() {
         </div>
       </section>
 
+      {isAdmin && items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-slate-600 md:hidden">
+            <input type="checkbox" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={deleting} /> Chọn tất cả trên trang
+          </label>
+          {checkedIds.length > 0 && <button type="button" disabled={deleting} onClick={() => handleDelete(checkedIds, `${checkedIds.length} yêu cầu đã chọn`)} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">Xóa đã chọn ({checkedIds.length})</button>}
+        </div>
+      )}
+      {deleteError && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{deleteError}</div>}
+
       {/* Trạng thái Loading / Error / Empty / List */}
       {loading && items.length === 0 ? (
         <div className="space-y-3">
@@ -410,7 +451,8 @@ export default function CustomerRequests() {
                 className="card cursor-pointer p-4 transition active:scale-[0.99] hover:border-brand-300"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  {isAdmin && <input aria-label={`Chọn ${item.requestCode}`} type="checkbox" className="mt-1 h-4 w-4" checked={checkedIds.includes(item.id)} disabled={deleting} onClick={(e) => e.stopPropagation()} onChange={() => toggleChecked(item.id)} />}
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-base font-bold text-slate-900">
                         {item.customerName}
@@ -426,6 +468,7 @@ export default function CustomerRequests() {
                   <Badge tone={REQUEST_STATUS_META[item.status].tone}>
                     {REQUEST_STATUS_META[item.status].label}
                   </Badge>
+                  {isAdmin && <button type="button" aria-label={`Xóa ${item.requestCode}`} disabled={deleting} className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={(e) => { e.stopPropagation(); void handleDelete([item.id], `yêu cầu ${item.requestCode}`) }}><Trash2 size={18} /></button>}
                 </div>
 
                 {/* Ngân sách nổi bật */}
@@ -468,6 +511,7 @@ export default function CustomerRequests() {
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
+                  {isAdmin && <th className="px-4 py-3"><input aria-label="Chọn tất cả yêu cầu trên trang" type="checkbox" checked={allVisibleChecked} onChange={toggleAllVisible} disabled={deleting} /></th>}
                   <th className="px-4 py-3">Khách hàng</th>
                   <th className="px-4 py-3">Số điện thoại</th>
                   <th className="px-4 py-3">Hãng & Dòng xe</th>
@@ -475,6 +519,7 @@ export default function CustomerRequests() {
                   <th className="px-4 py-3">Visa / Đứng tên</th>
                   <th className="px-4 py-3">Phụ trách</th>
                   <th className="px-4 py-3">Trạng thái</th>
+                  {isAdmin && <th className="px-4 py-3"><span className="sr-only">Xóa</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -485,6 +530,7 @@ export default function CustomerRequests() {
                     onClick={() => handleOpenDetail(item.id)}
                     className="cursor-pointer transition hover:bg-brand-50/40"
                   >
+                    {isAdmin && <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}><input aria-label={`Chọn ${item.requestCode}`} type="checkbox" checked={checkedIds.includes(item.id)} disabled={deleting} onChange={() => toggleChecked(item.id)} /></td>}
                     <td className="px-4 py-3.5">
                       <div className="font-bold text-slate-900">{item.customerName}</div>
                       <div className="mt-0.5 text-xs text-slate-400">
@@ -524,6 +570,7 @@ export default function CustomerRequests() {
                         {REQUEST_STATUS_META[item.status].label}
                       </Badge>
                     </td>
+                    {isAdmin && <td className="px-4 py-3.5"><button type="button" aria-label={`Xóa ${item.requestCode}`} disabled={deleting} className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={(e) => { e.stopPropagation(); void handleDelete([item.id], `yêu cầu ${item.requestCode}`) }}><Trash2 size={18} /></button></td>}
                   </tr>
                 ))}
               </tbody>
