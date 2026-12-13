@@ -3,51 +3,76 @@ import { timingSafeEqual } from 'crypto';
 import { query } from '../database/index.js';
 
 const router = Router();
-const help = 'Tra cứu: “xe 30A-12345”, “xe Hyundai”, “xe sắp hết đăng kiểm”, “xe quá hạn 성능” hoặc “có bao nhiêu xe”. Chọn hồ sơ bằng “chọn ID”. Sắp hết tính 30 ngày gồm hôm nay, theo giờ Hàn Quốc.';
-type Intent = { type: 'vehicle'; plate: string } | { type: 'model'; name: string } | { type: 'select'; id: string } | { type: 'expiry'; column: 'registration_expiry_date' | 'song_nung_expiry_date'; period: 'expired' | 'upcoming' } | { type: 'count' } | { type: 'help' };
+const help = 'Tra cứu: “xe 30A-12345”, “xe Hyundai”, “xe sắp hết đăng kiểm” hoặc “xe quá hạn 성능”. Sắp hết tính 30 ngày gồm hôm nay, theo giờ Hàn Quốc.';
+type Intent = { type: 'vehicle'; plate: string } | { type: 'model'; name: string } | { type: 'expiry'; column: 'registration_expiry_date' | 'song_nung_expiry_date'; period: 'expired' | 'upcoming'; all?: boolean } | { type: 'count' } | { type: 'help' };
+type Button = { text: string; callback_data?: string; url?: string };
+type Answer = { text: string; buttons?: Button[][] };
+const escapeHtml = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function displayDate(v: unknown): string {
+  const m = String(v ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : 'Chưa có';
+}
+function carName(v: any): string { return escapeHtml(([v.brand, v.model].filter(Boolean).join(' ') || 'Xe').slice(0, 100)); }
+function plate(v: any): string { return escapeHtml(String(v.plate || 'Chưa có biển số').slice(0, 40)); }
+function adminLink(id: string): Button { return { text: 'Mở hồ sơ xe', url: `${(env('ADMIN_WEB_URL') || 'https://admin-vtauto.vercel.app').replace(/\/$/, '')}/xe/${encodeURIComponent(id)}` }; }
 
 export function parseIntent(text: string): Intent {
   const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
-  const selection = normalized.match(/^(?:chon|select)\s+([a-z0-9-]{1,80})\s*$/);
-  if (selection) return { type: 'select', id: selection[1] };
-  const plate = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
-  if (plate) return { type: 'vehicle', plate: plate.replace(/[^A-Z0-9가-힣]/gu, '') };
+  const plateMatch = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
+  if (plateMatch) return { type: 'vehicle', plate: plateMatch.replace(/[^A-Z0-9가-힣]/gu, '') };
   const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? 'expired' : 'upcoming';
-  if (/dang kiem|dang ky/.test(normalized)) return { type: 'expiry', column: 'registration_expiry_date', period };
-  if (/song nung/.test(normalized) || text.includes('성능')) return { type: 'expiry', column: 'song_nung_expiry_date', period };
+  const all = /tat ca trang thai|bao gom xe da ban|ca xe da ban/.test(normalized);
+  if (/dang kiem|dang ky/.test(normalized)) return { type: 'expiry', column: 'registration_expiry_date', period, all };
+  if (/song nung/.test(normalized) || text.includes('성능')) return { type: 'expiry', column: 'song_nung_expiry_date', period, all };
   if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: 'count' };
   const model = text.trim().match(/^(?:tìm|tim|tra cứu|tra cuu|xem)?\s*xe\s+(.+)$/i)?.[1]?.trim();
   if (model && model.length >= 2 && model.length <= 100) return { type: 'model', name: model };
   return { type: 'help' };
 }
 
-// Optional query function enables deterministic tests without a live database.
-export async function answerQuery(text: string, db: typeof query = query): Promise<string> {
-  const intent = parseIntent(text);
-  if (intent.type === 'help') return help;
-  if (intent.type === 'count') {
-    const result = await db('SELECT count(*)::int AS count FROM vehicles');
-    return `Tổng số hồ sơ xe: ${result.rows[0].count} (bao gồm mọi trạng thái).`;
+export async function answerQuery(text: string, db: typeof query = query, callback?: string): Promise<Answer> {
+  const pageMatch = callback?.match(/^exp:([rs]):([eu]):([01]):(\d{1,5})$/);
+  const vehicleMatch = callback?.match(/^car:([0-9a-f-]{36})$/i);
+  const intent: Intent = pageMatch ? { type: 'expiry', column: pageMatch[1] === 'r' ? 'registration_expiry_date' : 'song_nung_expiry_date', period: pageMatch[2] === 'e' ? 'expired' : 'upcoming', all: pageMatch[3] === '1' } : parseIntent(text);
+  const page = pageMatch ? Math.max(1, Number(pageMatch[4])) : 1;
+  if (vehicleMatch) {
+    const result = await db('SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE id::text = $1 AND status <> $2', [vehicleMatch[1], 'sold']);
+    const v = result.rows[0];
+    return v ? { text: `<b>${carName(v)} · ${plate(v)}</b>\nĐăng kiểm: ${displayDate(v.registration_expiry_date)}\n성능: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] } : { text: 'Không tìm thấy hồ sơ xe đang quản lý.' };
   }
-  if (intent.type === 'vehicle' || intent.type === 'model' || intent.type === 'select') {
-    const where = intent.type === 'vehicle' ? "regexp_replace(upper(plate), '[^A-Z0-9가-힣]', '', 'g') = $1" : intent.type === 'select' ? 'id::text = $1' : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
-    const value = intent.type === 'vehicle' ? intent.plate : intent.type === 'select' ? intent.id : `%${intent.name.replace(/[\\%_]/g, '\\$&')}%`;
-    // First retrieve only identifying data; expiration details are fetched only for a unique selection.
-    const result = await db(`SELECT id, plate, brand, model, status FROM vehicles WHERE ${where} ORDER BY created_at DESC LIMIT 11`, [value]);
-    if (!result.rows.length) return 'Không tìm thấy hồ sơ xe.';
-    if (result.rows.length > 1) return `Có nhiều hồ sơ phù hợp, gửi “chọn ID” để xem chi tiết:\n${result.rows.slice(0, 10).map((v: any) => `• ${v.plate} — ${[v.brand, v.model].filter(Boolean).join(' ') || 'chưa có mẫu xe'} | trạng thái: ${v.status || 'không rõ'} | ID: ${v.id}`).join('\n')}${result.rows.length > 10 ? '\nCòn hồ sơ khác chưa hiển thị.' : ''}`;
-    const details = await db('SELECT id, plate, brand, model, status, registration_expiry_date, song_nung_expiry_date FROM vehicles WHERE id::text = $1', [String(result.rows[0].id)]);
-    const v = details.rows[0];
-    if (!v) return 'Hồ sơ xe không còn tồn tại.';
-    return `• ${v.plate} — ${[v.brand, v.model].filter(Boolean).join(' ') || 'chưa có mẫu xe'} | trạng thái: ${v.status || 'không rõ'} | ID: ${v.id}\nĐăng kiểm: ${v.registration_expiry_date || 'chưa có'}; song nung: ${v.song_nung_expiry_date || 'chưa có'}`;
+  if (callback && !pageMatch) return { text: 'Lựa chọn không hợp lệ.' };
+  if (intent.type === 'help') return { text: escapeHtml(help) };
+  if (intent.type === 'count') {
+    const result = await db("SELECT count(*)::int AS count FROM vehicles WHERE status <> 'sold'");
+    return { text: `<b>🚘 XE ĐANG QUẢN LÝ</b>\nTổng số: ${Number(result.rows[0].count)}` };
+  }
+  if (intent.type === 'vehicle' || intent.type === 'model') {
+    const where = intent.type === 'vehicle' ? "regexp_replace(upper(plate), '[^A-Z0-9가-힣]', '', 'g') = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
+    const value = intent.type === 'vehicle' ? intent.plate : `%${intent.name.replace(/[\\%_]/g, '\\$&')}%`;
+    const result = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, [value]);
+    if (!result.rows.length) return { text: 'Không tìm thấy hồ sơ xe đang quản lý.' };
+    if (result.rows.length === 1) {
+      const v = result.rows[0];
+      return { text: `<b>🚘 ${carName(v)} · ${plate(v)}</b>\nĐăng kiểm: ${displayDate(v.registration_expiry_date)}\n성능: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] };
+    }
+    return { text: `<b>🔎 NHIỀU XE PHÙ HỢP</b>\nChọn xe để xem chi tiết:\n\n${result.rows.slice(0, 10).map((v: any, i: number) => `${i + 1}. <b>${carName(v)} · ${plate(v)}</b>`).join('\n\n')}${result.rows.length > 10 ? '\n\nCòn kết quả khác, hãy tìm cụ thể hơn.' : ''}`, buttons: result.rows.slice(0, 10).map((v: any, i: number) => [{ text: `Chọn xe ${i + 1}`, callback_data: `car:${v.id}` }]) };
   }
   const column = intent.column;
-  const dateCondition = intent.period === 'expired' ? `${column} < (now() AT TIME ZONE 'Asia/Seoul')::date` : `${column} >= (now() AT TIME ZONE 'Asia/Seoul')::date AND ${column} < (now() AT TIME ZONE 'Asia/Seoul')::date + 30`;
-  const result = await db(`SELECT id, plate, brand, model, ${column} AS expiry FROM vehicles WHERE ${dateCondition} ORDER BY ${column}, plate, id LIMIT 51`);
-  const label = column === 'registration_expiry_date' ? 'đăng kiểm' : 'song nung';
-  const periodLabel = intent.period === 'expired' ? 'đã quá hạn' : 'hết hạn trong 30 ngày tới (gồm hôm nay)';
-  if (!result.rows.length) return `Không có hồ sơ xe ${periodLabel} ${label}.`;
-  return `Hồ sơ xe ${periodLabel} ${label} (giờ Hàn Quốc; mọi trạng thái):\n${result.rows.slice(0, 50).map((v: any) => `• ${v.plate} — ${[v.brand, v.model].filter(Boolean).join(' ') || 'chưa có mẫu xe'} | ${v.expiry} | ID: ${v.id}`).join('\n')}${result.rows.length > 50 ? '\nCòn kết quả chưa hiển thị.' : ''}`;
+  const condition = intent.period === 'expired' ? `${column} < (now() AT TIME ZONE 'Asia/Seoul')::date` : `${column} >= (now() AT TIME ZONE 'Asia/Seoul')::date AND ${column} < (now() AT TIME ZONE 'Asia/Seoul')::date + 30`;
+  const filter = `${condition}${intent.all ? '' : " AND status <> 'sold'"}`;
+  const totalResult = await db(`SELECT count(*)::int AS total FROM vehicles WHERE ${filter}`);
+  const total = Number(totalResult.rows[0].total);
+  const maxPage = Math.max(1, Math.ceil(total / 10));
+  const current = Math.min(page, maxPage);
+  const result = await db(`SELECT id, plate, brand, model, ${column}::text AS expiry, ((now() AT TIME ZONE 'Asia/Seoul')::date - ${column})::int AS days_overdue FROM vehicles WHERE ${filter} ORDER BY ${column} ASC, id ASC LIMIT 10 OFFSET $1`, [(current - 1) * 10]);
+  const label = column === 'registration_expiry_date' ? 'ĐĂNG KIỂM' : '성능';
+  const title = intent.period === 'expired' ? 'ĐÃ HẾT HẠN' : 'SẮP HẾT HẠN';
+  const rows = result.rows.map((v: any, i: number) => `${(current - 1) * 10 + i + 1}. <b>${carName(v)} · ${plate(v)}</b>\nHạn ${escapeHtml(label)}: ${displayDate(v.expiry)}\n${Number(v.days_overdue) > 0 ? `Quá hạn ${Number(v.days_overdue)} ngày` : Number(v.days_overdue) === 0 ? 'Hết hạn hôm nay' : `Còn ${-Number(v.days_overdue)} ngày`}`);
+  const code = `exp:${column === 'registration_expiry_date' ? 'r' : 's'}:${intent.period === 'expired' ? 'e' : 'u'}:${intent.all ? '1' : '0'}`;
+  const nav: Button[] = [];
+  if (current > 1) nav.push({ text: '‹ Trước', callback_data: `${code}:${current - 1}` });
+  if (current < maxPage) nav.push({ text: 'Sau ›', callback_data: `${code}:${current + 1}` });
+  return { text: `<b>📋 ${escapeHtml(label)} ${title}</b>\nTổng: ${total} xe · Trang ${current}/${maxPage}${intent.all ? ' · Mọi trạng thái' : ' · Đang quản lý'}${rows.length ? `\n\n${rows.join('\n\n')}` : '\n\nKhông có xe phù hợp.'}`, buttons: [...result.rows.map((v: any, i: number) => [{ ...adminLink(String(v.id)), text: `Mở xe ${(current - 1) * 10 + i + 1}` }]), ...(nav.length ? [nav] : [])] };
 }
 
 function env(name: string): string {
@@ -64,17 +89,22 @@ router.post('/api/telegram/webhook', async (req, res) => {
   const expectedBytes = new TextEncoder().encode(secret);
   const suppliedBytes = new TextEncoder().encode(supplied);
   if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
-  const message = req.body?.message;
+  const callback = req.body?.callback_query;
+  const message = callback?.message ?? req.body?.message;
+  const sender = callback?.from ?? message?.from;
   const privateChat = message?.chat?.type === 'private' && String(message.chat.id) === allowedUserId;
   const authorizedGroup = ['group', 'supergroup'].includes(message?.chat?.type) && String(message.chat.id) === chatId;
-  if (!message || String(message.from?.id) !== allowedUserId || message.from?.is_bot !== false || (!privateChat && !authorizedGroup) || typeof message.text !== 'string' || !message.text.trim()) return res.json({ ok: true });
+  if (!message || String(sender?.id) !== allowedUserId || sender?.is_bot !== false || (!privateChat && !authorizedGroup) || (callback ? typeof callback.data !== 'string' : typeof message.text !== 'string' || !message.text.trim())) return res.json({ ok: true });
   try {
-    const answer = await answerQuery(message.text.slice(0, 1000));
-    const text = answer.length > 4000 ? `${answer.slice(0, 3960)}\nDanh sách đã được rút gọn.` : answer;
-    const payload: Record<string, unknown> = { chat_id: message.chat.id, text, reply_to_message_id: message.message_id };
-    if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id;
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
+    const answer = await answerQuery((message.text || '').slice(0, 1000), query, callback?.data);
+    const payload: Record<string, unknown> = { chat_id: message.chat.id, text: answer.text, parse_mode: 'HTML' };
+    if (answer.buttons?.length) payload.reply_markup = { inline_keyboard: answer.buttons };
+    if (callback) payload.message_id = message.message_id;
+    else { payload.reply_to_message_id = message.message_id; if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id; }
+    const method = callback ? 'editMessageText' : 'sendMessage';
+    const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(10000) });
     if (!response.ok || !(await response.json() as any).ok) throw new Error('telegram_send_failed');
+    if (callback?.id) await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ callback_query_id: callback.id }), signal: AbortSignal.timeout(10000) }).catch(() => {});
     return res.json({ ok: true });
   } catch {
     console.error('[telegram-query] request failed');

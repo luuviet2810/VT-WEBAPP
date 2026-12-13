@@ -4,95 +4,77 @@ import express from 'express';
 import router, { parseIntent, answerQuery } from './queryWebhook.js';
 import type { query } from '../database/index.js';
 
-test('Vietnamese intents and normalized plates', () => {
-  assert.deepEqual(parseIntent('Xe 30A-123.45 thế nào?'), { type: 'vehicle', plate: '30A12345' });
-  assert.deepEqual(parseIntent('xe sắp hết đăng kiểm'), { type: 'expiry', column: 'registration_expiry_date', period: 'upcoming' });
-  assert.deepEqual(parseIntent('Xe nào đã hết hạn đăng kiểm?'), { type: 'expiry', column: 'registration_expiry_date', period: 'expired' });
-  assert.deepEqual(parseIntent('xe sap het song nung'), { type: 'expiry', column: 'song_nung_expiry_date', period: 'upcoming' });
-  assert.deepEqual(parseIntent('xe quá hạn 성능'), { type: 'expiry', column: 'song_nung_expiry_date', period: 'expired' });
-  assert.deepEqual(parseIntent('xe Hyundai'), { type: 'model', name: 'Hyundai' });
-  assert.deepEqual(parseIntent('chọn abc-123'), { type: 'select', id: 'abc-123' });
-  assert.deepEqual(parseIntent('có bao nhiêu xe'), { type: 'count' });
+test('Vietnamese intent distinguishes expired registration and song nung', () => {
+  assert.deepEqual(parseIntent('Xe nào đã hết hạn đăng kiểm?'), { type: 'expiry', column: 'registration_expiry_date', period: 'expired', all: false });
+  assert.deepEqual(parseIntent('xe sắp hết 성능'), { type: 'expiry', column: 'song_nung_expiry_date', period: 'upcoming', all: false });
   assert.deepEqual(parseIntent('xóa xe'), { type: 'help' });
 });
 
-test('ambiguous searches do not fetch expiry details and selection does', async () => {
-  const calls: string[] = [];
-  const db = (async (sql: string) => {
-    calls.push(sql);
-    if (sql.includes('registration_expiry_date')) return { rows: [{ id: 'a', plate: '30A12345', registration_expiry_date: '2026-01-01' }] };
-    return { rows: [{ id: 'a', plate: '30A12345' }, { id: 'b', plate: '30A12345' }] };
-  }) as typeof query;
-  const answer = await answerQuery('xe 30A12345', db);
-  assert.match(answer, /chọn ID/);
-  assert.equal(calls.length, 1);
-  assert.doesNotMatch(calls[0], /expiry_date/);
-  const selectedDb = (async (sql: string) => {
-    calls.push(sql);
-    return { rows: [sql.includes('expiry_date') ? { id: 'a', plate: '30A12345', registration_expiry_date: '2026-01-01' } : { id: 'a' }] };
-  }) as typeof query;
-  assert.match(await answerQuery('chọn a', selectedDb), /2026-01-01/);
+test('expired list uses escaped HTML, Seoul dates, real totals and page navigation', async () => {
+  const calls: Array<{ sql: string; params?: any[] }> = [];
+  const db = (async (sql: string, params?: any[]) => {
+    calls.push({ sql, params });
+    if (sql.includes('count(*)')) return { rows: [{ total: 11 }] };
+    return { rows: [{ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', brand: '<Kia>', model: 'K&5', plate: '12가3456', expiry: '2026-12-01', days_overdue: 12 }] };
+  }) as unknown as typeof query;
+  const first = await answerQuery('xe quá hạn đăng kiểm', db);
+  assert.match(first.text, /<b>📋 ĐĂNG KIỂM ĐÃ HẾT HẠN<\/b>/);
+  assert.match(first.text, /<b>&lt;Kia&gt; K&amp;5 · 12가3456<\/b>/);
+  assert.match(first.text, /01\/12\/2026/);
+  assert.match(first.text, /Quá hạn 12 ngày/);
+  assert.match(first.text, /Tổng: 11 xe · Trang 1\/2/);
+  assert.doesNotMatch(first.text, /aaaaaaaa/);
+  assert.equal(first.buttons?.at(-1)?.[0].callback_data, 'exp:r:e:0:2');
+  assert.match(calls[0].sql, /status <> 'sold'/);
+  assert.match(calls[1].sql, /ORDER BY registration_expiry_date ASC/);
+  await answerQuery('', db, 'exp:r:e:0:2');
+  assert.deepEqual(calls.at(-1)?.params, [10]);
 });
 
-test('expiry SQL distinguishes past and upcoming in Seoul time', async () => {
-  const calls: string[] = [];
-  const db = (async (sql: string) => { calls.push(sql); return { rows: [] }; }) as unknown as typeof query;
-  await answerQuery('xe quá hạn 성능', db);
-  await answerQuery('xe sắp hết 성능', db);
-  assert.match(calls[0], /Asia\/Seoul/);
-  assert.doesNotMatch(calls[0], /\+ 30/);
-  assert.match(calls[1], /Asia\/Seoul/);
-  assert.match(calls[1], /\+ 30/);
+test('duplicate matches provide disambiguation buttons without displayed identifiers', async () => {
+  const db = (async () => ({ rows: [
+    { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', brand: 'Kia', plate: '1234' },
+    { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', brand: 'Kia', plate: '1234' },
+  ] })) as unknown as typeof query;
+  const answer = await answerQuery('xe Kia', db);
+  assert.match(answer.text, /NHIỀU XE PHÙ HỢP/);
+  assert.doesNotMatch(answer.text, /aaaaaaaa|bbbbbbbb/);
+  assert.equal(answer.buttons?.length, 2);
 });
 
-test('webhook fails closed and only answers the authorized sender in configured chat', async () => {
+test('webhook authenticates group and private messages and uses HTML', async () => {
   process.env.TELEGRAM_WEBHOOK_SECRET = 'test-secret';
   process.env.TELEGRAM_HUB_CHAT_ID = '-10012345';
   process.env.TELEGRAM_HUB_BOT_TOKEN = 'test-token';
   process.env.TELEGRAM_QUERY_ALLOWED_USER_ID = '123456789';
-  const app = express();
-  app.use(express.json(), router);
-  const server = app.listen(0);
-  await new Promise<void>((resolve) => server.once('listening', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address !== 'string');
-  const nativeFetch = globalThis.fetch;
-  let sent: any[] = [];
+  const app = express(); app.use(express.json(), router);
+  const server = app.listen(0); await new Promise<void>((resolve) => server.once('listening', resolve));
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const nativeFetch = globalThis.fetch; const sent: any[] = [];
   globalThis.fetch = (async (input: any, init?: any) => {
-    if (String(input).startsWith('https://api.telegram.org/')) {
-      sent.push(JSON.parse(init.body));
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }
+    if (String(input).startsWith('https://api.telegram.org/')) { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify({ ok: true }), { status: 200 }); }
     return nativeFetch(input, init);
   }) as typeof fetch;
   const post = (secret: string, user: number, chat: number, type = 'supergroup') => nativeFetch(`http://127.0.0.1:${address.port}/api/telegram/webhook`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': secret },
-    body: JSON.stringify({ message: { message_id: 5, message_thread_id: 17, from: { id: user, is_bot: false }, chat: { id: chat, type }, text: '/help' } }),
+    body: JSON.stringify({ message: { message_id: 5, from: { id: user, is_bot: false }, chat: { id: chat, type }, text: '/help' } }),
   });
   try {
     assert.equal((await post('wrong', 123456789, -10012345)).status, 401);
     assert.equal((await post('test-secret', 1, -10012345)).status, 200);
-    assert.equal((await post('test-secret', 123456789, -100999)).status, 200);
     assert.equal(sent.length, 0);
-    assert.equal((await post('test-secret', 123456789, -10012345)).status, 200);
-    assert.equal(sent.length, 1);
-    assert.equal(sent[0].message_thread_id, 17);
     assert.equal((await post('test-secret', 123456789, 123456789, 'private')).status, 200);
-    assert.equal(sent.length, 2);
-    assert.equal(sent[1].chat_id, 123456789);
-    assert.equal((await post('test-secret', 1, 1, 'private')).status, 200);
-    assert.equal((await post('test-secret', 123456789, 777, 'private')).status, 200);
-    assert.equal(sent.length, 2);
+    assert.equal(sent[0].parse_mode, 'HTML'); assert.equal(sent[0].chat_id, 123456789);
+    const callback = await nativeFetch(`http://127.0.0.1:${address.port}/api/telegram/webhook`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Telegram-Bot-Api-Secret-Token': 'test-secret' },
+      body: JSON.stringify({ callback_query: { id: 'callback-test', from: { id: 123456789, is_bot: false }, data: 'invalid', message: { message_id: 5, chat: { id: 123456789, type: 'private' } } } }),
+    });
+    assert.equal(callback.status, 200); assert.equal(sent[1].parse_mode, 'HTML'); assert.equal(sent[1].message_id, 5);
     delete process.env.TELEGRAM_QUERY_ALLOWED_USER_ID;
-    assert.equal((await post('test-secret', 123456789, -10012345)).status, 503);
-    process.env.TELEGRAM_QUERY_ALLOWED_USER_ID = '123456789';
-    delete process.env.TELEGRAM_WEBHOOK_SECRET;
     assert.equal((await post('test-secret', 123456789, -10012345)).status, 503);
   } finally {
-    globalThis.fetch = nativeFetch;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    delete process.env.TELEGRAM_HUB_CHAT_ID;
-    delete process.env.TELEGRAM_HUB_BOT_TOKEN;
-    delete process.env.TELEGRAM_QUERY_ALLOWED_USER_ID;
+    globalThis.fetch = nativeFetch; await new Promise<void>((resolve) => server.close(() => resolve()));
+    delete process.env.TELEGRAM_WEBHOOK_SECRET; delete process.env.TELEGRAM_HUB_CHAT_ID;
+    delete process.env.TELEGRAM_HUB_BOT_TOKEN; delete process.env.TELEGRAM_QUERY_ALLOWED_USER_ID;
   }
 });

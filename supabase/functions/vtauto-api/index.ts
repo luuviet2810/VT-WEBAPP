@@ -3322,16 +3322,16 @@ async function getVehicleById(req, res) {
 }
 async function getVehicleByPlate(req, res) {
   try {
-    const { plate } = req.params;
+    const { plate: plate2 } = req.params;
     const vehicleRes = await query(
       "SELECT * FROM vehicles WHERE plate = $1 ORDER BY created_at DESC LIMIT 1",
-      [plate.trim()]
+      [plate2.trim()]
     );
     if (vehicleRes.rows.length === 0) {
       return res.status(404).json({
         ok: false,
         error: "not_found",
-        message: `Kh\xF4ng t\xECm th\u1EA5y xe bi\u1EC3n s\u1ED1 ${plate}`
+        message: `Kh\xF4ng t\xECm th\u1EA5y xe bi\u1EC3n s\u1ED1 ${plate2}`
       });
     }
     const id = vehicleRes.rows[0].id;
@@ -3366,7 +3366,7 @@ async function createVehicle(req, res) {
   try {
     const body = req.body;
     const {
-      plate,
+      plate: plate2,
       model,
       brand,
       year,
@@ -3392,7 +3392,7 @@ async function createVehicle(req, res) {
       options,
       optionsChecked
     } = body;
-    if (!plate || !model) {
+    if (!plate2 || !model) {
       return res.status(400).json({
         ok: false,
         error: "validation_error",
@@ -3423,7 +3423,7 @@ async function createVehicle(req, res) {
       RETURNING *
     `;
     const values = [
-      plate.trim(),
+      plate2.trim(),
       model.trim(),
       brand ?? null,
       year ? Number(year) : null,
@@ -7981,16 +7981,16 @@ function escapeTelegramHtml(value) {
   const str = value === null || value === void 0 ? "" : String(value);
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function extractPlateLast4(plate) {
-  const raw = String(plate ?? "").trim();
+function extractPlateLast4(plate2) {
+  const raw = String(plate2 ?? "").trim();
   if (!raw) return "";
   const digits = raw.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
   return raw.slice(-4);
 }
-function formatVehicleShortName(model, plate, fallbackLabel) {
+function formatVehicleShortName(model, plate2, fallbackLabel) {
   const m = String(model ?? "").trim();
-  const last4 = extractPlateLast4(plate);
+  const last4 = extractPlateLast4(plate2);
   if (m && last4) return `${m} ${last4}`;
   if (m) return m;
   if (last4) return `Xe ${last4}`;
@@ -9380,49 +9380,90 @@ async function runScheduledNotificationProducers(options = {}) {
 import { Router as Router17 } from "npm:express@4.21.2";
 import { timingSafeEqual } from "node:crypto";
 var router17 = Router17();
-var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D, \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D ho\u1EB7c \u201Cc\xF3 bao nhi\xEAu xe\u201D. Ch\u1ECDn h\u1ED3 s\u01A1 b\u1EB1ng \u201Cch\u1ECDn ID\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
+var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
+var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function displayDate(v) {
+  const m = String(v ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "Ch\u01B0a c\xF3";
+}
+function carName(v) {
+  return escapeHtml(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
+}
+function plate(v) {
+  return escapeHtml(String(v.plate || "Ch\u01B0a c\xF3 bi\u1EC3n s\u1ED1").slice(0, 40));
+}
+function adminLink(id) {
+  return { text: "M\u1EDF h\u1ED3 s\u01A1 xe", url: `${(env("ADMIN_WEB_URL") || "https://admin-vtauto.vercel.app").replace(/\/$/, "")}/xe/${encodeURIComponent(id)}` };
+}
 function parseIntent(text) {
   const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
-  const selection = normalized.match(/^(?:chon|select)\s+([a-z0-9-]{1,80})\s*$/);
-  if (selection) return { type: "select", id: selection[1] };
-  const plate = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
-  if (plate) return { type: "vehicle", plate: plate.replace(/[^A-Z0-9가-힣]/gu, "") };
+  const plateMatch = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
+  if (plateMatch) return { type: "vehicle", plate: plateMatch.replace(/[^A-Z0-9가-힣]/gu, "") };
   const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? "expired" : "upcoming";
-  if (/dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period };
-  if (/song nung/.test(normalized) || text.includes("\uC131\uB2A5")) return { type: "expiry", column: "song_nung_expiry_date", period };
+  const all = /tat ca trang thai|bao gom xe da ban|ca xe da ban/.test(normalized);
+  if (/dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period, all };
+  if (/song nung/.test(normalized) || text.includes("\uC131\uB2A5")) return { type: "expiry", column: "song_nung_expiry_date", period, all };
   if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: "count" };
   const model = text.trim().match(/^(?:tìm|tim|tra cứu|tra cuu|xem)?\s*xe\s+(.+)$/i)?.[1]?.trim();
   if (model && model.length >= 2 && model.length <= 100) return { type: "model", name: model };
   return { type: "help" };
 }
-async function answerQuery(text, db = query) {
-  const intent = parseIntent(text);
-  if (intent.type === "help") return help;
-  if (intent.type === "count") {
-    const result2 = await db("SELECT count(*)::int AS count FROM vehicles");
-    return `T\u1ED5ng s\u1ED1 h\u1ED3 s\u01A1 xe: ${result2.rows[0].count} (bao g\u1ED3m m\u1ECDi tr\u1EA1ng th\xE1i).`;
+async function answerQuery(text, db = query, callback) {
+  const pageMatch = callback?.match(/^exp:([rs]):([eu]):([01]):(\d{1,5})$/);
+  const vehicleMatch = callback?.match(/^car:([0-9a-f-]{36})$/i);
+  const intent = pageMatch ? { type: "expiry", column: pageMatch[1] === "r" ? "registration_expiry_date" : "song_nung_expiry_date", period: pageMatch[2] === "e" ? "expired" : "upcoming", all: pageMatch[3] === "1" } : parseIntent(text);
+  const page = pageMatch ? Math.max(1, Number(pageMatch[4])) : 1;
+  if (vehicleMatch) {
+    const result2 = await db("SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE id::text = $1 AND status <> $2", [vehicleMatch[1], "sold"]);
+    const v = result2.rows[0];
+    return v ? { text: `<b>${carName(v)} \xB7 ${plate(v)}</b>
+\u0110\u0103ng ki\u1EC3m: ${displayDate(v.registration_expiry_date)}
+\uC131\uB2A5: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] } : { text: "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe \u0111ang qu\u1EA3n l\xFD." };
   }
-  if (intent.type === "vehicle" || intent.type === "model" || intent.type === "select") {
-    const where = intent.type === "vehicle" ? "regexp_replace(upper(plate), '[^A-Z0-9\uAC00-\uD7A3]', '', 'g') = $1" : intent.type === "select" ? "id::text = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
-    const value = intent.type === "vehicle" ? intent.plate : intent.type === "select" ? intent.id : `%${intent.name.replace(/[\\%_]/g, "\\$&")}%`;
-    const result2 = await db(`SELECT id, plate, brand, model, status FROM vehicles WHERE ${where} ORDER BY created_at DESC LIMIT 11`, [value]);
-    if (!result2.rows.length) return "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe.";
-    if (result2.rows.length > 1) return `C\xF3 nhi\u1EC1u h\u1ED3 s\u01A1 ph\xF9 h\u1EE3p, g\u1EEDi \u201Cch\u1ECDn ID\u201D \u0111\u1EC3 xem chi ti\u1EBFt:
-${result2.rows.slice(0, 10).map((v2) => `\u2022 ${v2.plate} \u2014 ${[v2.brand, v2.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | tr\u1EA1ng th\xE1i: ${v2.status || "kh\xF4ng r\xF5"} | ID: ${v2.id}`).join("\n")}${result2.rows.length > 10 ? "\nC\xF2n h\u1ED3 s\u01A1 kh\xE1c ch\u01B0a hi\u1EC3n th\u1ECB." : ""}`;
-    const details = await db("SELECT id, plate, brand, model, status, registration_expiry_date, song_nung_expiry_date FROM vehicles WHERE id::text = $1", [String(result2.rows[0].id)]);
-    const v = details.rows[0];
-    if (!v) return "H\u1ED3 s\u01A1 xe kh\xF4ng c\xF2n t\u1ED3n t\u1EA1i.";
-    return `\u2022 ${v.plate} \u2014 ${[v.brand, v.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | tr\u1EA1ng th\xE1i: ${v.status || "kh\xF4ng r\xF5"} | ID: ${v.id}
-\u0110\u0103ng ki\u1EC3m: ${v.registration_expiry_date || "ch\u01B0a c\xF3"}; song nung: ${v.song_nung_expiry_date || "ch\u01B0a c\xF3"}`;
+  if (callback && !pageMatch) return { text: "L\u1EF1a ch\u1ECDn kh\xF4ng h\u1EE3p l\u1EC7." };
+  if (intent.type === "help") return { text: escapeHtml(help) };
+  if (intent.type === "count") {
+    const result2 = await db("SELECT count(*)::int AS count FROM vehicles WHERE status <> 'sold'");
+    return { text: `<b>\u{1F698} XE \u0110ANG QU\u1EA2N L\xDD</b>
+T\u1ED5ng s\u1ED1: ${Number(result2.rows[0].count)}` };
+  }
+  if (intent.type === "vehicle" || intent.type === "model") {
+    const where = intent.type === "vehicle" ? "regexp_replace(upper(plate), '[^A-Z0-9\uAC00-\uD7A3]', '', 'g') = $1" : "(brand ILIKE $1 ESCAPE '\\' OR model ILIKE $1 ESCAPE '\\')";
+    const value = intent.type === "vehicle" ? intent.plate : `%${intent.name.replace(/[\\%_]/g, "\\$&")}%`;
+    const result2 = await db(`SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE ${where} AND status <> 'sold' ORDER BY created_at DESC LIMIT 11`, [value]);
+    if (!result2.rows.length) return { text: "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe \u0111ang qu\u1EA3n l\xFD." };
+    if (result2.rows.length === 1) {
+      const v = result2.rows[0];
+      return { text: `<b>\u{1F698} ${carName(v)} \xB7 ${plate(v)}</b>
+\u0110\u0103ng ki\u1EC3m: ${displayDate(v.registration_expiry_date)}
+\uC131\uB2A5: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] };
+    }
+    return { text: `<b>\u{1F50E} NHI\u1EC0U XE PH\xD9 H\u1EE2P</b>
+Ch\u1ECDn xe \u0111\u1EC3 xem chi ti\u1EBFt:
+
+${result2.rows.slice(0, 10).map((v, i) => `${i + 1}. <b>${carName(v)} \xB7 ${plate(v)}</b>`).join("\n\n")}${result2.rows.length > 10 ? "\n\nC\xF2n k\u1EBFt qu\u1EA3 kh\xE1c, h\xE3y t\xECm c\u1EE5 th\u1EC3 h\u01A1n." : ""}`, buttons: result2.rows.slice(0, 10).map((v, i) => [{ text: `Ch\u1ECDn xe ${i + 1}`, callback_data: `car:${v.id}` }]) };
   }
   const column = intent.column;
-  const dateCondition = intent.period === "expired" ? `${column} < (now() AT TIME ZONE 'Asia/Seoul')::date` : `${column} >= (now() AT TIME ZONE 'Asia/Seoul')::date AND ${column} < (now() AT TIME ZONE 'Asia/Seoul')::date + 30`;
-  const result = await db(`SELECT id, plate, brand, model, ${column} AS expiry FROM vehicles WHERE ${dateCondition} ORDER BY ${column}, plate, id LIMIT 51`);
-  const label = column === "registration_expiry_date" ? "\u0111\u0103ng ki\u1EC3m" : "song nung";
-  const periodLabel = intent.period === "expired" ? "\u0111\xE3 qu\xE1 h\u1EA1n" : "h\u1EBFt h\u1EA1n trong 30 ng\xE0y t\u1EDBi (g\u1ED3m h\xF4m nay)";
-  if (!result.rows.length) return `Kh\xF4ng c\xF3 h\u1ED3 s\u01A1 xe ${periodLabel} ${label}.`;
-  return `H\u1ED3 s\u01A1 xe ${periodLabel} ${label} (gi\u1EDD H\xE0n Qu\u1ED1c; m\u1ECDi tr\u1EA1ng th\xE1i):
-${result.rows.slice(0, 50).map((v) => `\u2022 ${v.plate} \u2014 ${[v.brand, v.model].filter(Boolean).join(" ") || "ch\u01B0a c\xF3 m\u1EABu xe"} | ${v.expiry} | ID: ${v.id}`).join("\n")}${result.rows.length > 50 ? "\nC\xF2n k\u1EBFt qu\u1EA3 ch\u01B0a hi\u1EC3n th\u1ECB." : ""}`;
+  const condition = intent.period === "expired" ? `${column} < (now() AT TIME ZONE 'Asia/Seoul')::date` : `${column} >= (now() AT TIME ZONE 'Asia/Seoul')::date AND ${column} < (now() AT TIME ZONE 'Asia/Seoul')::date + 30`;
+  const filter = `${condition}${intent.all ? "" : " AND status <> 'sold'"}`;
+  const totalResult = await db(`SELECT count(*)::int AS total FROM vehicles WHERE ${filter}`);
+  const total = Number(totalResult.rows[0].total);
+  const maxPage = Math.max(1, Math.ceil(total / 10));
+  const current = Math.min(page, maxPage);
+  const result = await db(`SELECT id, plate, brand, model, ${column}::text AS expiry, ((now() AT TIME ZONE 'Asia/Seoul')::date - ${column})::int AS days_overdue FROM vehicles WHERE ${filter} ORDER BY ${column} ASC, id ASC LIMIT 10 OFFSET $1`, [(current - 1) * 10]);
+  const label = column === "registration_expiry_date" ? "\u0110\u0102NG KI\u1EC2M" : "\uC131\uB2A5";
+  const title = intent.period === "expired" ? "\u0110\xC3 H\u1EBET H\u1EA0N" : "S\u1EAEP H\u1EBET H\u1EA0N";
+  const rows = result.rows.map((v, i) => `${(current - 1) * 10 + i + 1}. <b>${carName(v)} \xB7 ${plate(v)}</b>
+H\u1EA1n ${escapeHtml(label)}: ${displayDate(v.expiry)}
+${Number(v.days_overdue) > 0 ? `Qu\xE1 h\u1EA1n ${Number(v.days_overdue)} ng\xE0y` : Number(v.days_overdue) === 0 ? "H\u1EBFt h\u1EA1n h\xF4m nay" : `C\xF2n ${-Number(v.days_overdue)} ng\xE0y`}`);
+  const code = `exp:${column === "registration_expiry_date" ? "r" : "s"}:${intent.period === "expired" ? "e" : "u"}:${intent.all ? "1" : "0"}`;
+  const nav = [];
+  if (current > 1) nav.push({ text: "\u2039 Tr\u01B0\u1EDBc", callback_data: `${code}:${current - 1}` });
+  if (current < maxPage) nav.push({ text: "Sau \u203A", callback_data: `${code}:${current + 1}` });
+  return { text: `<b>\u{1F4CB} ${escapeHtml(label)} ${title}</b>
+T\u1ED5ng: ${total} xe \xB7 Trang ${current}/${maxPage}${intent.all ? " \xB7 M\u1ECDi tr\u1EA1ng th\xE1i" : " \xB7 \u0110ang qu\u1EA3n l\xFD"}${rows.length ? `
+
+${rows.join("\n\n")}` : "\n\nKh\xF4ng c\xF3 xe ph\xF9 h\u1EE3p."}`, buttons: [...result.rows.map((v, i) => [{ ...adminLink(String(v.id)), text: `M\u1EDF xe ${(current - 1) * 10 + i + 1}` }]), ...nav.length ? [nav] : []] };
 }
 function env(name) {
   try {
@@ -9441,18 +9482,26 @@ router17.post("/api/telegram/webhook", async (req, res) => {
   const expectedBytes = new TextEncoder().encode(secret);
   const suppliedBytes = new TextEncoder().encode(supplied);
   if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
-  const message = req.body?.message;
+  const callback = req.body?.callback_query;
+  const message = callback?.message ?? req.body?.message;
+  const sender = callback?.from ?? message?.from;
   const privateChat = message?.chat?.type === "private" && String(message.chat.id) === allowedUserId;
   const authorizedGroup = ["group", "supergroup"].includes(message?.chat?.type) && String(message.chat.id) === chatId;
-  if (!message || String(message.from?.id) !== allowedUserId || message.from?.is_bot !== false || !privateChat && !authorizedGroup || typeof message.text !== "string" || !message.text.trim()) return res.json({ ok: true });
+  if (!message || String(sender?.id) !== allowedUserId || sender?.is_bot !== false || !privateChat && !authorizedGroup || (callback ? typeof callback.data !== "string" : typeof message.text !== "string" || !message.text.trim())) return res.json({ ok: true });
   try {
-    const answer = await answerQuery(message.text.slice(0, 1e3));
-    const text = answer.length > 4e3 ? `${answer.slice(0, 3960)}
-Danh s\xE1ch \u0111\xE3 \u0111\u01B0\u1EE3c r\xFAt g\u1ECDn.` : answer;
-    const payload = { chat_id: message.chat.id, text, reply_to_message_id: message.message_id };
-    if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id;
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(1e4) });
+    const answer = await answerQuery((message.text || "").slice(0, 1e3), query, callback?.data);
+    const payload = { chat_id: message.chat.id, text: answer.text, parse_mode: "HTML" };
+    if (answer.buttons?.length) payload.reply_markup = { inline_keyboard: answer.buttons };
+    if (callback) payload.message_id = message.message_id;
+    else {
+      payload.reply_to_message_id = message.message_id;
+      if (Number.isSafeInteger(message.message_thread_id) && message.message_thread_id > 0) payload.message_thread_id = message.message_thread_id;
+    }
+    const method = callback ? "editMessageText" : "sendMessage";
+    const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(1e4) });
     if (!response.ok || !(await response.json()).ok) throw new Error("telegram_send_failed");
+    if (callback?.id) await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ callback_query_id: callback.id }), signal: AbortSignal.timeout(1e4) }).catch(() => {
+    });
     return res.json({ ok: true });
   } catch {
     console.error("[telegram-query] request failed");
