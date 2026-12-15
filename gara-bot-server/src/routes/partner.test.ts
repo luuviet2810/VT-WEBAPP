@@ -327,7 +327,7 @@ test('Partner self-service end-to-end security: invites, IDOR, token reuse, expi
     );
     assert.equal((await fetch(`${base}/api/partner/invitations/verify?token=${encodeURIComponent(revToken)}`)).status, 410);
 
-    // 13. Revoking Partner A membership immediately blocks access & disables partner account
+    // 13. Revoking Partner A membership on Site A blocks Site A & Site A preview token, while Site B remains active!
     const managersRes = await fetch(`${base}/api/branding/sites/${siteAId}/managers`, {
       headers: { authorization: `Bearer ${adminToken}` },
     });
@@ -339,17 +339,65 @@ test('Partner self-service end-to-end security: invites, IDOR, token reuse, expi
     });
     assert.equal(revokeMemberRes.status, 200);
 
-    // Existing partner JWT AND outstanding preview token for Site A are now immediately rejected (403 / 401)
-    const afterRevokeRes = await fetch(`${base}/api/partner/sites/${siteAId}/preview-token`, {
-      method: 'POST',
+    // Site A session + Site A outstanding preview token are immediately rejected (403 / 401)
+    assert.equal(
+      (await fetch(`${base}/api/partner/sites/${siteAId}/preview-token`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${partnerToken}` },
+      })).status,
+      403,
+    );
+    assert.equal(
+      (await fetch(`${base}/api/preview/branding`, {
+        headers: { authorization: `Bearer ${outstandingPreviewToken}` },
+      })).status,
+      401,
+    );
+
+    // Multi-site isolation: Partner A still has active access to Site B!
+    const partnerSitesAfterA = await fetch(`${base}/api/partner/sites`, {
       headers: { authorization: `Bearer ${partnerToken}` },
     });
-    assert.equal(afterRevokeRes.status, 403);
+    assert.equal(partnerSitesAfterA.status, 200);
+    const partnerSitesJson = await partnerSitesAfterA.json() as { data: Array<{ id: string }> };
+    assert.deepEqual(partnerSitesJson.data.map(s => String(s.id)), [siteBId]);
 
-    const revokedPreviewRes = await fetch(`${base}/api/preview/branding`, {
-      headers: { authorization: `Bearer ${outstandingPreviewToken}` },
+    // 14. Admin restores Partner A membership on Site A -> Site A access works again
+    const restoreRes = await fetch(`${base}/api/branding/sites/${siteAId}/members/${memberId}/restore`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${adminToken}` },
     });
-    assert.equal(revokedPreviewRes.status, 401);
+    assert.equal(restoreRes.status, 200);
+    assert.equal(
+      (await fetch(`${base}/api/partner/sites/${siteAId}/preview-token`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${partnerToken}` },
+      })).status,
+      200,
+    );
+
+    // 15. Archive revoked invitation preserves activity logs and removes from visible list
+    const revManagers = await fetch(`${base}/api/branding/sites/${siteBId}/managers`, {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const revManagersJson = await revManagers.json() as {
+      data: { invitations: Array<{ id: string; status: string }>; activityLogs: Array<{ action: string }> };
+    };
+    const revokedInv = revManagersJson.data.invitations.find(i => i.status === 'revoked');
+    assert.ok(revokedInv);
+    const archiveRes = await fetch(`${base}/api/branding/sites/${siteBId}/invitations/${revokedInv.id}/archive`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(archiveRes.status, 200);
+    const afterArchive = await fetch(`${base}/api/branding/sites/${siteBId}/managers`, {
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const afterArchiveJson = await afterArchive.json() as {
+      data: { invitations: Array<{ id: string }>; activityLogs: Array<{ action: string }> };
+    };
+    assert.equal(afterArchiveJson.data.invitations.some(i => i.id === revokedInv.id), false);
+    assert.ok(afterArchiveJson.data.activityLogs.some(l => l.action === 'invitation_archived'));
   } finally {
     if (siteAId) await query('DELETE FROM public.white_label_sites WHERE id = $1', [siteAId]).catch(() => {});
     if (siteBId) await query('DELETE FROM public.white_label_sites WHERE id = $1', [siteBId]).catch(() => {});

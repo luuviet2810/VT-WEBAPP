@@ -7,6 +7,95 @@ import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
 
+export function extractContactIdentifier(
+  platform: ContactPlatform,
+  rawHref: string,
+  phoneDisplay = '',
+  tiktokDisplay = '',
+): string {
+  if (platform === 'phone') {
+    return phoneDisplay.trim() || rawHref.replace(/^tel:/i, '').trim() || 'Điện thoại'
+  }
+  if (platform === 'tiktok' && tiktokDisplay.trim()) {
+    const clean = tiktokDisplay.trim()
+    return clean.startsWith('@') ? clean : `@${clean}`
+  }
+
+  let url: URL
+  try {
+    url = new URL(rawHref.trim())
+  } catch {
+    return (
+      {
+        phone: 'Điện thoại',
+        facebook: 'Facebook',
+        messenger: 'Messenger',
+        tiktok: 'TikTok',
+        zalo: 'Zalo',
+        kakao: 'KakaoTalk',
+      }[platform]
+    )
+  }
+
+  const segments = url.pathname
+    .split('/')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s).trim()
+      } catch {
+        return s.trim()
+      }
+    })
+    .filter(Boolean)
+
+  if (platform === 'tiktok') {
+    const handle = segments.find((s) => s.startsWith('@')) || segments[0]
+    if (!handle) return 'TikTok'
+    return handle.startsWith('@') ? handle : `@${handle}`
+  }
+
+  if (platform === 'facebook') {
+    if (segments[0] === 'profile.php') {
+      const id = url.searchParams.get('id')?.trim()
+      return id ? `ID ${id}` : 'Facebook'
+    }
+    if ((segments[0] === 'pages' || segments[0] === 'people') && segments[1]) {
+      return `/${segments[1]}`
+    }
+    if (segments[0] === 'groups' && segments[1]) {
+      return `/${segments[1]}`
+    }
+    const seg = segments[0]
+    if (!seg || ['share', 'sharer.php', 'watch', 'reel'].includes(seg.toLowerCase())) {
+      return 'Facebook'
+    }
+    return /^\d{8,}$/.test(seg) ? `ID ${seg}` : `/${seg}`
+  }
+
+  if (platform === 'messenger') {
+    if (segments[0] === 'messages' && segments[1] === 't' && segments[2]) {
+      return /^\d{8,}$/.test(segments[2]) ? `ID ${segments[2]}` : `/${segments[2]}`
+    }
+    const seg = segments[0]
+    if (!seg) return 'Messenger'
+    return /^\d{8,}$/.test(seg) ? `ID ${seg}` : `/${seg}`
+  }
+
+  if (platform === 'zalo') {
+    const seg = segments[0]
+    return seg || 'Zalo'
+  }
+
+  if (platform === 'kakao') {
+    if ((segments[0] === 'o' || segments[0] === 'me') && segments[1]) {
+      return `/${segments[1]}`
+    }
+    return segments[0] ? `/${segments[0]}` : 'KakaoTalk'
+  }
+
+  return rawHref
+}
+
 export default function PublicFooter() {
   const s = useSiteSettings()
   const { name, tagline, slogan } = useBranding()
@@ -22,7 +111,12 @@ export default function PublicFooter() {
       { key: 'messenger', label: 'Messenger', ariaLabel: 'Messenger', href: s.messengerUrl },
       { key: 'zalo', label: 'Zalo', ariaLabel: 'Zalo', href: s.zaloUrl || '' },
     ] satisfies Array<{ key: ContactPlatform; label: string; ariaLabel: string; href: string }>
-  ).filter((l) => !!l.href && (l.key !== 'phone' || !!s.phoneDisplay))
+  )
+    .filter((l) => !!l.href && (l.key !== 'phone' || !!s.phoneDisplay))
+    .map((l) => ({
+      ...l,
+      shortText: extractContactIdentifier(l.key, l.href, s.phoneDisplay, s.tiktokDisplay),
+    }))
 
   return (
     <footer
@@ -52,12 +146,37 @@ export default function PublicFooter() {
           <div className="min-h-[160px]">
             {active === 0 && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
-                <div className="flex flex-col items-center justify-center md:items-start">
-                  <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
-                  {subtitle && (
-                    <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 md:text-left">
-                      {subtitle}
-                    </p>
+                <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:justify-between md:gap-5">
+                  <div className="flex shrink-0 flex-col items-center sm:items-start">
+                    <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
+                    {subtitle && (
+                      <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 sm:text-left">
+                        {subtitle}
+                      </p>
+                    )}
+                  </div>
+                  {links.length > 0 && (
+                    <ul className="min-w-0 space-y-1.5 text-left" aria-label="Thông tin liên hệ nhanh">
+                      {links.map((l) => (
+                        <li key={l.key} className="min-w-0">
+                          <a
+                            href={l.href}
+                            target={l.href.startsWith('tel:') ? undefined : '_blank'}
+                            rel="noreferrer"
+                            aria-label={`${l.label}: ${l.shortText}`}
+                            title={l.href}
+                            className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[#14243e]"
+                          >
+                            <ContactPlatformIcon
+                              platform={l.key}
+                              size={15}
+                              className="shrink-0 text-[#14243e]"
+                            />
+                            <span className="truncate font-medium">{l.shortText}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
                 {addresses.length > 0 && (

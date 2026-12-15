@@ -5,6 +5,11 @@ import { query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
 import { brandingSchema, canonicalOrigin } from '../middleware/white-label.middleware.js';
+import {
+  buildInvitationUrl,
+  isGmailOAuthConfigured,
+  sendPartnerInvitationEmail,
+} from '../services/gmail.service.js';
 
 const router = Router();
 const INVITE_TTL_HOURS = 72;
@@ -137,6 +142,7 @@ router.get('/sites/:id/managers', async (req, res, next) => {
         invitations: invitations.rows,
         members: members.rows,
         activityLogs: activityLogs.rows,
+        emailConfigured: isGmailOAuthConfigured(),
       },
     });
   } catch (err) { return next(err); }
@@ -186,13 +192,20 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', { email });
 
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendPartnerInvitationEmail({
+      to: email,
+      siteName: siteCheck.rows[0].name,
+      inviteUrl: buildInvitationUrl(invitePath),
+      expiresHours: INVITE_TTL_HOURS,
+    });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: 'manual',
+        emailDelivery: delivery.status,
+        ...(delivery.status === 'failed' ? { emailError: delivery.error } : {}),
       },
     });
   } catch (err) { return next(err); }
@@ -200,18 +213,22 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
 
 router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
-    return res.status(400).json({ ok: false, error: 'invalid_request' });
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
   }
   try {
-    const existing = await query<{ id: string; email: string; status: string }>(
-      `SELECT id, email, status FROM public.white_label_invitations
-       WHERE id = $1 AND site_id = $2
+    const existing = await query<{ id: string; email: string; status: string; site_name: string }>(
+      `SELECT i.id, i.email, i.status, s.name AS site_name
+       FROM public.white_label_invitations i
+       JOIN public.white_label_sites s ON s.id = i.site_id
+       WHERE i.id = $1 AND i.site_id = $2
        LIMIT 1`,
       [req.params.invitationId, req.params.id],
     );
-    if (!existing.rows.length) return res.status(404).json({ ok: false, error: 'invitation_not_found' });
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: 'invitation_not_found', message: 'Không tìm thấy lời mời này.' });
+    }
     if (existing.rows[0].status === 'accepted') {
-      return res.status(409).json({ ok: false, error: 'invitation_already_accepted' });
+      return res.status(409).json({ ok: false, error: 'invitation_already_accepted', message: 'Lời mời này đã được đối tác chấp nhận.' });
     }
 
     const email = existing.rows[0].email;
@@ -236,13 +253,20 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_resent', { email });
 
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendPartnerInvitationEmail({
+      to: email,
+      siteName: existing.rows[0].site_name,
+      inviteUrl: buildInvitationUrl(invitePath),
+      expiresHours: INVITE_TTL_HOURS,
+    });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: 'manual',
+        emailDelivery: delivery.status,
+        ...(delivery.status === 'failed' ? { emailError: delivery.error } : {}),
       },
     });
   } catch (err) { return next(err); }
@@ -250,27 +274,73 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
 
 router.post('/sites/:id/invitations/:invitationId/revoke', async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
-    return res.status(400).json({ ok: false, error: 'invalid_request' });
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
   }
   try {
+    const existing = await query<{ id: string; email: string; status: string }>(
+      `SELECT id, email, status FROM public.white_label_invitations WHERE id = $1 AND site_id = $2 LIMIT 1`,
+      [req.params.invitationId, req.params.id],
+    );
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: 'invitation_not_found', message: 'Không tìm thấy lời mời này. Danh sách sẽ được làm mới.' });
+    }
+    const current = existing.rows[0];
+    if (current.status === 'accepted') {
+      return res.status(409).json({ ok: false, error: 'invitation_already_accepted', message: 'Lời mời này đã được đối tác chấp nhận nên không thể thu hồi.' });
+    }
+    if (current.status === 'revoked') {
+      return res.json({ ok: true, data: { id: current.id, email: current.email, status: 'revoked' } });
+    }
     const updated = await query<{ id: string; email: string }>(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE id = $1 AND site_id = $2 AND status = 'pending'
+       WHERE id = $1 AND site_id = $2
        RETURNING id, email`,
       [req.params.invitationId, req.params.id],
     );
-    if (!updated.rows.length) return res.status(404).json({ ok: false, error: 'invitation_not_found' });
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_revoked', {
       email: updated.rows[0].email,
     });
-    return res.json({ ok: true, data: updated.rows[0] });
+    return res.json({ ok: true, data: { ...updated.rows[0], status: 'revoked' } });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/invitations/:invitationId/archive', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
+  }
+  try {
+    const existing = await query<{ id: string; email: string; status: string; expires_at: string }>(
+      `SELECT id, email, status, expires_at FROM public.white_label_invitations WHERE id = $1 AND site_id = $2 LIMIT 1`,
+      [req.params.invitationId, req.params.id],
+    );
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: 'invitation_not_found', message: 'Không tìm thấy lời mời này.' });
+    }
+    const current = existing.rows[0];
+    const isExpired = current.status === 'pending' && new Date(current.expires_at).getTime() <= Date.now();
+    if (!['expired', 'revoked'].includes(current.status) && !isExpired) {
+      return res.status(409).json({
+        ok: false,
+        error: 'invitation_not_archivable',
+        message: 'Chỉ có thể lưu trữ lời mời đã hết hạn hoặc đã thu hồi.',
+      });
+    }
+    await query(
+      `DELETE FROM public.white_label_invitations WHERE id = $1 AND site_id = $2`,
+      [req.params.invitationId, req.params.id],
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_archived', {
+      email: current.email,
+      previousStatus: isExpired ? 'expired' : current.status,
+    });
+    return res.json({ ok: true, data: { id: current.id, archived: true } });
   } catch (err) { return next(err); }
 });
 
 router.post('/sites/:id/members/:memberId/revoke', async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
-    return res.status(400).json({ ok: false, error: 'invalid_request' });
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
   }
   try {
     const updated = await query<{ id: string; user_id: string }>(
@@ -280,7 +350,9 @@ router.post('/sites/:id/members/:memberId/revoke', async (req, res, next) => {
        RETURNING id, user_id`,
       [req.params.memberId, req.params.id],
     );
-    if (!updated.rows.length) return res.status(404).json({ ok: false, error: 'member_not_found' });
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: 'member_not_found', message: 'Không tìm thấy quyền truy cập đang hoạt động.' });
+    }
 
     const userId = updated.rows[0].user_id;
     const otherActive = await query(
@@ -300,6 +372,37 @@ router.post('/sites/:id/members/:memberId/revoke', async (req, res, next) => {
     });
 
     return res.json({ ok: true, data: { id: updated.rows[0].id, status: 'revoked' } });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/members/:memberId/restore', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
+  }
+  try {
+    const updated = await query<{ id: string; user_id: string }>(
+      `UPDATE public.white_label_site_members
+       SET status = 'active', revoked_at = NULL, updated_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'revoked'
+       RETURNING id, user_id`,
+      [req.params.memberId, req.params.id],
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: 'member_not_found', message: 'Không tìm thấy quyền truy cập đã thu hồi để khôi phục.' });
+    }
+
+    const userId = updated.rows[0].user_id;
+    await query(
+      `UPDATE public.users SET disabled = false, status = 'approved' WHERE id = $1 AND role = 'partner'`,
+      [userId],
+    );
+
+    const userRow = await query<{ email: string }>('SELECT email FROM public.users WHERE id = $1 LIMIT 1', [userId]);
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'access_restored', {
+      email: userRow.rows[0]?.email || '',
+    });
+
+    return res.json({ ok: true, data: { id: updated.rows[0].id, status: 'active' } });
   } catch (err) { return next(err); }
 });
 

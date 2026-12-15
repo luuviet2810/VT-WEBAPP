@@ -9244,6 +9244,117 @@ var vehicleRequests_routes_default = router15;
 import { Router as Router16 } from "npm:express@4.21.2";
 import { createHash, randomBytes } from "node:crypto";
 import { z as z6 } from "npm:zod@4.6.7";
+
+// gara-bot-server/src/services/gmail.service.ts
+function getGmailOAuthConfig() {
+  const clientId = (process.env.GMAIL_OAUTH_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.GMAIL_OAUTH_CLIENT_SECRET || "").trim();
+  const refreshToken = (process.env.GMAIL_OAUTH_REFRESH_TOKEN || "").trim();
+  const sender = (process.env.GMAIL_SENDER_EMAIL || "luuviet2810@gmail.com").trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    return null;
+  }
+  return { clientId, clientSecret, refreshToken, sender };
+}
+function isGmailOAuthConfigured() {
+  return getGmailOAuthConfig() !== null;
+}
+function toBase64Url(input) {
+  const bytes = new TextEncoder().encode(input);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function encodeMimeSubject(subject) {
+  const bytes = new TextEncoder().encode(subject);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return `=?UTF-8?B?${btoa(binary)}?=`;
+}
+function escapeHtml(text2) {
+  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function buildInvitationUrl(invitePath) {
+  const baseUrl = (process.env.ADMIN_WEB_URL || config.frontendUrl || "https://admin-vtauto.vercel.app").replace(/\/+$/, "");
+  return `${baseUrl}${invitePath}`;
+}
+async function sendPartnerInvitationEmail(input) {
+  const oauth = getGmailOAuthConfig();
+  if (!oauth) {
+    return { status: "manual", reason: "not_configured" };
+  }
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error("gmail_timeout")), 12e3);
+  try {
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: oauth.clientId,
+        client_secret: oauth.clientSecret,
+        refresh_token: oauth.refreshToken,
+        grant_type: "refresh_token"
+      }).toString(),
+      signal: ac.signal
+    });
+    if (!tokenRes.ok) {
+      return { status: "failed", sender: oauth.sender, error: `oauth_token_http_${tokenRes.status}` };
+    }
+    const tokenJson = await tokenRes.json();
+    if (!tokenJson.access_token) {
+      return { status: "failed", sender: oauth.sender, error: "oauth_missing_access_token" };
+    }
+    const safeSite = escapeHtml(input.siteName);
+    const safeUrl = escapeHtml(input.inviteUrl);
+    const subject = `L\u1EDDi m\u1EDDi qu\u1EA3n l\xFD website \u0111\u1ED1i t\xE1c: ${input.siteName}`;
+    const htmlBody = [
+      '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">',
+      `<h2 style="margin-bottom:8px">L\u1EDDi m\u1EDDi qu\u1EA3n l\xFD website ${safeSite}</h2>`,
+      `<p>B\u1EA1n \u0111\u01B0\u1EE3c m\u1EDDi l\xE0m ng\u01B0\u1EDDi qu\u1EA3n l\xFD th\u01B0\u01A1ng hi\u1EC7u cho website <strong>${safeSite}</strong>.</p>`,
+      "<p>Nh\u1EA5n v\xE0o li\xEAn k\u1EBFt m\u1ED9t l\u1EA7n b\xEAn d\u01B0\u1EDBi \u0111\u1EC3 k\xEDch ho\u1EA1t t\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c v\xE0 truy c\u1EADp c\u1ED5ng qu\u1EA3n l\xFD:</p>",
+      `<p style="margin:20px 0"><a href="${safeUrl}" style="display:inline-block;background:#1f59a8;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">K\xEDch ho\u1EA1t t\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c</a></p>`,
+      `<p style="font-size:12px;color:#475569">Li\xEAn k\u1EBFt c\xF3 hi\u1EC7u l\u1EF1c trong ${input.expiresHours} gi\u1EDD. N\u1EBFu n\xFAt kh\xF4ng ho\u1EA1t \u0111\u1ED9ng, h\xE3y sao ch\xE9p \u0111\u01B0\u1EDDng d\u1EABn sau:<br/>${safeUrl}</p>`,
+      "</div>"
+    ].join("");
+    const rawMime = [
+      `From: ${oauth.sender}`,
+      `To: ${input.to}`,
+      `Subject: ${encodeMimeSubject(subject)}`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/html; charset=UTF-8",
+      "",
+      htmlBody
+    ].join("\r\n");
+    const sendRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenJson.access_token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ raw: toBase64Url(rawMime) }),
+      signal: ac.signal
+    });
+    if (!sendRes.ok) {
+      return { status: "failed", sender: oauth.sender, error: `gmail_send_http_${sendRes.status}` };
+    }
+    const sendJson = await sendRes.json();
+    return { status: "sent", sender: oauth.sender, messageId: sendJson.id };
+  } catch (err) {
+    return {
+      status: "failed",
+      sender: oauth.sender,
+      error: err instanceof Error ? err.message : "gmail_send_failed"
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// gara-bot-server/src/routes/branding.routes.ts
 var router16 = Router16();
 var INVITE_TTL_HOURS = 72;
 var siteSchema = z6.object({
@@ -9354,7 +9465,8 @@ router16.get("/sites/:id/managers", async (req, res, next) => {
       data: {
         invitations: invitations.rows,
         members: members.rows,
-        activityLogs: activityLogs.rows
+        activityLogs: activityLogs.rows,
+        emailConfigured: isGmailOAuthConfigured()
       }
     });
   } catch (err) {
@@ -9397,13 +9509,20 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_created", { email });
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendPartnerInvitationEmail({
+      to: email,
+      siteName: siteCheck.rows[0].name,
+      inviteUrl: buildInvitationUrl(invitePath),
+      expiresHours: INVITE_TTL_HOURS
+    });
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: "manual"
+        emailDelivery: delivery.status,
+        ...delivery.status === "failed" ? { emailError: delivery.error } : {}
       }
     });
   } catch (err) {
@@ -9412,18 +9531,22 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
 });
 router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
-    return res.status(400).json({ ok: false, error: "invalid_request" });
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
   }
   try {
     const existing = await query(
-      `SELECT id, email, status FROM public.white_label_invitations
-       WHERE id = $1 AND site_id = $2
+      `SELECT i.id, i.email, i.status, s.name AS site_name
+       FROM public.white_label_invitations i
+       JOIN public.white_label_sites s ON s.id = i.site_id
+       WHERE i.id = $1 AND i.site_id = $2
        LIMIT 1`,
       [req.params.invitationId, req.params.id]
     );
-    if (!existing.rows.length) return res.status(404).json({ ok: false, error: "invitation_not_found" });
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: "invitation_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y l\u1EDDi m\u1EDDi n\xE0y." });
+    }
     if (existing.rows[0].status === "accepted") {
-      return res.status(409).json({ ok: false, error: "invitation_already_accepted" });
+      return res.status(409).json({ ok: false, error: "invitation_already_accepted", message: "L\u1EDDi m\u1EDDi n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c \u0111\u1ED1i t\xE1c ch\u1EA5p nh\u1EADn." });
     }
     const email = existing.rows[0].email;
     await query(
@@ -9443,13 +9566,20 @@ router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, ne
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_resent", { email });
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendPartnerInvitationEmail({
+      to: email,
+      siteName: existing.rows[0].site_name,
+      inviteUrl: buildInvitationUrl(invitePath),
+      expiresHours: INVITE_TTL_HOURS
+    });
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: "manual"
+        emailDelivery: delivery.status,
+        ...delivery.status === "failed" ? { emailError: delivery.error } : {}
       }
     });
   } catch (err) {
@@ -9458,28 +9588,75 @@ router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, ne
 });
 router16.post("/sites/:id/invitations/:invitationId/revoke", async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
-    return res.status(400).json({ ok: false, error: "invalid_request" });
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
   }
   try {
+    const existing = await query(
+      `SELECT id, email, status FROM public.white_label_invitations WHERE id = $1 AND site_id = $2 LIMIT 1`,
+      [req.params.invitationId, req.params.id]
+    );
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: "invitation_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y l\u1EDDi m\u1EDDi n\xE0y. Danh s\xE1ch s\u1EBD \u0111\u01B0\u1EE3c l\xE0m m\u1EDBi." });
+    }
+    const current = existing.rows[0];
+    if (current.status === "accepted") {
+      return res.status(409).json({ ok: false, error: "invitation_already_accepted", message: "L\u1EDDi m\u1EDDi n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c \u0111\u1ED1i t\xE1c ch\u1EA5p nh\u1EADn n\xEAn kh\xF4ng th\u1EC3 thu h\u1ED3i." });
+    }
+    if (current.status === "revoked") {
+      return res.json({ ok: true, data: { id: current.id, email: current.email, status: "revoked" } });
+    }
     const updated = await query(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE id = $1 AND site_id = $2 AND status = 'pending'
+       WHERE id = $1 AND site_id = $2
        RETURNING id, email`,
       [req.params.invitationId, req.params.id]
     );
-    if (!updated.rows.length) return res.status(404).json({ ok: false, error: "invitation_not_found" });
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_revoked", {
       email: updated.rows[0].email
     });
-    return res.json({ ok: true, data: updated.rows[0] });
+    return res.json({ ok: true, data: { ...updated.rows[0], status: "revoked" } });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/invitations/:invitationId/archive", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  try {
+    const existing = await query(
+      `SELECT id, email, status, expires_at FROM public.white_label_invitations WHERE id = $1 AND site_id = $2 LIMIT 1`,
+      [req.params.invitationId, req.params.id]
+    );
+    if (!existing.rows.length) {
+      return res.status(404).json({ ok: false, error: "invitation_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y l\u1EDDi m\u1EDDi n\xE0y." });
+    }
+    const current = existing.rows[0];
+    const isExpired = current.status === "pending" && new Date(current.expires_at).getTime() <= Date.now();
+    if (!["expired", "revoked"].includes(current.status) && !isExpired) {
+      return res.status(409).json({
+        ok: false,
+        error: "invitation_not_archivable",
+        message: "Ch\u1EC9 c\xF3 th\u1EC3 l\u01B0u tr\u1EEF l\u1EDDi m\u1EDDi \u0111\xE3 h\u1EBFt h\u1EA1n ho\u1EB7c \u0111\xE3 thu h\u1ED3i."
+      });
+    }
+    await query(
+      `DELETE FROM public.white_label_invitations WHERE id = $1 AND site_id = $2`,
+      [req.params.invitationId, req.params.id]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_archived", {
+      email: current.email,
+      previousStatus: isExpired ? "expired" : current.status
+    });
+    return res.json({ ok: true, data: { id: current.id, archived: true } });
   } catch (err) {
     return next(err);
   }
 });
 router16.post("/sites/:id/members/:memberId/revoke", async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
-    return res.status(400).json({ ok: false, error: "invalid_request" });
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
   }
   try {
     const updated = await query(
@@ -9489,7 +9666,9 @@ router16.post("/sites/:id/members/:memberId/revoke", async (req, res, next) => {
        RETURNING id, user_id`,
       [req.params.memberId, req.params.id]
     );
-    if (!updated.rows.length) return res.status(404).json({ ok: false, error: "member_not_found" });
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: "member_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y quy\u1EC1n truy c\u1EADp \u0111ang ho\u1EA1t \u0111\u1ED9ng." });
+    }
     const userId = updated.rows[0].user_id;
     const otherActive = await query(
       `SELECT 1 FROM public.white_label_site_members WHERE user_id = $1 AND status = 'active' LIMIT 1`,
@@ -9506,6 +9685,35 @@ router16.post("/sites/:id/members/:memberId/revoke", async (req, res, next) => {
       email: userRow.rows[0]?.email || ""
     });
     return res.json({ ok: true, data: { id: updated.rows[0].id, status: "revoked" } });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/members/:memberId/restore", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  try {
+    const updated = await query(
+      `UPDATE public.white_label_site_members
+       SET status = 'active', revoked_at = NULL, updated_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'revoked'
+       RETURNING id, user_id`,
+      [req.params.memberId, req.params.id]
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: "member_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y quy\u1EC1n truy c\u1EADp \u0111\xE3 thu h\u1ED3i \u0111\u1EC3 kh\xF4i ph\u1EE5c." });
+    }
+    const userId = updated.rows[0].user_id;
+    await query(
+      `UPDATE public.users SET disabled = false, status = 'approved' WHERE id = $1 AND role = 'partner'`,
+      [userId]
+    );
+    const userRow = await query("SELECT email FROM public.users WHERE id = $1 LIMIT 1", [userId]);
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "access_restored", {
+      email: userRow.rows[0]?.email || ""
+    });
+    return res.json({ ok: true, data: { id: updated.rows[0].id, status: "active" } });
   } catch (err) {
     return next(err);
   }
@@ -10487,16 +10695,16 @@ import { Router as Router21 } from "npm:express@4.21.2";
 import { timingSafeEqual } from "node:crypto";
 var router20 = Router21();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
-var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var escapeHtml2 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function displayDate(v) {
   const m = String(v ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "Ch\u01B0a c\u1EADp nh\u1EADt";
 }
 function carName(v) {
-  return escapeHtml(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
+  return escapeHtml2(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
 }
 function plate(v) {
-  return escapeHtml(String(v.plate || "Ch\u01B0a c\xF3 bi\u1EC3n s\u1ED1").slice(0, 40));
+  return escapeHtml2(String(v.plate || "Ch\u01B0a c\xF3 bi\u1EC3n s\u1ED1").slice(0, 40));
 }
 function adminLink(id) {
   return { text: "M\u1EDF h\u1ED3 s\u01A1 xe", url: `${(env("ADMIN_WEB_URL") || "https://admin-vtauto.vercel.app").replace(/\/$/, "")}/xe/${encodeURIComponent(id)}` };
@@ -10532,7 +10740,7 @@ async function answerQuery(text2, db = query, callback) {
 \uC131\uB2A5: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] } : { text: "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe \u0111ang qu\u1EA3n l\xFD." };
   }
   if (callback && !pageMatch) return { text: "L\u1EF1a ch\u1ECDn kh\xF4ng h\u1EE3p l\u1EC7." };
-  if (intent.type === "help") return { text: escapeHtml(help) };
+  if (intent.type === "help") return { text: escapeHtml2(help) };
   if (intent.type === "count") {
     const result2 = await db("SELECT count(*)::int AS count FROM vehicles WHERE status <> 'sold'");
     return { text: `<b>\u{1F698} XE \u0110ANG QU\u1EA2N L\xDD</b>
@@ -10579,13 +10787,13 @@ ${result2.rows.slice(0, 10).map((v, i) => `${i + 1}. <b>${carName(v)} \xB7 ${pla
   const label = column === "registration_expiry_date" ? "\u0110\u0102NG KI\u1EC2M" : "\uC131\uB2A5";
   const title = intent.period === "expired" ? "\u0110\xC3 H\u1EBET H\u1EA0N" : "S\u1EAEP H\u1EBET H\u1EA0N";
   const rows = result.rows.map((v, i) => `${(current - 1) * 10 + i + 1}. <b>${carName(v)} \xB7 ${plate(v)}</b>
-H\u1EA1n ${escapeHtml(label)}: ${displayDate(v.expiry)}
+H\u1EA1n ${escapeHtml2(label)}: ${displayDate(v.expiry)}
 ${Number(v.days_overdue) > 0 ? `Qu\xE1 h\u1EA1n ${Number(v.days_overdue)} ng\xE0y` : Number(v.days_overdue) === 0 ? "H\u1EBFt h\u1EA1n h\xF4m nay" : `C\xF2n ${-Number(v.days_overdue)} ng\xE0y`}`);
   const code = `exp:${column === "registration_expiry_date" ? "r" : "s"}:${intent.period === "expired" ? "e" : "u"}:${intent.all ? "1" : "0"}`;
   const nav = [];
   if (current > 1) nav.push({ text: "\u2039 Tr\u01B0\u1EDBc", callback_data: `${code}:${current - 1}` });
   if (current < maxPage) nav.push({ text: "Sau \u203A", callback_data: `${code}:${current + 1}` });
-  return { text: `<b>\u{1F4CB} ${escapeHtml(label)} ${title}</b>
+  return { text: `<b>\u{1F4CB} ${escapeHtml2(label)} ${title}</b>
 T\u1ED5ng: ${total} xe \xB7 Trang ${current}/${maxPage}${intent.all ? " \xB7 M\u1ECDi tr\u1EA1ng th\xE1i" : " \xB7 \u0110ang qu\u1EA3n l\xFD"}${rows.length ? `
 
 ${rows.join("\n\n")}` : "\n\nKh\xF4ng c\xF3 xe ph\xF9 h\u1EE3p."}`, buttons: [...result.rows.map((v, i) => [{ ...adminLink(String(v.id)), text: `M\u1EDF xe ${(current - 1) * 10 + i + 1}` }]), ...nav.length ? [nav] : []] };

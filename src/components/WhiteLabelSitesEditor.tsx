@@ -126,10 +126,27 @@ const ACTION_LABELS: Record<string, string> = {
   invitation_resent: 'Đã gửi lại lời mời đối tác',
   invitation_accepted: 'Đối tác đã chấp nhận lời mời',
   invitation_revoked: 'Đã thu hồi lời mời',
+  invitation_archived: 'Đã lưu trữ lời mời',
   access_revoked: 'Đã thu hồi quyền truy cập đối tác',
+  access_restored: 'Đã khôi phục quyền truy cập đối tác',
   branding_updated: 'Đã cập nhật thương hiệu website',
   asset_uploaded: 'Đã tải lên hình ảnh thương hiệu',
   preview_opened: 'Đã mở xem trước website',
+}
+
+function formatManagerApiError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : ''
+  if (!raw) return fallback
+  const map: Record<string, string> = {
+    invitation_not_found: 'Không tìm thấy lời mời này. Danh sách đã được làm mới.',
+    invitation_already_accepted: 'Lời mời này đã được đối tác chấp nhận.',
+    invitation_not_archivable: 'Chỉ có thể lưu trữ lời mời đã hết hạn hoặc đã thu hồi.',
+    member_not_found: 'Không tìm thấy thành viên hoặc quyền truy cập này.',
+    email_belongs_to_staff_or_admin: 'Email này đang thuộc tài khoản Admin/Staff nội bộ. Vui lòng dùng email riêng cho đối tác.',
+    invalid_email: 'Địa chỉ email không hợp lệ.',
+    invalid_request: 'Yêu cầu không hợp lệ. Vui lòng tải lại trang và thử lại.',
+  }
+  return map[raw] || raw
 }
 
 function str(v: unknown): string {
@@ -957,6 +974,8 @@ export function BrandingCmsEditor({
 function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [inviteEmail, setInviteEmail] = useState('')
   const [latestInviteLink, setLatestInviteLink] = useState('')
+  const [deliveryNotice, setDeliveryNotice] = useState<{ kind: 'success' | 'info' | 'warning'; text: string } | null>(null)
+  const [emailConfigured, setEmailConfigured] = useState(false)
   const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -964,6 +983,13 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [invitations, setInvitations] = useState<InvitationRow[]>([])
   const [members, setMembers] = useState<MemberRow[]>([])
   const [activityLogs, setActivityLogs] = useState<ActivityRow[]>([])
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    tone: 'danger' | 'primary'
+    run: () => Promise<void>
+  } | null>(null)
 
   const loadManagers = useCallback(async () => {
     setLoading(true)
@@ -973,12 +999,14 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
         invitations: InvitationRow[]
         members: MemberRow[]
         activityLogs: ActivityRow[]
+        emailConfigured?: boolean
       }>(`/api/branding/sites/${encodeURIComponent(siteId)}/managers`)
       setInvitations(data.invitations || [])
       setMembers(data.members || [])
       setActivityLogs(data.activityLogs || [])
+      setEmailConfigured(Boolean(data.emailConfigured))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh sách người quản lý website.')
+      setError(formatManagerApiError(err, 'Không thể tải danh sách người quản lý website.'))
     } finally {
       setLoading(false)
     }
@@ -986,6 +1014,11 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
 
   useEffect(() => {
     setLatestInviteLink('')
+    setDeliveryNotice(null)
+    setConfirmAction(null)
+    setInvitations([])
+    setMembers([])
+    setActivityLogs([])
     void loadManagers()
   }, [loadManagers])
 
@@ -995,32 +1028,47 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     if (!email) return
     setBusy(true)
     setError(null)
+    setDeliveryNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string }>(
+      const res = await apiPost<{ invitePath: string; emailDelivery?: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
         { email },
       )
       setInviteEmail('')
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
+      if (res.emailDelivery === 'sent') {
+        setDeliveryNotice({ kind: 'success', text: `Đã gửi email mời tự động tới ${email}.` })
+      } else if (res.emailDelivery === 'failed') {
+        setDeliveryNotice({ kind: 'warning', text: `Gửi email tự động thất bại. Vui lòng sao chép liên kết bên dưới gửi trực tiếp cho ${email}.` })
+      } else {
+        setDeliveryNotice({ kind: 'info', text: `Đã tạo liên kết mời một lần cho ${email}.` })
+      }
       await loadManagers()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tạo lời mời đối tác.')
+      setError(formatManagerApiError(err, 'Không thể tạo lời mời đối tác.'))
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleResendInvitation(invitationId: string) {
+  async function handleResendInvitation(invitationId: string, email: string) {
     setBusy(true)
     setError(null)
+    setDeliveryNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string }>(
+      const res = await apiPost<{ invitePath: string; emailDelivery?: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
       )
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
+      if (res.emailDelivery === 'sent') {
+        setDeliveryNotice({ kind: 'success', text: `Đã gửi lại email mời tới ${email}. Liên kết cũ đã bị vô hiệu hóa.` })
+      } else {
+        setDeliveryNotice({ kind: 'info', text: `Đã tạo liên kết mời mới cho ${email}. Liên kết cũ đã bị vô hiệu hóa.` })
+      }
       await loadManagers()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể gửi lại lời mời.')
+      setError(formatManagerApiError(err, 'Không thể gửi lại lời mời.'))
+      await loadManagers()
     } finally {
       setBusy(false)
     }
@@ -1037,7 +1085,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     }
   }
 
-  async function handleRevokeInvitation(invitationId: string) {
+  async function runRevokeInvitation(invitationId: string) {
     setBusy(true)
     setError(null)
     try {
@@ -1046,13 +1094,30 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
       )
       await loadManagers()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể thu hồi lời mời.')
+      setError(formatManagerApiError(err, 'Không thể thu hồi lời mời.'))
+      await loadManagers()
     } finally {
       setBusy(false)
     }
   }
 
-  async function handleRevokeMember(memberId: string) {
+  async function handleArchiveInvitation(invitationId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiPost(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/archive`,
+      )
+      await loadManagers()
+    } catch (err) {
+      setError(formatManagerApiError(err, 'Không thể lưu trữ lời mời.'))
+      await loadManagers()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runRevokeMember(memberId: string) {
     setBusy(true)
     setError(null)
     try {
@@ -1061,7 +1126,24 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
       )
       await loadManagers()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể thu hồi quyền truy cập.')
+      setError(formatManagerApiError(err, 'Không thể thu hồi quyền truy cập.'))
+      await loadManagers()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runRestoreMember(memberId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiPost(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/members/${encodeURIComponent(memberId)}/restore`,
+      )
+      await loadManagers()
+    } catch (err) {
+      setError(formatManagerApiError(err, 'Không thể khôi phục quyền truy cập.'))
+      await loadManagers()
     } finally {
       setBusy(false)
     }
@@ -1088,6 +1170,21 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
         </div>
       )}
 
+      {deliveryNotice && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+            deliveryNotice.kind === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : deliveryNotice.kind === 'warning'
+                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                : 'border-sky-200 bg-sky-50 text-sky-800'
+          }`}
+        >
+          <Check size={15} className="shrink-0" />
+          {deliveryNotice.text}
+        </div>
+      )}
+
       <form onSubmit={handleInvite} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
         <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
           <MailPlus size={16} className="text-brand-600" />
@@ -1109,7 +1206,9 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Chưa cấu hình máy chủ gửi email tự động; hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) để bạn sao chép và gửi trực tiếp cho đối tác.
+          {emailConfigured
+            ? 'Email mời tự động qua Gmail OAuth 2.0 (luuviet2810@gmail.com) đang được kích hoạt. Liên kết mời có hiệu lực 72 giờ.'
+            : 'Chưa cấu hình Gmail OAuth 2.0 trên máy chủ; hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) để bạn sao chép và gửi trực tiếp cho đối tác.'}
         </p>
 
         {latestInviteLink && (
@@ -1131,6 +1230,39 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           </div>
         )}
       </form>
+
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 shadow-sm"
+        >
+          <div className="text-sm font-bold text-slate-900">{confirmAction.title}</div>
+          <p className="mt-1 text-xs text-slate-600">{confirmAction.description}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const fn = confirmAction.run
+                setConfirmAction(null)
+                void fn()
+              }}
+              className={confirmAction.tone === 'danger' ? 'btn-danger !min-h-[34px] !px-3 !py-1.5 text-xs' : 'btn-primary !min-h-[34px] !px-3 !py-1.5 text-xs'}
+            >
+              {confirmAction.confirmLabel}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmAction(null)}
+              className="btn-secondary !min-h-[34px] !px-3 !py-1.5 text-xs"
+            >
+              Hủy
+            </button>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex items-center gap-2 py-3 text-xs text-slate-500">
@@ -1160,7 +1292,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                           Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}>
                           {meta.label}
                         </span>
@@ -1168,7 +1300,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void handleResendInvitation(inv.id)}
+                            onClick={() => void handleResendInvitation(inv.id, inv.email)}
                             className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
                             title="Tạo liên kết mới và thu hồi liên kết cũ"
                           >
@@ -1180,10 +1312,29 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void handleRevokeInvitation(inv.id)}
+                            onClick={() =>
+                              setConfirmAction({
+                                title: 'Thu hồi lời mời đối tác?',
+                                description: `Liên kết mời gửi tới ${inv.email} sẽ bị vô hiệu hóa ngay lập tức.`,
+                                confirmLabel: 'Xác nhận thu hồi',
+                                tone: 'danger',
+                                run: () => runRevokeInvitation(inv.id),
+                              })
+                            }
                             className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
                           >
                             Thu hồi
+                          </button>
+                        )}
+                        {(inv.status === 'expired' || inv.status === 'revoked') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleArchiveInvitation(inv.id)}
+                            className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
+                            title="Ẩn lời mời khỏi danh sách hiển thị (vẫn giữ lịch sử hoạt động)"
+                          >
+                            Lưu trữ
                           </button>
                         )}
                       </div>
@@ -1221,15 +1372,41 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                       >
                         {m.status === 'active' ? 'Đang hoạt động' : 'Đã thu hồi'}
                       </span>
-                      {m.status === 'active' && (
+                      {m.status === 'active' ? (
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => void handleRevokeMember(m.id)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Thu hồi quyền truy cập website?',
+                              description: `Đối tác ${m.user_email} sẽ mất quyền chỉnh sửa và xem trước website này ngay lập tức. Dữ liệu website và hình ảnh vẫn được giữ nguyên.`,
+                              confirmLabel: 'Xác nhận thu hồi quyền',
+                              tone: 'danger',
+                              run: () => runRevokeMember(m.id),
+                            })
+                          }
                           className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
                         >
                           <ShieldBan size={12} />
                           Thu hồi quyền
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Khôi phục quyền truy cập website?',
+                              description: `Cấp lại quyền quản lý website này cho đối tác ${m.user_email}.`,
+                              confirmLabel: 'Xác nhận khôi phục',
+                              tone: 'primary',
+                              run: () => runRestoreMember(m.id),
+                            })
+                          }
+                          className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                        >
+                          <RotateCw size={12} />
+                          Khôi phục quyền
                         </button>
                       )}
                     </div>
