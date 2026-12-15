@@ -103,7 +103,7 @@ export async function apiClient<T = any>(endpoint: string, init?: ApiRequestInit
   }
 
   const controller = new AbortController()
-  const timeoutMs = init?.timeoutMs ?? 20000
+  const timeoutMs = init?.timeoutMs ?? 45000
   let timedOut = false
   const timeoutId = setTimeout(() => {
     timedOut = true

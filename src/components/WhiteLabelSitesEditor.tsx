@@ -443,8 +443,8 @@ function Editor() {
     try {
       const saved =
         selected === 'new'
-          ? await apiPost<Site>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 15000 })
-          : await apiPut<Site>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 15000 })
+          ? await apiPost<Site>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 20000 })
+          : await apiPut<Site>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 20000 })
       setSites((current) =>
         [...current.filter((s) => String(s.id) !== String(saved.id)), saved].sort(
           (a, b) => Number(a.id) - Number(b.id),
@@ -489,7 +489,7 @@ function Editor() {
         headers: { 'Content-Type': file.type },
         body: file,
         signal: controller.signal,
-        timeoutMs: 15000,
+        timeoutMs: 25000,
       })
       updateField(field, `${getApiBaseUrl()}${result.path}`)
       setFeedback({ kind: 'success', text: 'Đã tải ảnh lên. Nhấn "Lưu thay đổi" để áp dụng.' })
@@ -535,7 +535,7 @@ function Editor() {
       const { token } = await apiPost<{ token: string }>(
         `/api/preview/sites/${encodeURIComponent(targetId)}/token`,
         undefined,
-        { signal: controller.signal, timeoutMs: 15000 },
+        { signal: controller.signal, timeoutMs: 20000 },
       )
       tabWindow.location.replace(`${window.location.origin}/?mode=public#preview=${encodeURIComponent(token)}`)
     } catch (err) {
