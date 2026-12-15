@@ -2,6 +2,10 @@
 
 Before modifying this repository, read `docs/CODING_RULES.md` and the Customer architecture invariant in `docs/PROJECT_CONTEXT.md`. The shared Customer application invariant applies to every coding agent: VT AUTO and all partners share one Customer deployment, UI and business logic; only the listed branding configuration and security-driven restrictions may differ. Never duplicate vehicle data or images. Keep T-auto private and preserve branding data on routine rollback. Follow `docs/white-label-rollout.md` for deployment gates; Origin is not authentication.
 
+## Production Architecture
+- **Official stack:** Supabase Edge Function `vtauto-api`, Supabase PostgreSQL (`yagemqvxkgowmjemzxzo`), Vercel (`main`-only), and Cloudflare R2.
+- **Decommissioned:** Render and Neon are decommissioned. Never delete `gara-bot-server/` — it is required to build `supabase/functions/vtauto-api/index.ts`.
+
 ## Database & Migration Safeguards
 - Production Postgres is **Supabase (`yagemqvxkgowmjemzxzo`, `VT_DB_URL` / `TARGET_DATABASE_URL`)**; never target legacy Neon `DATABASE_URL`.
 - Production `public.users.id` is `UUID` and `public.users.role` is `enum public.user_role`. All migrations and local test schemas must match `UUID` + `user_role`.

@@ -983,6 +983,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [invitations, setInvitations] = useState<InvitationRow[]>([])
   const [members, setMembers] = useState<MemberRow[]>([])
   const [activityLogs, setActivityLogs] = useState<ActivityRow[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [confirmAction, setConfirmAction] = useState<{
     title: string
     description: string
@@ -1270,152 +1271,210 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           Đang tải danh sách quản lý...
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <div className="space-y-2.5">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-              <Clock size={14} />
-              Lời mời đã gửi ({invitations.length})
-            </h3>
-            {invitations.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
-                Chưa có lời mời nào.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {invitations.map((inv) => {
-                  const meta = INVITE_STATUS_META[inv.status]
-                  return (
-                    <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-slate-800">{inv.email}</div>
-                        <div className="mt-0.5 text-[11px] text-slate-400">
-                          Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
+        (() => {
+          const pendingInvitations = invitations.filter((inv) => inv.status === 'pending')
+          const historyInvitations = invitations.filter((inv) => inv.status !== 'pending')
+          return (
+            <div className="space-y-5">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="space-y-2.5">
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    <Clock size={14} />
+                    Lời mời đang chờ ({pendingInvitations.length})
+                  </h3>
+                  {pendingInvitations.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
+                      Không có lời mời nào đang chờ.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                      {pendingInvitations.map((inv) => (
+                        <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-slate-800">{inv.email}</div>
+                            <div className="mt-0.5 text-[11px] text-slate-400">
+                              Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${INVITE_STATUS_META.pending.badge}`}>
+                              {INVITE_STATUS_META.pending.label}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleResendInvitation(inv.id, inv.email)}
+                              className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
+                              title="Tạo liên kết mới và thu hồi liên kết cũ"
+                            >
+                              <RotateCw size={11} />
+                              Gửi lại
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Thu hồi lời mời đối tác?',
+                                  description: `Liên kết mời gửi tới ${inv.email} sẽ bị vô hiệu hóa ngay lập tức.`,
+                                  confirmLabel: 'Xác nhận thu hồi lời mời',
+                                  tone: 'danger',
+                                  run: () => runRevokeInvitation(inv.id),
+                                })
+                              }
+                              className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                            >
+                              Thu hồi lời mời
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}>
-                          {meta.label}
-                        </span>
-                        {(inv.status === 'pending' || inv.status === 'expired' || inv.status === 'revoked') && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleResendInvitation(inv.id, inv.email)}
-                            className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
-                            title="Tạo liên kết mới và thu hồi liên kết cũ"
-                          >
-                            <RotateCw size={11} />
-                            Gửi lại
-                          </button>
-                        )}
-                        {inv.status === 'pending' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              setConfirmAction({
-                                title: 'Thu hồi lời mời đối tác?',
-                                description: `Liên kết mời gửi tới ${inv.email} sẽ bị vô hiệu hóa ngay lập tức.`,
-                                confirmLabel: 'Xác nhận thu hồi',
-                                tone: 'danger',
-                                run: () => runRevokeInvitation(inv.id),
-                              })
-                            }
-                            className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
-                          >
-                            Thu hồi
-                          </button>
-                        )}
-                        {(inv.status === 'expired' || inv.status === 'revoked') && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleArchiveInvitation(inv.id)}
-                            className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
-                            title="Ẩn lời mời khỏi danh sách hiển thị (vẫn giữ lịch sử hoạt động)"
-                          >
-                            Lưu trữ
-                          </button>
-                        )}
-                      </div>
+                      ))}
                     </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+                  )}
+                </div>
 
-          <div className="space-y-2.5">
-            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-              <UserCheck size={14} />
-              Tài khoản đối tác ({members.length})
-            </h3>
-            {members.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
-                Chưa có đối tác nào nhận quyền quản lý.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {members.map((m) => (
-                  <div key={m.id} className="flex items-center justify-between gap-3 p-3">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium text-slate-800">{m.user_name}</div>
-                      <div className="truncate text-xs text-slate-500">{m.user_email}</div>
+                <div className="space-y-2.5">
+                  <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                    <UserCheck size={14} />
+                    Tài khoản đối tác ({members.length})
+                  </h3>
+                  {members.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
+                      Chưa có đối tác nào nhận quyền quản lý.
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                          m.status === 'active'
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'border-rose-200 bg-rose-50 text-rose-700'
-                        }`}
-                      >
-                        {m.status === 'active' ? 'Đang hoạt động' : 'Đã thu hồi'}
-                      </span>
-                      {m.status === 'active' ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmAction({
-                              title: 'Thu hồi quyền truy cập website?',
-                              description: `Đối tác ${m.user_email} sẽ mất quyền chỉnh sửa và xem trước website này ngay lập tức. Dữ liệu website và hình ảnh vẫn được giữ nguyên.`,
-                              confirmLabel: 'Xác nhận thu hồi quyền',
-                              tone: 'danger',
-                              run: () => runRevokeMember(m.id),
-                            })
-                          }
-                          className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
-                        >
-                          <ShieldBan size={12} />
-                          Thu hồi quyền
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmAction({
-                              title: 'Khôi phục quyền truy cập website?',
-                              description: `Cấp lại quyền quản lý website này cho đối tác ${m.user_email}.`,
-                              confirmLabel: 'Xác nhận khôi phục',
-                              tone: 'primary',
-                              run: () => runRestoreMember(m.id),
-                            })
-                          }
-                          className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
-                        >
-                          <RotateCw size={12} />
-                          Khôi phục quyền
-                        </button>
-                      )}
+                  ) : (
+                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                      {members.map((m) => (
+                        <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium text-slate-800">{m.user_email}</div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                                m.status === 'active'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-rose-200 bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {m.status === 'active' ? 'Đang hoạt động' : 'Đã thu hồi'}
+                            </span>
+                            {m.status === 'active' ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: 'Thu hồi quyền truy cập website?',
+                                    description: `Đối tác ${m.user_email} sẽ mất quyền chỉnh sửa và xem trước website này ngay lập tức. Dữ liệu website và hình ảnh vẫn được giữ nguyên.`,
+                                    confirmLabel: 'Xác nhận thu hồi quyền',
+                                    tone: 'danger',
+                                    run: () => runRevokeMember(m.id),
+                                  })
+                                }
+                                className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                              >
+                                <ShieldBan size={12} />
+                                Thu hồi quyền
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: 'Cấp lại quyền truy cập website?',
+                                    description: `Cấp lại quyền quản lý website này cho đối tác ${m.user_email}.`,
+                                    confirmLabel: 'Xác nhận cấp lại quyền',
+                                    tone: 'primary',
+                                    run: () => runRestoreMember(m.id),
+                                  })
+                                }
+                                className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                              >
+                                <RotateCw size={12} />
+                                Cấp lại quyền
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                ))}
+                  )}
+                </div>
               </div>
-            )}
-          </div>
-        </div>
+
+              {historyInvitations.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen((v) => !v)}
+                    aria-expanded={historyOpen}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  >
+                    <span>Lịch sử lời mời ({historyInvitations.length})</span>
+                    {historyOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                  </button>
+                  {historyOpen && (
+                    <div className="divide-y divide-slate-100 border-t border-slate-200 bg-white">
+                      {historyInvitations.map((inv) => {
+                        const meta = INVITE_STATUS_META[inv.status]
+                        return (
+                          <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-medium text-slate-800">{inv.email}</div>
+                              {inv.status === 'accepted' && inv.accepted_at && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  Đã chấp nhận: {new Date(inv.accepted_at).toLocaleString('vi-VN')}
+                                </div>
+                              )}
+                              {inv.status === 'revoked' && inv.revoked_at && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  Đã thu hồi: {new Date(inv.revoked_at).toLocaleString('vi-VN')}
+                                </div>
+                              )}
+                              {inv.status === 'expired' && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}>
+                                {meta.label}
+                              </span>
+                              {(inv.status === 'expired' || inv.status === 'revoked') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleResendInvitation(inv.id, inv.email)}
+                                    className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
+                                  >
+                                    <RotateCw size={11} />
+                                    Gửi lại
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleArchiveInvitation(inv.id)}
+                                    className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
+                                  >
+                                    Lưu trữ
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })()
       )}
 
       {!loading && (
