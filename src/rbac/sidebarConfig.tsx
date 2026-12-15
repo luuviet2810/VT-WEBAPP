@@ -50,6 +50,11 @@ export const SIDEBAR_CONFIG: Record<UserRole, SidebarConfig> = {
       { key: 'profile', label: 'Hồ sơ', icon: <User size={18} />, path: '/ho-so' },
     ],
   },
+
+  partner: {
+    top: [],
+    bottom: [],
+  },
 }
 
 // Get sidebar config for a role

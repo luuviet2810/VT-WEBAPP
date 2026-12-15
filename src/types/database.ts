@@ -13,7 +13,7 @@ export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 
 export type TaskStatus = 'todo' | 'doing' | 'done';
 
-export type UserRole = 'admin' | 'staff';
+export type UserRole = 'admin' | 'staff' | 'partner';
 
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'disabled';
 

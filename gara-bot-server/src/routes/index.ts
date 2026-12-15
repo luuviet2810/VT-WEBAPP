@@ -17,6 +17,7 @@ import vehicleRequestsRoutes from './vehicleRequests.routes.js';
 import brandingRoutes from './branding.routes.js';
 import brandingAssetRoutes from './branding-assets.routes.js';
 import previewRoutes from './preview.routes.js';
+import partnerRoutes from './partner.routes.js';
 
 const router = Router();
 
@@ -28,6 +29,7 @@ router.use('/api/public', publicRoutes);
 router.use('/api/branding', brandingRoutes);
 router.use('/api/branding-assets', brandingAssetRoutes);
 router.use('/api/preview', previewRoutes);
+router.use('/api/partner', partnerRoutes);
 router.use('/api/auth', authRoutes);
 router.use('/api/storage', storageRoutes);
 router.use('/api/positions', positionsRoutes);

@@ -13,7 +13,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: 'admin' | 'staff';
+  role: 'admin' | 'staff' | 'partner';
   status: 'pending' | 'approved' | 'rejected' | 'disabled';
   disabled: boolean;
   phone?: string | null;

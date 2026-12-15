@@ -347,7 +347,7 @@ export interface CheckSheet {
 
 // ====== AUTH TYPES ======
 
-export type UserRole = 'admin' | 'staff'
+export type UserRole = 'admin' | 'staff' | 'partner'
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'disabled'
 
 export interface User {

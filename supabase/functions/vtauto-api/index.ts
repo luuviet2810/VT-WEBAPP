@@ -54,7 +54,7 @@ import express from "npm:express@4.21.2";
 import cors from "npm:cors@2.8.5";
 
 // gara-bot-server/src/routes/index.ts
-import { Router as Router19 } from "npm:express@4.21.2";
+import { Router as Router20 } from "npm:express@4.21.2";
 
 // gara-bot-server/src/routes/health.routes.ts
 import { Router } from "npm:express@4.21.2";
@@ -9242,8 +9242,10 @@ var vehicleRequests_routes_default = router15;
 
 // gara-bot-server/src/routes/branding.routes.ts
 import { Router as Router16 } from "npm:express@4.21.2";
+import { createHash, randomBytes } from "node:crypto";
 import { z as z6 } from "npm:zod@4.6.7";
 var router16 = Router16();
+var INVITE_TTL_HOURS = 72;
 var siteSchema = z6.object({
   brand_key: z6.string().trim().min(1).max(120),
   origin: z6.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
@@ -9252,6 +9254,19 @@ var siteSchema = z6.object({
   status: z6.enum(["draft", "active", "disabled"]).optional(),
   branding: brandingSchema
 }).strict().refine((site) => (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active")));
+var inviteSchema = z6.object({
+  email: z6.string().trim().email().max(200)
+}).strict();
+function hashToken(rawToken) {
+  return createHash("sha256").update(rawToken).digest("hex");
+}
+async function logSiteActivity(siteId, actorUserId, actorEmail, action, details = {}) {
+  await query(
+    `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [siteId, actorUserId || null, actorEmail || null, action, JSON.stringify(details)]
+  );
+}
 router16.use(authenticateJwt, requireAdmin);
 router16.get("/sites", async (_req, res, next) => {
   try {
@@ -9268,7 +9283,10 @@ router16.post("/sites", async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
-    const result = await query("INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *", [brand_key, origin, name, status === "active", status, JSON.stringify(branding)]);
+    const result = await query(
+      "INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *",
+      [brand_key, origin, name, status === "active", status, JSON.stringify(branding)]
+    );
     return res.status(201).json({ ok: true, data: result.rows[0] });
   } catch (err) {
     if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
@@ -9281,11 +9299,214 @@ router16.put("/sites/:id", async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
-    const result = await query("UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *", [brand_key, origin, name, status === "active", status, JSON.stringify(branding), req.params.id]);
+    const result = await query(
+      "UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *",
+      [brand_key, origin, name, status === "active", status, JSON.stringify(branding), req.params.id]
+    );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
     return res.json({ ok: true, data: result.rows[0] });
   } catch (err) {
     if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
+    return next(err);
+  }
+});
+router16.get("/sites/:id/managers", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: "invalid_site" });
+  try {
+    const siteCheck = await query("SELECT id FROM public.white_label_sites WHERE id = $1", [req.params.id]);
+    if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'expired'
+       WHERE site_id = $1 AND status = 'pending' AND expires_at <= now()`,
+      [req.params.id]
+    );
+    const [invitations, members, activityLogs] = await Promise.all([
+      query(
+        `SELECT id, site_id, email, status, expires_at, accepted_at, revoked_at, created_at
+         FROM public.white_label_invitations
+         WHERE site_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [req.params.id]
+      ),
+      query(
+        `SELECT m.id, m.site_id, m.user_id, m.role, m.status, m.accepted_at, m.revoked_at, m.created_at,
+                u.name AS user_name, u.email AS user_email
+         FROM public.white_label_site_members m
+         JOIN public.users u ON u.id = m.user_id
+         WHERE m.site_id = $1
+         ORDER BY m.created_at DESC`,
+        [req.params.id]
+      ),
+      query(
+        `SELECT id, site_id, actor_email, action, details, created_at
+         FROM public.white_label_activity_logs
+         WHERE site_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [req.params.id]
+      )
+    ]);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      data: {
+        invitations: invitations.rows,
+        members: members.rows,
+        activityLogs: activityLogs.rows
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/invitations", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: "invalid_site" });
+  const parsed = inviteSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: "invalid_email" });
+  const email = parsed.data.email.toLowerCase();
+  try {
+    const siteCheck = await query("SELECT id, name FROM public.white_label_sites WHERE id = $1", [req.params.id]);
+    if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const existingNonPartner = await query(
+      "SELECT role FROM public.users WHERE lower(email) = $1 LIMIT 1",
+      [email]
+    );
+    if (existingNonPartner.rows.length && existingNonPartner.rows[0].role !== "partner") {
+      return res.status(409).json({
+        ok: false,
+        error: "email_belongs_to_staff_or_admin",
+        message: "Email n\xE0y \u0111ang thu\u1ED9c t\xE0i kho\u1EA3n Admin/Staff n\u1ED9i b\u1ED9. Vui l\xF2ng d\xF9ng email ri\xEAng cho \u0111\u1ED1i t\xE1c."
+      });
+    }
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+      [req.params.id, email]
+    );
+    const rawToken = randomBytes(32).toString("hex");
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1e3).toISOString();
+    const inserted = await query(
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, 'pending', $4, $5)
+       RETURNING id, site_id, email, status, expires_at, created_at`,
+      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_created", { email });
+    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(201).json({
+      ok: true,
+      data: {
+        invitation: inserted.rows[0],
+        invitePath,
+        emailDelivery: "manual"
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request" });
+  }
+  try {
+    const existing = await query(
+      `SELECT id, email, status FROM public.white_label_invitations
+       WHERE id = $1 AND site_id = $2
+       LIMIT 1`,
+      [req.params.invitationId, req.params.id]
+    );
+    if (!existing.rows.length) return res.status(404).json({ ok: false, error: "invitation_not_found" });
+    if (existing.rows[0].status === "accepted") {
+      return res.status(409).json({ ok: false, error: "invitation_already_accepted" });
+    }
+    const email = existing.rows[0].email;
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+      [req.params.id, email.toLowerCase()]
+    );
+    const rawToken = randomBytes(32).toString("hex");
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1e3).toISOString();
+    const inserted = await query(
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, 'pending', $4, $5)
+       RETURNING id, site_id, email, status, expires_at, created_at`,
+      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_resent", { email });
+    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(201).json({
+      ok: true,
+      data: {
+        invitation: inserted.rows[0],
+        invitePath,
+        emailDelivery: "manual"
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/invitations/:invitationId/revoke", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request" });
+  }
+  try {
+    const updated = await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'pending'
+       RETURNING id, email`,
+      [req.params.invitationId, req.params.id]
+    );
+    if (!updated.rows.length) return res.status(404).json({ ok: false, error: "invitation_not_found" });
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_revoked", {
+      email: updated.rows[0].email
+    });
+    return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/members/:memberId/revoke", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request" });
+  }
+  try {
+    const updated = await query(
+      `UPDATE public.white_label_site_members
+       SET status = 'revoked', revoked_at = now(), updated_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'active'
+       RETURNING id, user_id`,
+      [req.params.memberId, req.params.id]
+    );
+    if (!updated.rows.length) return res.status(404).json({ ok: false, error: "member_not_found" });
+    const userId = updated.rows[0].user_id;
+    const otherActive = await query(
+      `SELECT 1 FROM public.white_label_site_members WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+      [userId]
+    );
+    if (!otherActive.rows.length) {
+      await query(
+        `UPDATE public.users SET disabled = true WHERE id = $1 AND role = 'partner'`,
+        [userId]
+      );
+    }
+    const userRow = await query("SELECT email FROM public.users WHERE id = $1 LIMIT 1", [userId]);
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "access_revoked", {
+      email: userRow.rows[0]?.email || ""
+    });
+    return res.json({ ok: true, data: { id: updated.rows[0].id, status: "revoked" } });
+  } catch (err) {
     return next(err);
   }
 });
@@ -9326,8 +9547,8 @@ function detectBrandingImage(data) {
 function createBrandingAssetsRouter(deps) {
   const r2TimeoutMs = deps.r2TimeoutMs ?? R2_TIMEOUT_MS;
   const backendDeadlineMs = deps.backendDeadlineMs ?? BACKEND_DEADLINE_MS;
-  const router20 = Router17();
-  router20.post("/presigned-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
+  const router21 = Router17();
+  router21.post("/presigned-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
     if (!deps.configured()) {
       return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
     }
@@ -9357,7 +9578,7 @@ function createBrandingAssetsRouter(deps) {
       return next(err);
     }
   });
-  router20.post("/confirm-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
+  router21.post("/confirm-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
     if (!deps.configured()) {
       return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
     }
@@ -9417,7 +9638,7 @@ function createBrandingAssetsRouter(deps) {
     }
   });
   if (deps.put) {
-    router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
+    router21.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
       if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
       if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image", message: "D\u1EEF li\u1EC7u \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7." });
       const ext = detectBrandingImage(req.body);
@@ -9487,18 +9708,18 @@ function createBrandingAssetsRouter(deps) {
       clearTimeout(timer);
     }
   }
-  router20.get("/:scope/:file", async (req, res, next) => {
+  router21.get("/:scope/:file", async (req, res, next) => {
     const objectKey = `branding/${req.params.scope}/${req.params.file}`;
     const match = SITE_SCOPED_KEY_RE.exec(objectKey);
     if (!match) return res.sendStatus(404);
     return serveBrandingKey(objectKey, match[3], res, next);
   });
-  router20.get("/:key", async (req, res, next) => {
+  router21.get("/:key", async (req, res, next) => {
     if (!LEGACY_FILE_RE.test(req.params.key)) return res.sendStatus(404);
     const ext = req.params.key.split(".").pop();
     return serveBrandingKey(`branding/${req.params.key}`, ext, res, next);
   });
-  return router20;
+  return router21;
 }
 var branding_assets_routes_default = createBrandingAssetsRouter({
   authenticate: authenticateJwt,
@@ -9563,14 +9784,31 @@ router17.get("/branding", async (req, res, next) => {
   if (!secret) return res.status(503).json({ ok: false, error: "preview_unavailable" });
   const match = /^Bearer ([^\s]+)$/.exec(req.get("Authorization") || "");
   let siteId;
+  let partnerUserId = null;
   try {
     const payload = jwt4.verify(match?.[1] || "", secret, { algorithms: ["HS256"], audience: "white-label-preview" });
     if (typeof payload === "string" || payload.scope !== "white-label-preview" || typeof payload.siteId !== "string" || !/^[1-9]\d{0,17}$/.test(payload.siteId)) throw new Error("invalid");
     siteId = payload.siteId;
+    if (typeof payload.partnerUserId === "string" && payload.partnerUserId) {
+      partnerUserId = payload.partnerUserId;
+    }
   } catch {
     return res.status(401).json({ ok: false, error: "invalid_preview_token" });
   }
   try {
+    if (partnerUserId) {
+      const access = await query(
+        `SELECT 1
+         FROM public.white_label_site_members m
+         JOIN public.users u ON u.id = m.user_id
+         WHERE m.site_id = $1 AND m.user_id = $2 AND m.status = 'active' AND u.role = 'partner' AND u.disabled = false
+         LIMIT 1`,
+        [siteId, partnerUserId]
+      );
+      if (!access.rows.length) {
+        return res.status(401).json({ ok: false, error: "preview_access_revoked" });
+      }
+    }
     const result = await query("SELECT id, name, branding FROM white_label_sites WHERE id=$1", [siteId]);
     const site = result.rows[0];
     if (!site) return res.status(404).json({ ok: false, error: "not_found" });
@@ -9581,27 +9819,431 @@ router17.get("/branding", async (req, res, next) => {
 });
 var preview_routes_default = router17;
 
-// gara-bot-server/src/routes/index.ts
+// gara-bot-server/src/routes/partner.routes.ts
+import { Buffer as Buffer3 } from "node:buffer";
+import { createHash as createHash2, createHmac as createHmac2, randomUUID as randomUUID3 } from "node:crypto";
+import { Router as Router19 } from "npm:express@4.21.2";
+import bcrypt2 from "npm:bcryptjs@3.0.3";
+import jwt5 from "npm:jsonwebtoken@9.0.2";
+import { z as z8 } from "npm:zod@4.6.7";
 var router18 = Router19();
-router18.use("/health", health_routes_default);
-router18.use("/api/public", public_routes_default);
-router18.use("/api/branding", branding_routes_default);
-router18.use("/api/branding-assets", branding_assets_routes_default);
-router18.use("/api/preview", preview_routes_default);
-router18.use("/api/auth", auth_routes_default);
-router18.use("/api/storage", storage_routes_default);
-router18.use("/api/positions", positions_routes_default);
-router18.use("/api/vehicles", vehicles_routes_default);
-router18.use("/api/vehicle-options", vehicleOptions_routes_default);
-router18.use("/api/website-settings", websiteSettings_routes_default);
-router18.use("/api/checksheets", checksheets_routes_default);
-router18.use("/api/tasks", tasks_routes_default);
-router18.use("/api/employees", employees_routes_default);
-router18.use("/api/move-logs", move_logs_routes_default);
-router18.use("/api/attendance", attendance_routes_default);
-router18.use("/api/vehicle-requests", vehicleRequests_routes_default);
-router18.use("/api/telegram", telegram_routes_default);
-var routes_default = router18;
+var ALLOWED_PARTNER_BRANDING_KEYS = [
+  "siteName",
+  "slogan",
+  "logoUrl",
+  "faviconUrl",
+  "primaryColor",
+  "socialTitle",
+  "socialDescription",
+  "socialImageUrl",
+  "phoneDisplay",
+  "phoneRaw",
+  "address1",
+  "address2",
+  "facebookUrl",
+  "messengerUrl",
+  "zaloUrl",
+  "kakaoUrl",
+  "tiktokUrl",
+  "tiktokDisplay"
+];
+var MAX_BRANDING_BYTES2 = 2 * 1024 * 1024;
+var R2_TIMEOUT_MS2 = 15e3;
+var types2 = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
+var mimeToExt2 = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp"
+};
+var partnerPresignedSchema = z8.object({
+  fileName: z8.string().trim().min(1).max(255),
+  fileSize: z8.number().int().positive().max(MAX_BRANDING_BYTES2),
+  mimeType: z8.enum(["image/png", "image/jpeg", "image/webp"])
+}).strict();
+var partnerConfirmSchema = z8.object({
+  key: z8.string().min(10).max(200)
+}).strict();
+var partnerBrandingUpdateSchema = z8.object({
+  siteName: z8.string().trim().min(1).max(120),
+  branding: brandingSchema
+}).strict();
+var acceptInviteSchema = z8.object({
+  token: z8.string().trim().min(32).max(200),
+  email: z8.string().trim().email().max(200),
+  name: z8.string().trim().max(100).optional().default(""),
+  password: z8.string().min(8).max(128)
+}).strict();
+function hashToken2(rawToken) {
+  return createHash2("sha256").update(rawToken).digest("hex");
+}
+function previewSecret2() {
+  const secret = config.jwt.secret;
+  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+}
+async function logActivity2(siteId, actorUserId, actorEmail, action, details = {}) {
+  await query(
+    `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [siteId, actorUserId || null, actorEmail || null, action, JSON.stringify(details)]
+  );
+}
+async function requirePartnerSiteAccess(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ ok: false, error: "unauthorized" });
+  }
+  if (req.user.role !== "partner") {
+    return res.status(403).json({ ok: false, error: "partner_role_required" });
+  }
+  const siteId = req.params.siteId;
+  if (!/^[1-9]\d{0,17}$/.test(siteId)) {
+    return res.status(400).json({ ok: false, error: "invalid_site" });
+  }
+  try {
+    const member = await query(
+      `SELECT id FROM public.white_label_site_members
+       WHERE site_id = $1 AND user_id = $2 AND status = 'active'
+       LIMIT 1`,
+      [siteId, req.user.id]
+    );
+    if (!member.rows.length) {
+      return res.status(403).json({ ok: false, error: "site_access_denied" });
+    }
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
+router18.use((_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+router18.get("/invitations/verify", async (req, res, next) => {
+  const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+  if (!token || token.length < 32) {
+    return res.status(400).json({ ok: false, error: "invalid_invitation" });
+  }
+  try {
+    const result = await query(
+      `SELECT i.id, i.site_id, i.email, i.status, i.expires_at, s.name AS site_name
+       FROM public.white_label_invitations i
+       JOIN public.white_label_sites s ON s.id = i.site_id
+       WHERE i.token_hash = $1
+       LIMIT 1`,
+      [hashToken2(token)]
+    );
+    const inv = result.rows[0];
+    if (!inv) return res.status(404).json({ ok: false, error: "invitation_not_found" });
+    if (inv.status !== "pending") {
+      return res.status(410).json({ ok: false, error: `invitation_${inv.status}` });
+    }
+    if (new Date(inv.expires_at).getTime() <= Date.now()) {
+      return res.status(410).json({ ok: false, error: "invitation_expired" });
+    }
+    const existingUser = await query(
+      "SELECT id FROM public.users WHERE lower(email) = lower($1) LIMIT 1",
+      [inv.email]
+    );
+    return res.json({
+      ok: true,
+      data: {
+        email: inv.email,
+        siteName: inv.site_name,
+        expiresAt: inv.expires_at,
+        accountExists: existingUser.rows.length > 0
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router18.post("/invitations/accept", async (req, res, next) => {
+  const parsed = acceptInviteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "invalid_accept_payload" });
+  }
+  const { token, email, name, password } = parsed.data;
+  const normalizedEmail = email.toLowerCase();
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const lockedInv = await client.query(
+      `SELECT id, site_id, email
+       FROM public.white_label_invitations
+       WHERE token_hash = $1
+         AND lower(email) = $2
+         AND status = 'pending'
+         AND expires_at > now()
+       FOR UPDATE`,
+      [hashToken2(token), normalizedEmail]
+    );
+    if (!lockedInv.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        ok: false,
+        error: "invitation_invalid_or_expired",
+        message: "Li\xEAn k\u1EBFt m\u1EDDi kh\xF4ng h\u1EE3p l\u1EC7, \u0111\xE3 h\u1EBFt h\u1EA1n, \u0111\xE3 s\u1EED d\u1EE5ng ho\u1EB7c email kh\xF4ng kh\u1EDBp."
+      });
+    }
+    const invitation = lockedInv.rows[0];
+    const existingUser = await client.query(
+      "SELECT id, role, name, password_hash FROM public.users WHERE lower(email) = $1 FOR UPDATE",
+      [normalizedEmail]
+    );
+    let userId;
+    let displayName;
+    if (existingUser.rows.length > 0) {
+      const existing = existingUser.rows[0];
+      if (existing.role !== "partner") {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ ok: false, error: "email_belongs_to_staff_or_admin" });
+      }
+      const passwordOk = await bcrypt2.compare(password, existing.password_hash);
+      if (!passwordOk) {
+        await client.query("ROLLBACK");
+        return res.status(401).json({
+          ok: false,
+          error: "existing_account_password_mismatch",
+          message: "T\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c \u0111\xE3 t\u1ED3n t\u1EA1i. Vui l\xF2ng nh\u1EADp \u0111\xFAng m\u1EADt kh\u1EA9u hi\u1EC7n t\u1EA1i \u0111\u1EC3 ch\u1EA5p nh\u1EADn l\u1EDDi m\u1EDDi."
+        });
+      }
+      userId = existing.id;
+      displayName = existing.name;
+      await client.query(
+        `UPDATE public.users SET status = 'approved', disabled = false WHERE id = $1`,
+        [userId]
+      );
+    } else {
+      if (!name.trim()) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ ok: false, error: "name_required", message: "Vui l\xF2ng nh\u1EADp t\xEAn hi\u1EC3n th\u1ECB." });
+      }
+      const passwordHash = await bcrypt2.hash(password, 10);
+      displayName = name.trim();
+      const created = await client.query(
+        `INSERT INTO public.users (id, name, email, password_hash, role, status, disabled)
+         VALUES ($1, $2, $3, $4, 'partner', 'approved', false)
+         RETURNING id`,
+        [randomUUID3(), displayName, normalizedEmail, passwordHash]
+      );
+      userId = created.rows[0].id;
+    }
+    await client.query(
+      `UPDATE public.white_label_invitations
+       SET status = 'accepted', accepted_at = now(), accepted_by_user_id = $1
+       WHERE id = $2`,
+      [userId, invitation.id]
+    );
+    await client.query(
+      `INSERT INTO public.white_label_site_members (site_id, user_id, role, status, accepted_at, revoked_at)
+       VALUES ($1, $2, 'partner_manager', 'active', now(), NULL)
+       ON CONFLICT (site_id, user_id)
+       DO UPDATE SET status = 'active', accepted_at = now(), revoked_at = NULL, updated_at = now()`,
+      [invitation.site_id, userId]
+    );
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'invitation_accepted', $4::jsonb)`,
+      [invitation.site_id, userId, normalizedEmail, JSON.stringify({ name: displayName })]
+    );
+    await client.query("COMMIT");
+    const jwtToken = jwt5.sign(
+      { id: userId, email: normalizedEmail, name: displayName, role: "partner" },
+      config.jwt.secret,
+      { expiresIn: config.jwt.expiresIn }
+    );
+    return res.json({
+      ok: true,
+      data: {
+        token: jwtToken,
+        user: { id: userId, name: displayName, email: normalizedEmail, role: "partner", status: "approved" }
+      }
+    });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+router18.get("/sites", authenticateJwt, async (req, res, next) => {
+  if (!req.user || req.user.role !== "partner") {
+    return res.status(403).json({ ok: false, error: "partner_role_required" });
+  }
+  try {
+    const result = await query(
+      `SELECT s.id, s.brand_key, s.origin, s.name, s.status, s.branding
+       FROM public.white_label_sites s
+       JOIN public.white_label_site_members m ON m.site_id = s.id
+       WHERE m.user_id = $1 AND m.status = 'active'
+       ORDER BY s.id`,
+      [req.user.id]
+    );
+    return res.json({ ok: true, data: result.rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const parsed = partnerBrandingUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "invalid_branding" });
+  }
+  try {
+    const currentRes = await query(
+      "SELECT id, branding FROM public.white_label_sites WHERE id = $1 LIMIT 1",
+      [req.params.siteId]
+    );
+    if (!currentRes.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const existingBranding = currentRes.rows[0].branding || {};
+    const mergedBranding = { ...existingBranding };
+    for (const key of ALLOWED_PARTNER_BRANDING_KEYS) {
+      if (key in parsed.data.branding) {
+        mergedBranding[key] = parsed.data.branding[key];
+      }
+    }
+    mergedBranding.siteName = parsed.data.siteName;
+    mergedBranding.tagline = "";
+    const updated = await query(
+      `UPDATE public.white_label_sites
+       SET name = $1, branding = $2::jsonb, updated_at = now()
+       WHERE id = $3
+       RETURNING id, brand_key, origin, name, status, branding`,
+      [parsed.data.siteName, JSON.stringify(mergedBranding), req.params.siteId]
+    );
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "branding_updated", {
+      siteName: parsed.data.siteName
+    });
+    return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+router18.post("/sites/:siteId/assets/presigned-upload", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  if (!isR2Configured()) {
+    return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+  }
+  const parsed = partnerPresignedSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "invalid_image", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh PNG, JPEG ho\u1EB7c WebP dung l\u01B0\u1EE3ng t\u1ED1i \u0111a 2 MB." });
+  }
+  const scope = `site-${req.params.siteId}`;
+  const ext = mimeToExt2[parsed.data.mimeType];
+  const objectKey = `branding/${scope}/${randomUUID3()}.${ext}`;
+  try {
+    const presigned = await generatePresignedUploadUrl(
+      "images",
+      objectKey,
+      parsed.data.mimeType,
+      { sitescope: scope, uploadedby: String(req.user?.id || "partner") },
+      300
+    );
+    return res.status(200).json({
+      ok: true,
+      data: {
+        uploadUrl: presigned.url,
+        key: objectKey,
+        path: `/api/branding-assets/${scope}/${objectKey.split("/").pop()}`,
+        expiresInSeconds: presigned.expiresInSeconds
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+router18.post("/sites/:siteId/assets/confirm-upload", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  if (!isR2Configured()) {
+    return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+  }
+  const parsed = partnerConfirmSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "invalid_key" });
+  }
+  const scope = `site-${req.params.siteId}`;
+  const scopedRe = new RegExp(`^branding\\/${scope}\\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(png|jpg|webp))$`);
+  const match = scopedRe.exec(parsed.data.key);
+  if (!match) {
+    return res.status(403).json({ ok: false, error: "asset_ownership_denied", message: "B\u1EA1n kh\xF4ng c\xF3 quy\u1EC1n x\xE1c nh\u1EADn t\u1EC7p n\xE0y." });
+  }
+  const fileName = match[1];
+  const expectedExt = match[2];
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error("r2_timeout")), R2_TIMEOUT_MS2);
+  try {
+    const signedGet = await generatePresignedDownloadUrl("images", parsed.data.key, 60);
+    const r2Res = await fetch(signedGet.url, { method: "GET", headers: { Range: "bytes=0-15" }, signal: ac.signal });
+    if (r2Res.status === 404 || !r2Res.ok) {
+      return res.status(404).json({ ok: false, error: "object_not_found" });
+    }
+    const bytes = new Uint8Array(await r2Res.arrayBuffer());
+    const contentRange = r2Res.headers.get("content-range");
+    const lenHeader = r2Res.headers.get("content-length");
+    let totalSize = lenHeader ? Number(lenHeader) : bytes.length;
+    if (contentRange) {
+      const rangeTotal = Number(contentRange.split("/").pop());
+      if (Number.isFinite(rangeTotal) && rangeTotal > 0) totalSize = rangeTotal;
+    }
+    if (totalSize <= 0 || totalSize > MAX_BRANDING_BYTES2) {
+      return res.status(400).json({ ok: false, error: "invalid_size" });
+    }
+    const ct = r2Res.headers.get("content-type");
+    if (ct && ct !== types2[expectedExt]) {
+      return res.status(400).json({ ok: false, error: "invalid_image" });
+    }
+    if (detectBrandingImage(Buffer3.from(bytes)) !== expectedExt) {
+      return res.status(400).json({ ok: false, error: "invalid_image" });
+    }
+    const assetPath = `/api/branding-assets/${scope}/${fileName}`;
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "asset_uploaded", { path: assetPath });
+    return res.status(200).json({ ok: true, data: { verified: true, key: parsed.data.key, path: assetPath } });
+  } catch (err) {
+    if (ac.signal.aborted) {
+      return res.status(504).json({ ok: false, error: "storage_timeout" });
+    }
+    return next(err);
+  } finally {
+    clearTimeout(timer);
+  }
+});
+router18.post("/sites/:siteId/preview-token", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const secret = previewSecret2();
+  if (!secret) return res.status(503).json({ ok: false, error: "preview_unavailable" });
+  try {
+    const token = jwt5.sign(
+      { siteId: req.params.siteId, scope: "white-label-preview", partnerUserId: req.user.id },
+      secret,
+      { algorithm: "HS256", expiresIn: 900, audience: "white-label-preview" }
+    );
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "preview_opened");
+    return res.json({ ok: true, data: { token, expiresIn: 900 } });
+  } catch (err) {
+    return next(err);
+  }
+});
+var partner_routes_default = router18;
+
+// gara-bot-server/src/routes/index.ts
+var router19 = Router20();
+router19.use("/health", health_routes_default);
+router19.use("/api/public", public_routes_default);
+router19.use("/api/branding", branding_routes_default);
+router19.use("/api/branding-assets", branding_assets_routes_default);
+router19.use("/api/preview", preview_routes_default);
+router19.use("/api/partner", partner_routes_default);
+router19.use("/api/auth", auth_routes_default);
+router19.use("/api/storage", storage_routes_default);
+router19.use("/api/positions", positions_routes_default);
+router19.use("/api/vehicles", vehicles_routes_default);
+router19.use("/api/vehicle-options", vehicleOptions_routes_default);
+router19.use("/api/website-settings", websiteSettings_routes_default);
+router19.use("/api/checksheets", checksheets_routes_default);
+router19.use("/api/tasks", tasks_routes_default);
+router19.use("/api/employees", employees_routes_default);
+router19.use("/api/move-logs", move_logs_routes_default);
+router19.use("/api/attendance", attendance_routes_default);
+router19.use("/api/vehicle-requests", vehicleRequests_routes_default);
+router19.use("/api/telegram", telegram_routes_default);
+var routes_default = router19;
 
 // gara-bot-server/src/middleware/error.middleware.ts
 function errorHandler(err, req, res, next) {
@@ -9841,9 +10483,9 @@ async function runScheduledNotificationProducers(options = {}) {
 }
 
 // gara-bot-server/src/telegram/queryWebhook.ts
-import { Router as Router20 } from "npm:express@4.21.2";
+import { Router as Router21 } from "npm:express@4.21.2";
 import { timingSafeEqual } from "node:crypto";
-var router19 = Router20();
+var router20 = Router21();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
 var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function displayDate(v) {
@@ -9955,7 +10597,7 @@ function env(name) {
     return process.env[name] ?? "";
   }
 }
-router19.post("/api/telegram/webhook", async (req, res) => {
+router20.post("/api/telegram/webhook", async (req, res) => {
   const secret = env("TELEGRAM_WEBHOOK_SECRET");
   const chatId = env("TELEGRAM_HUB_CHAT_ID").trim();
   const token = env("TELEGRAM_HUB_BOT_TOKEN").trim();
@@ -9991,7 +10633,7 @@ router19.post("/api/telegram/webhook", async (req, res) => {
     return res.status(500).json({ ok: false });
   }
 });
-var queryWebhook_default = router19;
+var queryWebhook_default = router20;
 
 // gara-bot-server/src/edge.ts
 var app = express();

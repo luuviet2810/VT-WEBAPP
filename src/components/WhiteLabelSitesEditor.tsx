@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
+  Copy,
   ExternalLink,
   Eye,
   Facebook,
   Globe2,
+  History,
   ImagePlus,
   Loader2,
+  MailPlus,
   MapPin,
   MessageCircle,
   MessageSquare,
@@ -18,30 +22,35 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCw,
   Save,
   Settings2,
+  ShieldBan,
   Sparkles,
   Trash2,
+  UserCheck,
+  Users,
 } from 'lucide-react'
 import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { useIsAdminMode } from '../hooks/useAuthRole'
 
-type Status = 'draft' | 'active' | 'disabled'
-type TabKey = 'branding' | 'contact' | 'settings'
+export type SiteStatus = 'draft' | 'active' | 'disabled'
+export type TabKey = 'branding' | 'contact' | 'settings'
+export type UploadField = 'logoUrl' | 'faviconUrl' | 'socialImageUrl'
 
-type Site = {
+export type WhiteLabelSite = {
   id: string | number
   brand_key: string
   origin: string | null
   name: string
-  status: Status
+  status: SiteStatus
   branding: Record<string, unknown>
 }
 
-interface EditorForm {
+export interface EditorForm {
   brandKey: string
   domainInput: string
-  status: Status
+  status: SiteStatus
   siteName: string
   slogan: string
   logoUrl: string
@@ -60,6 +69,35 @@ interface EditorForm {
   socialImageUrl: string
 }
 
+type InvitationRow = {
+  id: string
+  email: string
+  status: 'pending' | 'accepted' | 'revoked' | 'expired'
+  expires_at: string
+  accepted_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+type MemberRow = {
+  id: string
+  user_id: string
+  role: string
+  status: 'active' | 'revoked'
+  accepted_at: string | null
+  revoked_at: string | null
+  user_name: string
+  user_email: string
+}
+
+type ActivityRow = {
+  id: string
+  actor_email: string | null
+  action: string
+  details: Record<string, unknown>
+  created_at: string
+}
+
 const PRESET_COLORS = [
   { hex: '#1f59a8', label: 'Xanh dương' },
   { hex: '#0f172a', label: 'Đen xám' },
@@ -70,17 +108,35 @@ const PRESET_COLORS = [
   { hex: '#0d9488', label: 'Xanh cổ vịt' },
 ]
 
-const STATUS_META: Record<Status, { label: string; badge: string }> = {
+const STATUS_META: Record<SiteStatus, { label: string; badge: string }> = {
   draft: { label: 'Bản nháp', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
   active: { label: 'Hoạt động', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   disabled: { label: 'Đã tắt', badge: 'bg-slate-100 text-slate-600 border-slate-200' },
+}
+
+const INVITE_STATUS_META: Record<InvitationRow['status'], { label: string; badge: string }> = {
+  pending: { label: 'Đang chờ', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+  accepted: { label: 'Đã chấp nhận', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  revoked: { label: 'Đã thu hồi', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+  expired: { label: 'Hết hạn', badge: 'bg-slate-100 text-slate-600 border-slate-200' },
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  invitation_created: 'Đã tạo lời mời đối tác',
+  invitation_resent: 'Đã gửi lại lời mời đối tác',
+  invitation_accepted: 'Đối tác đã chấp nhận lời mời',
+  invitation_revoked: 'Đã thu hồi lời mời',
+  access_revoked: 'Đã thu hồi quyền truy cập đối tác',
+  branding_updated: 'Đã cập nhật thương hiệu website',
+  asset_uploaded: 'Đã tải lên hình ảnh thương hiệu',
+  preview_opened: 'Đã mở xem trước website',
 }
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
-function fromSite(site: Site): EditorForm {
+export function fromSite(site: WhiteLabelSite): EditorForm {
   const b = site.branding || {}
   return {
     brandKey: site.brand_key,
@@ -105,7 +161,7 @@ function fromSite(site: Site): EditorForm {
   }
 }
 
-function blankForm(): EditorForm {
+export function blankForm(): EditorForm {
   return {
     brandKey: '',
     domainInput: '',
@@ -142,7 +198,7 @@ function generateBrandKey(siteName: string): string {
   return `${ascii || 'brand'}_${suffix}`
 }
 
-function normalizePhoneRaw(display: string): string {
+export function normalizePhoneRaw(display: string): string {
   const trimmed = display.trim()
   if (!trimmed) return ''
   const digits = trimmed.replace(/\D/g, '')
@@ -153,7 +209,7 @@ function normalizePhoneRaw(display: string): string {
   return `+${digits}`
 }
 
-function deriveTiktokDisplay(url: string): string {
+export function deriveTiktokDisplay(url: string): string {
   const trimmed = url.trim()
   if (!trimmed) return ''
   const match = trimmed.match(/tiktok\.com\/(@[^/?#\s]+)/i)
@@ -171,7 +227,7 @@ function normalizeDomainToOrigin(raw: string): string | null {
   return url.origin
 }
 
-function isValidWebUrl(raw: string): boolean {
+export function isValidWebUrl(raw: string): boolean {
   const trimmed = raw.trim()
   if (!trimmed) return true
   try {
@@ -182,11 +238,49 @@ function isValidWebUrl(raw: string): boolean {
   }
 }
 
-function serializeForm(form: EditorForm): string {
+export function serializeForm(form: EditorForm): string {
   return JSON.stringify(form)
 }
 
-function ImageUploadCard({
+export async function directPutToPresignedR2(
+  uploadUrl: string,
+  file: File,
+  outerSignal: AbortSignal,
+  timeoutMs = 25000,
+): Promise<void> {
+  const putController = new AbortController()
+  let putTimedOut = false
+  const putTimer = setTimeout(() => {
+    putTimedOut = true
+    putController.abort()
+  }, timeoutMs)
+  const onOuterAbort = () => putController.abort()
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true })
+  try {
+    const r2Res = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': file.type },
+      body: file,
+      signal: putController.signal,
+    })
+    if (!r2Res.ok) {
+      throw new Error(`Tải ảnh lên lưu trữ thất bại (HTTP ${r2Res.status}).`)
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      if (putTimedOut) throw new Error('Tải ảnh lên lưu trữ bị quá thời gian (25s). Vui lòng thử lại.')
+      const abortErr = new Error('Yêu cầu đã bị hủy.') as Error & { errorCode?: string }
+      abortErr.errorCode = 'aborted'
+      throw abortErr
+    }
+    throw err
+  } finally {
+    clearTimeout(putTimer)
+    outerSignal.removeEventListener('abort', onOuterAbort)
+  }
+}
+
+export function ImageUploadCard({
   label,
   hint,
   value,
@@ -274,15 +368,914 @@ function ImageUploadCard({
   )
 }
 
-type UploadField = 'logoUrl' | 'faviconUrl' | 'socialImageUrl'
+/**
+ * Approved 3-tab Website Branding CMS reused by both Admin (`/website-doi-tac`)
+ * and restricted Partner self-service (`/partner`).
+ */
+export function BrandingCmsEditor({
+  mode,
+  form,
+  tab,
+  uploadingField,
+  saving,
+  previewing,
+  isDirty,
+  feedback,
+  onTabChange,
+  onUpdateField,
+  onUpload,
+  onSave,
+  onPreview,
+}: {
+  mode: 'admin' | 'partner'
+  form: EditorForm
+  tab: TabKey
+  uploadingField: UploadField | null
+  saving: boolean
+  previewing: boolean
+  isDirty: boolean
+  feedback: { kind: 'success' | 'error'; text: string; onRetry?: () => void } | null
+  onTabChange: (t: TabKey) => void
+  onUpdateField: <K extends keyof EditorForm>(key: K, value: EditorForm[K]) => void
+  onUpload: (field: UploadField, file: File) => void
+  onSave: () => void
+  onPreview: () => void
+}) {
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const autoSeoTitle = [form.siteName.trim(), form.slogan.trim()].filter(Boolean).join(' — ') || 'Tên thương hiệu — Slogan'
+  const autoSeoDesc = form.slogan.trim() || 'Mô tả tự động theo slogan của thương hiệu'
+
+  const tabs: ReadonlyArray<readonly [TabKey, string, typeof Sparkles]> =
+    mode === 'admin'
+      ? [
+          ['branding', 'Thương hiệu', Sparkles],
+          ['contact', 'Liên hệ', Phone],
+          ['settings', 'Cài đặt', Settings2],
+        ]
+      : [
+          ['branding', 'Thương hiệu', Sparkles],
+          ['contact', 'Liên hệ', Phone],
+        ]
+
+  return (
+    <>
+      <section className="card overflow-hidden">
+        <div className="flex border-b border-slate-200 bg-slate-50/60 px-3 pt-2 sm:px-5">
+          {tabs.map(([key, label, Icon]) => {
+            const active = tab === key
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onTabChange(key)}
+                className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+                  active
+                    ? 'border-brand-600 text-brand-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="p-4 sm:p-6">
+          {tab === 'branding' && (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="space-y-5 lg:col-span-7">
+                <ImageUploadCard
+                  label="Logo thương hiệu"
+                  hint="Hỗ trợ PNG, JPEG, WebP tối đa 2 MB. Logo cũng được dùng làm biểu tượng tab trình duyệt mặc định."
+                  value={form.logoUrl}
+                  uploading={uploadingField === 'logoUrl'}
+                  onUpload={(file) => onUpload('logoUrl', file)}
+                  onRemove={() => onUpdateField('logoUrl', '')}
+                />
+
+                {mode === 'partner' && (
+                  <ImageUploadCard
+                    label="Favicon tùy chỉnh (tùy chọn)"
+                    hint="Mặc định tự động lấy theo logo thương hiệu. Chỉ tải lên nếu muốn dùng biểu tượng riêng."
+                    value={form.faviconUrl}
+                    uploading={uploadingField === 'faviconUrl'}
+                    compact
+                    onUpload={(file) => onUpload('faviconUrl', file)}
+                    onRemove={() => onUpdateField('faviconUrl', '')}
+                  />
+                )}
+
+                <div>
+                  <label className="label">
+                    Tên thương hiệu <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    className="input"
+                    required
+                    maxLength={120}
+                    placeholder="Ví dụ: T-auto"
+                    value={form.siteName}
+                    onChange={(e) => onUpdateField('siteName', e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="label">Slogan</label>
+                  <input
+                    className="input"
+                    maxLength={250}
+                    placeholder="Ví dụ: Xe cũ tại Hàn Quốc"
+                    value={form.slogan}
+                    onChange={(e) => onUpdateField('slogan', e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="label flex items-center gap-1.5">
+                    <Palette size={15} className="text-slate-500" />
+                    Màu sắc chủ đạo
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {PRESET_COLORS.map((c) => {
+                      const selectedColor = form.primaryColor.toLowerCase() === c.hex.toLowerCase()
+                      return (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          title={c.label}
+                          aria-label={c.label}
+                          onClick={() => onUpdateField('primaryColor', c.hex)}
+                          className={`flex h-9 w-9 items-center justify-center rounded-full border-2 transition ${
+                            selectedColor ? 'scale-110 border-slate-900 shadow-sm' : 'border-white shadow'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        >
+                          {selectedColor && <Check size={16} className="text-white" />}
+                        </button>
+                      )
+                    })}
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                      <span
+                        className="h-4 w-4 rounded-full border border-slate-300"
+                        style={{ backgroundColor: form.primaryColor }}
+                      />
+                      Màu tùy chỉnh
+                      <input
+                        type="color"
+                        aria-label="Chọn màu tùy chỉnh"
+                        value={form.primaryColor}
+                        onChange={(e) => onUpdateField('primaryColor', e.target.value)}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {mode === 'partner' && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedOpen((v) => !v)}
+                      aria-expanded={advancedOpen}
+                      className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <span>Tùy chỉnh SEO &amp; Chia sẻ mạng xã hội (tùy chọn)</span>
+                      {advancedOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                    </button>
+                    {advancedOpen && (
+                      <div className="space-y-4 border-t border-slate-200 bg-white p-4">
+                        <div>
+                          <label className="label">Tiêu đề SEO</label>
+                          <input
+                            className="input"
+                            maxLength={200}
+                            placeholder={autoSeoTitle}
+                            value={form.socialTitle}
+                            onChange={(e) => onUpdateField('socialTitle', e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="label">Mô tả SEO</label>
+                          <textarea
+                            className="input min-h-[84px]"
+                            maxLength={500}
+                            placeholder={autoSeoDesc}
+                            value={form.socialDescription}
+                            onChange={(e) => onUpdateField('socialDescription', e.target.value)}
+                          />
+                        </div>
+                        <ImageUploadCard
+                          label="Ảnh chia sẻ mạng xã hội"
+                          hint="Hiển thị khi chia sẻ liên kết website trên mạng xã hội."
+                          value={form.socialImageUrl}
+                          uploading={uploadingField === 'socialImageUrl'}
+                          compact
+                          onUpload={(file) => onUpload('socialImageUrl', file)}
+                          onRemove={() => onUpdateField('socialImageUrl', '')}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-5">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                      Xem nhanh giao diện
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-500 border border-slate-200">
+                      Khách hàng
+                    </span>
+                  </div>
+                  <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    <div className="border-b border-slate-100 px-4 py-3 text-center">
+                      {form.logoUrl ? (
+                        <img
+                          src={form.logoUrl}
+                          alt={form.siteName || 'Logo'}
+                          className="mx-auto max-h-14 max-w-full object-contain"
+                        />
+                      ) : (
+                        <div>
+                          <div className="text-lg font-bold text-slate-900">
+                            {form.siteName.trim() || 'Tên thương hiệu'}
+                          </div>
+                          {form.slogan.trim() && (
+                            <div className="text-xs text-slate-500">{form.slogan.trim()}</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-3 p-4">
+                      <div className="h-24 rounded-lg bg-slate-100 p-3 flex flex-col justify-between">
+                        <div className="h-3 w-28 rounded bg-slate-200" />
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-slate-600">Xe đang có</span>
+                          <span
+                            className="rounded-lg px-2.5 py-1 text-xs font-semibold text-white"
+                            style={{ backgroundColor: form.primaryColor }}
+                          >
+                            Xem chi tiết
+                          </span>
+                        </div>
+                      </div>
+                      <div className="border-t border-slate-100 pt-2 text-center text-[11px] text-slate-400">
+                        © {new Date().getFullYear()} {form.siteName.trim() || 'Tên thương hiệu'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'contact' && (
+            <div className="max-w-3xl space-y-5">
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                Các trường để trống sẽ tự động ẩn trên website khách hàng và không hiển thị thông tin của đơn vị khác.
+              </p>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="label flex items-center gap-1.5">
+                    <Phone size={15} className="text-emerald-600" />
+                    Số điện thoại liên hệ
+                  </label>
+                  <input
+                    className="input"
+                    maxLength={80}
+                    placeholder="Ví dụ: 010-1234-5678 (Anh A)"
+                    value={form.phone}
+                    onChange={(e) => onUpdateField('phone', e.target.value)}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="label flex items-center gap-1.5">
+                    <MapPin size={15} className="text-rose-500" />
+                    Địa chỉ văn phòng 1
+                  </label>
+                  <input
+                    className="input"
+                    maxLength={300}
+                    placeholder="Nhập địa chỉ cơ sở chính"
+                    value={form.address1}
+                    onChange={(e) => onUpdateField('address1', e.target.value)}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="label flex items-center gap-1.5">
+                    <MapPin size={15} className="text-slate-400" />
+                    Địa chỉ văn phòng 2 (tùy chọn)
+                  </label>
+                  <input
+                    className="input"
+                    maxLength={300}
+                    placeholder="Nhập địa chỉ cơ sở 2 nếu có"
+                    value={form.address2}
+                    onChange={(e) => onUpdateField('address2', e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200 pt-5">
+                <div className="mb-3 text-sm font-semibold text-slate-800">Kênh mạng xã hội &amp; Nhắn tin</div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="label flex items-center gap-1.5">
+                      <Facebook size={15} className="text-[#1877F2]" />
+                      Facebook
+                    </label>
+                    <input
+                      className="input"
+                      placeholder="https://www.facebook.com/..."
+                      value={form.facebookUrl}
+                      onChange={(e) => onUpdateField('facebookUrl', e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label flex items-center gap-1.5">
+                      <MessageCircle size={15} className="text-[#0084FF]" />
+                      Messenger
+                    </label>
+                    <input
+                      className="input"
+                      placeholder="https://m.me/..."
+                      value={form.messengerUrl}
+                      onChange={(e) => onUpdateField('messengerUrl', e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label flex items-center gap-1.5">
+                      <MessageCircle size={15} className="text-sky-600" />
+                      Zalo
+                    </label>
+                    <input
+                      className="input"
+                      placeholder="https://zalo.me/..."
+                      value={form.zaloUrl}
+                      onChange={(e) => onUpdateField('zaloUrl', e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="label flex items-center gap-1.5">
+                      <MessageSquare size={15} className="text-amber-500" />
+                      KakaoTalk
+                    </label>
+                    <input
+                      className="input"
+                      placeholder="https://open.kakao.com/o/..."
+                      value={form.kakaoUrl}
+                      onChange={(e) => onUpdateField('kakaoUrl', e.target.value)}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="label flex items-center gap-1.5">
+                      <Music2 size={15} className="text-slate-900" />
+                      TikTok
+                    </label>
+                    <input
+                      className="input"
+                      placeholder="https://www.tiktok.com/@ten_kenh"
+                      value={form.tiktokUrl}
+                      onChange={(e) => onUpdateField('tiktokUrl', e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {mode === 'admin' && tab === 'settings' && (
+            <div className="max-w-3xl space-y-6">
+              <div>
+                <label className="label flex items-center gap-1.5">
+                  <Globe2 size={15} className="text-brand-600" />
+                  Tên miền website (tùy chọn)
+                </label>
+                <input
+                  className="input"
+                  placeholder="Ví dụ: https://t-auto.kr (có thể để trống khi đang tạo bản nháp)"
+                  value={form.domainInput}
+                  onChange={(e) => onUpdateField('domainInput', e.target.value)}
+                />
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Không cần tên miền để lưu hoặc xem trước website đối tác. Chỉ gắn tên miền sau khi đã mua và trỏ DNS thành công.
+                </p>
+              </div>
+
+              <div>
+                <label className="label">Trạng thái website</label>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {(
+                    [
+                      {
+                        value: 'draft',
+                        title: 'Bản nháp',
+                        desc: 'Chỉnh sửa và xem trước nội bộ',
+                        disabled: false,
+                      },
+                      {
+                        value: 'disabled',
+                        title: 'Đã tắt',
+                        desc: 'Ngừng hiển thị công khai',
+                        disabled: false,
+                      },
+                      {
+                        value: 'active',
+                        title: 'Hoạt động công khai',
+                        desc: 'Tạm khóa trước khi hoàn tất bảo mật',
+                        disabled: form.status !== 'active',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = form.status === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={opt.disabled}
+                        onClick={() => onUpdateField('status', opt.value)}
+                        className={`rounded-xl border p-3.5 text-left transition ${
+                          active
+                            ? 'border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20'
+                            : opt.disabled
+                              ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="text-sm font-semibold text-slate-900">{opt.title}</div>
+                        <div className="mt-0.5 text-xs text-slate-500">{opt.desc}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mt-2 text-xs text-amber-700">
+                  Kích hoạt công khai đang tạm khóa cho đến khi tên miền đối tác và các yêu cầu bảo mật production được kiểm tra đầy đủ.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                <button
+                  type="button"
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  aria-expanded={advancedOpen}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <span>Cài đặt nâng cao</span>
+                  {advancedOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </button>
+
+                {advancedOpen && (
+                  <div className="space-y-4 border-t border-slate-200 bg-white p-4">
+                    <div>
+                      <label className="label">Tiêu đề SEO (tùy chọn)</label>
+                      <input
+                        className="input"
+                        maxLength={200}
+                        placeholder={autoSeoTitle}
+                        value={form.socialTitle}
+                        onChange={(e) => onUpdateField('socialTitle', e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="label">Mô tả SEO (tùy chọn)</label>
+                      <textarea
+                        className="input min-h-[84px]"
+                        maxLength={500}
+                        placeholder={autoSeoDesc}
+                        value={form.socialDescription}
+                        onChange={(e) => onUpdateField('socialDescription', e.target.value)}
+                      />
+                    </div>
+
+                    <ImageUploadCard
+                      label="Favicon tùy chỉnh (tùy chọn)"
+                      hint="Mặc định tự động lấy theo logo thương hiệu. Chỉ tải lên nếu muốn dùng biểu tượng riêng."
+                      value={form.faviconUrl}
+                      uploading={uploadingField === 'faviconUrl'}
+                      compact
+                      onUpload={(file) => onUpload('faviconUrl', file)}
+                      onRemove={() => onUpdateField('faviconUrl', '')}
+                    />
+
+                    <ImageUploadCard
+                      label="Ảnh chia sẻ mạng xã hội (tùy chọn)"
+                      hint="Hiển thị khi chia sẻ liên kết website trên mạng xã hội."
+                      value={form.socialImageUrl}
+                      uploading={uploadingField === 'socialImageUrl'}
+                      compact
+                      onUpload={(file) => onUpload('socialImageUrl', file)}
+                      onRemove={() => onUpdateField('socialImageUrl', '')}
+                    />
+
+                    {form.brandKey && (
+                      <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                        <span>Mã định danh nội bộ</span>
+                        <code className="font-mono text-slate-700">{form.brandKey}</code>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:px-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {feedback ? (
+              <>
+                <span
+                  role="status"
+                  className={`inline-flex items-center gap-1.5 font-medium ${
+                    feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {feedback.kind === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
+                  {feedback.text}
+                </span>
+                {feedback.kind === 'error' && feedback.onRetry && (
+                  <button
+                    type="button"
+                    onClick={feedback.onRetry}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <RefreshCw size={12} />
+                    Thử lại
+                  </button>
+                )}
+              </>
+            ) : isDirty ? (
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                Có thay đổi chưa lưu
+              </span>
+            ) : (
+              <span className="text-slate-500">Đã đồng bộ với bản lưu gần nhất</span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onSave}
+              className="btn-primary !min-h-[42px] !px-4 !py-2"
+            >
+              {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+            </button>
+            <button
+              type="button"
+              disabled={previewing || saving}
+              onClick={onPreview}
+              className="btn-secondary !min-h-[42px] !px-4 !py-2"
+            >
+              {previewing ? <Loader2 size={16} className="animate-spin" /> : <Eye size={16} />}
+              {previewing ? 'Đang mở...' : 'Xem trước website'}
+              <ExternalLink size={14} className="text-slate-400" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function WebsiteManagersSection({ siteId }: { siteId: string }) {
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [latestInviteLink, setLatestInviteLink] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [invitations, setInvitations] = useState<InvitationRow[]>([])
+  const [members, setMembers] = useState<MemberRow[]>([])
+  const [activityLogs, setActivityLogs] = useState<ActivityRow[]>([])
+
+  const loadManagers = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await apiGet<{
+        invitations: InvitationRow[]
+        members: MemberRow[]
+        activityLogs: ActivityRow[]
+      }>(`/api/branding/sites/${encodeURIComponent(siteId)}/managers`)
+      setInvitations(data.invitations || [])
+      setMembers(data.members || [])
+      setActivityLogs(data.activityLogs || [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tải danh sách người quản lý website.')
+    } finally {
+      setLoading(false)
+    }
+  }, [siteId])
+
+  useEffect(() => {
+    setLatestInviteLink('')
+    void loadManagers()
+  }, [loadManagers])
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault()
+    const email = inviteEmail.trim()
+    if (!email) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await apiPost<{ invitePath: string }>(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
+        { email },
+      )
+      setInviteEmail('')
+      setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
+      await loadManagers()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể tạo lời mời đối tác.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleResendInvitation(invitationId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await apiPost<{ invitePath: string }>(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+      )
+      setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
+      await loadManagers()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể gửi lại lời mời.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCopyLink() {
+    if (!latestInviteLink) return
+    try {
+      await navigator.clipboard.writeText(latestInviteLink)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setError('Không thể tự động sao chép. Vui lòng chọn và sao chép liên kết thủ công.')
+    }
+  }
+
+  async function handleRevokeInvitation(invitationId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiPost(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+      )
+      await loadManagers()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể thu hồi lời mời.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleRevokeMember(memberId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiPost(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/members/${encodeURIComponent(memberId)}/revoke`,
+      )
+      await loadManagers()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể thu hồi quyền truy cập.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card space-y-5 p-4 sm:p-6">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+            <Users size={18} className="text-brand-600" />
+            Người quản lý website
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Mời đối tác tự quản lý thương hiệu và thông tin liên hệ cho website này. Đối tác không thể xem kho xe, giá nhập hay dữ liệu khách hàng VT AUTO.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+          <AlertCircle size={15} className="shrink-0" />
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleInvite} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+        <div className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+          <MailPlus size={16} className="text-brand-600" />
+          Mời đối tác
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="email"
+            required
+            className="input flex-1"
+            placeholder="partner@example.com"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            disabled={busy}
+          />
+          <button type="submit" disabled={busy} className="btn-primary !min-h-[42px] shrink-0">
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <MailPlus size={15} />}
+            Tạo lời mời
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          Chưa cấu hình máy chủ gửi email tự động; hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) để bạn sao chép và gửi trực tiếp cho đối tác.
+        </p>
+
+        {latestInviteLink && (
+          <div className="mt-2 flex flex-col gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center">
+            <input
+              readOnly
+              value={latestInviteLink}
+              aria-label="Liên kết mời đối tác"
+              className="w-full rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700"
+            />
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              className="btn-secondary !min-h-[36px] shrink-0 text-xs"
+            >
+              {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+              {copied ? 'Đã sao chép' : 'Sao chép liên kết'}
+            </button>
+          </div>
+        )}
+      </form>
+
+      {loading ? (
+        <div className="flex items-center gap-2 py-3 text-xs text-slate-500">
+          <Loader2 size={14} className="animate-spin" />
+          Đang tải danh sách quản lý...
+        </div>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="space-y-2.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <Clock size={14} />
+              Lời mời đã gửi ({invitations.length})
+            </h3>
+            {invitations.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
+                Chưa có lời mời nào.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {invitations.map((inv) => {
+                  const meta = INVITE_STATUS_META[inv.status]
+                  return (
+                    <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-slate-800">{inv.email}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}>
+                          {meta.label}
+                        </span>
+                        {(inv.status === 'pending' || inv.status === 'expired' || inv.status === 'revoked') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleResendInvitation(inv.id)}
+                            className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
+                            title="Tạo liên kết mới và thu hồi liên kết cũ"
+                          >
+                            <RotateCw size={11} />
+                            Gửi lại
+                          </button>
+                        )}
+                        {inv.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRevokeInvitation(inv.id)}
+                            className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                          >
+                            Thu hồi
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+              <UserCheck size={14} />
+              Tài khoản đối tác ({members.length})
+            </h3>
+            {members.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
+                Chưa có đối tác nào nhận quyền quản lý.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {members.map((m) => (
+                  <div key={m.id} className="flex items-center justify-between gap-3 p-3">
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-slate-800">{m.user_name}</div>
+                      <div className="truncate text-xs text-slate-500">{m.user_email}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          m.status === 'active'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-rose-200 bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {m.status === 'active' ? 'Đang hoạt động' : 'Đã thu hồi'}
+                      </span>
+                      {m.status === 'active' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRevokeMember(m.id)}
+                          className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                        >
+                          <ShieldBan size={12} />
+                          Thu hồi quyền
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!loading && (
+        <div className="space-y-2.5 border-t border-slate-200 pt-4">
+          <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+            <History size={14} />
+            Lịch sử hoạt động gần đây
+          </h3>
+          {activityLogs.length === 0 ? (
+            <div className="text-xs text-slate-400">Chưa ghi nhận hoạt động nào.</div>
+          ) : (
+            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+              {activityLogs.map((log) => (
+                <div key={log.id} className="flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0 truncate text-slate-700">
+                    <span className="font-semibold">{ACTION_LABELS[log.action] || log.action}</span>
+                    {log.actor_email && <span className="text-slate-500"> · {log.actor_email}</span>}
+                  </div>
+                  <span className="shrink-0 text-[11px] text-slate-400">
+                    {new Date(log.created_at).toLocaleString('vi-VN')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
 
 function Editor() {
-  const [sites, setSites] = useState<Site[]>([])
+  const [sites, setSites] = useState<WhiteLabelSite[]>([])
   const [selected, setSelected] = useState<string>('new')
   const [form, setForm] = useState<EditorForm>(blankForm)
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => serializeForm(blankForm()))
   const [tab, setTab] = useState<TabKey>('branding')
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [uploadingField, setUploadingField] = useState<UploadField | null>(null)
   const [saving, setSaving] = useState(false)
@@ -305,7 +1298,7 @@ function Editor() {
   useEffect(() => {
     const controller = new AbortController()
     let active = true
-    apiGet<Site[]>('/api/branding/sites', { signal: controller.signal, timeoutMs: 15000 })
+    apiGet<WhiteLabelSite[]>('/api/branding/sites', { signal: controller.signal, timeoutMs: 15000 })
       .then((rows) => {
         if (!active) return
         setSites(rows)
@@ -394,7 +1387,7 @@ function Editor() {
     const phoneRaw = normalizePhoneRaw(phoneDisplay)
     const tiktokUrl = form.tiktokUrl.trim()
     const tiktokDisplay = deriveTiktokDisplay(tiktokUrl)
-    const status: Status = form.status === 'active' && !origin ? 'draft' : form.status
+    const status: SiteStatus = form.status === 'active' && !origin ? 'draft' : form.status
 
     return {
       ok: true,
@@ -428,7 +1421,7 @@ function Editor() {
     }
   }
 
-  async function saveChanges(): Promise<Site | null> {
+  async function saveChanges(): Promise<WhiteLabelSite | null> {
     if (savingRef.current) return null
     const built = buildPayload()
     if (!built.ok) {
@@ -443,8 +1436,8 @@ function Editor() {
     try {
       const saved =
         selected === 'new'
-          ? await apiPost<Site>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 20000 })
-          : await apiPut<Site>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 20000 })
+          ? await apiPost<WhiteLabelSite>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 20000 })
+          : await apiPut<WhiteLabelSite>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 20000 })
       setSites((current) =>
         [...current.filter((s) => String(s.id) !== String(saved.id)), saved].sort(
           (a, b) => Number(a.id) - Number(b.id),
@@ -484,7 +1477,6 @@ function Editor() {
     setUploadingField(field)
     setFeedback(null)
     try {
-      // 1. Request short-lived presigned PUT URL (reuses proven vehicle-image R2 pipeline)
       const presigned = await apiPost<{ uploadUrl: string; key: string; path: string }>(
         '/api/branding-assets/presigned-upload',
         {
@@ -495,46 +1487,12 @@ function Editor() {
         },
         { signal: controller.signal, timeoutMs: 15000 },
       )
-
-      // 2. Direct browser PUT to Cloudflare R2 with bounded 25s timeout
-      const putController = new AbortController()
-      let putTimedOut = false
-      const putTimer = setTimeout(() => {
-        putTimedOut = true
-        putController.abort()
-      }, 25000)
-      const onOuterAbort = () => putController.abort()
-      controller.signal.addEventListener('abort', onOuterAbort, { once: true })
-      try {
-        const r2Res = await fetch(presigned.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': file.type },
-          body: file,
-          signal: putController.signal,
-        })
-        if (!r2Res.ok) {
-          throw new Error(`Tải ảnh lên lưu trữ thất bại (HTTP ${r2Res.status}).`)
-        }
-      } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          if (putTimedOut) throw new Error('Tải ảnh lên lưu trữ bị quá thời gian (25s). Vui lòng thử lại.')
-          const abortErr = new Error('Yêu cầu đã bị hủy.') as Error & { errorCode?: string }
-          abortErr.errorCode = 'aborted'
-          throw abortErr
-        }
-        throw err
-      } finally {
-        clearTimeout(putTimer)
-        controller.signal.removeEventListener('abort', onOuterAbort)
-      }
-
-      // 3. Server-side confirmation of object existence, size, MIME, and image signature
+      await directPutToPresignedR2(presigned.uploadUrl, file, controller.signal, 25000)
       const confirmed = await apiPost<{ verified: boolean; path: string }>(
         '/api/branding-assets/confirm-upload',
         { key: presigned.key },
         { signal: controller.signal, timeoutMs: 15000 },
       )
-
       updateField(field, `${getApiBaseUrl()}${confirmed.path}`)
       setFeedback({ kind: 'success', text: 'Đã tải ảnh lên. Nhấn "Lưu thay đổi" để áp dụng.' })
     } catch (err) {
@@ -598,12 +1556,8 @@ function Editor() {
     }
   }
 
-  const autoSeoTitle = [form.siteName.trim(), form.slogan.trim()].filter(Boolean).join(' — ') || 'Tên thương hiệu — Slogan'
-  const autoSeoDesc = form.slogan.trim() || 'Mô tả tự động theo slogan của thương hiệu'
-
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-24">
-      {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Quản lý website đối tác</h1>
@@ -622,7 +1576,6 @@ function Editor() {
         </button>
       </div>
 
-      {/* Website selector */}
       <section className="card p-4">
         <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">
           Danh sách website đối tác
@@ -690,496 +1643,25 @@ function Editor() {
         )}
       </section>
 
-      {/* Tabs + Editor */}
       {!loading && (
-        <section className="card overflow-hidden">
-          {/* Tab navigation */}
-          <div className="flex border-b border-slate-200 bg-slate-50/60 px-3 pt-2 sm:px-5">
-            {(
-              [
-                ['branding', 'Thương hiệu', Sparkles],
-                ['contact', 'Liên hệ', Phone],
-                ['settings', 'Cài đặt', Settings2],
-              ] as const
-            ).map(([key, label, Icon]) => {
-              const active = tab === key
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(key)}
-                  className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                    active
-                      ? 'border-brand-600 text-brand-700'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  <Icon size={16} />
-                  {label}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="p-4 sm:p-6">
-            {/* TAB 1: THƯƠNG HIỆU */}
-            {tab === 'branding' && (
-              <div className="grid gap-6 lg:grid-cols-12">
-                <div className="space-y-5 lg:col-span-7">
-                  <ImageUploadCard
-                    label="Logo thương hiệu"
-                    hint="Hỗ trợ PNG, JPEG, WebP tối đa 2 MB. Logo cũng được dùng làm biểu tượng tab trình duyệt mặc định."
-                    value={form.logoUrl}
-                    uploading={uploadingField === 'logoUrl'}
-                    onUpload={(file) => void handleUpload('logoUrl', file)}
-                    onRemove={() => updateField('logoUrl', '')}
-                  />
-
-                  <div>
-                    <label className="label">
-                      Tên thương hiệu <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      className="input"
-                      required
-                      maxLength={120}
-                      placeholder="Ví dụ: T-auto"
-                      value={form.siteName}
-                      onChange={(e) => updateField('siteName', e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="label">Slogan</label>
-                    <input
-                      className="input"
-                      maxLength={250}
-                      placeholder="Ví dụ: Xe cũ tại Hàn Quốc"
-                      value={form.slogan}
-                      onChange={(e) => updateField('slogan', e.target.value)}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="label flex items-center gap-1.5">
-                      <Palette size={15} className="text-slate-500" />
-                      Màu sắc chủ đạo
-                    </label>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      {PRESET_COLORS.map((c) => {
-                        const selectedColor = form.primaryColor.toLowerCase() === c.hex.toLowerCase()
-                        return (
-                          <button
-                            key={c.hex}
-                            type="button"
-                            title={c.label}
-                            aria-label={c.label}
-                            onClick={() => updateField('primaryColor', c.hex)}
-                            className={`flex h-9 w-9 items-center justify-center rounded-full border-2 transition ${
-                              selectedColor ? 'scale-110 border-slate-900 shadow-sm' : 'border-white shadow'
-                            }`}
-                            style={{ backgroundColor: c.hex }}
-                          >
-                            {selectedColor && <Check size={16} className="text-white" />}
-                          </button>
-                        )
-                      })}
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                        <span
-                          className="h-4 w-4 rounded-full border border-slate-300"
-                          style={{ backgroundColor: form.primaryColor }}
-                        />
-                        Màu tùy chỉnh
-                        <input
-                          type="color"
-                          aria-label="Chọn màu tùy chỉnh"
-                          value={form.primaryColor}
-                          onChange={(e) => updateField('primaryColor', e.target.value)}
-                          className="sr-only"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Live branding preview */}
-                <div className="lg:col-span-5">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                        Xem nhanh giao diện
-                      </span>
-                      <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-500 border border-slate-200">
-                        Khách hàng
-                      </span>
-                    </div>
-                    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                      <div className="border-b border-slate-100 px-4 py-3 text-center">
-                        {form.logoUrl ? (
-                          <img
-                            src={form.logoUrl}
-                            alt={form.siteName || 'Logo'}
-                            className="mx-auto max-h-14 max-w-full object-contain"
-                          />
-                        ) : (
-                          <div>
-                            <div className="text-lg font-bold text-slate-900">
-                              {form.siteName.trim() || 'Tên thương hiệu'}
-                            </div>
-                            {form.slogan.trim() && (
-                              <div className="text-xs text-slate-500">{form.slogan.trim()}</div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-3 p-4">
-                        <div className="h-24 rounded-lg bg-slate-100 p-3 flex flex-col justify-between">
-                          <div className="h-3 w-28 rounded bg-slate-200" />
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-600">Xe đang có</span>
-                            <span
-                              className="rounded-lg px-2.5 py-1 text-xs font-semibold text-white"
-                              style={{ backgroundColor: form.primaryColor }}
-                            >
-                              Xem chi tiết
-                            </span>
-                          </div>
-                        </div>
-                        <div className="border-t border-slate-100 pt-2 text-center text-[11px] text-slate-400">
-                          © {new Date().getFullYear()} {form.siteName.trim() || 'Tên thương hiệu'}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: LIÊN HỆ */}
-            {tab === 'contact' && (
-              <div className="max-w-3xl space-y-5">
-                <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-                  Các trường để trống sẽ tự động ẩn trên website khách hàng và không hiển thị thông tin của đơn vị khác.
-                </p>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="label flex items-center gap-1.5">
-                      <Phone size={15} className="text-emerald-600" />
-                      Số điện thoại liên hệ
-                    </label>
-                    <input
-                      className="input"
-                      maxLength={80}
-                      placeholder="Ví dụ: 010-1234-5678 (Anh A)"
-                      value={form.phone}
-                      onChange={(e) => updateField('phone', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="label flex items-center gap-1.5">
-                      <MapPin size={15} className="text-rose-500" />
-                      Địa chỉ văn phòng 1
-                    </label>
-                    <input
-                      className="input"
-                      maxLength={300}
-                      placeholder="Nhập địa chỉ cơ sở chính"
-                      value={form.address1}
-                      onChange={(e) => updateField('address1', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="label flex items-center gap-1.5">
-                      <MapPin size={15} className="text-slate-400" />
-                      Địa chỉ văn phòng 2 (tùy chọn)
-                    </label>
-                    <input
-                      className="input"
-                      maxLength={300}
-                      placeholder="Nhập địa chỉ cơ sở 2 nếu có"
-                      value={form.address2}
-                      onChange={(e) => updateField('address2', e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="border-t border-slate-200 pt-5">
-                  <div className="mb-3 text-sm font-semibold text-slate-800">Kênh mạng xã hội &amp; Nhắn tin</div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="label flex items-center gap-1.5">
-                        <Facebook size={15} className="text-[#1877F2]" />
-                        Facebook
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="https://www.facebook.com/..."
-                        value={form.facebookUrl}
-                        onChange={(e) => updateField('facebookUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="label flex items-center gap-1.5">
-                        <MessageCircle size={15} className="text-[#0084FF]" />
-                        Messenger
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="https://m.me/..."
-                        value={form.messengerUrl}
-                        onChange={(e) => updateField('messengerUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="label flex items-center gap-1.5">
-                        <MessageCircle size={15} className="text-sky-600" />
-                        Zalo
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="https://zalo.me/..."
-                        value={form.zaloUrl}
-                        onChange={(e) => updateField('zaloUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="label flex items-center gap-1.5">
-                        <MessageSquare size={15} className="text-amber-500" />
-                        KakaoTalk
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="https://open.kakao.com/o/..."
-                        value={form.kakaoUrl}
-                        onChange={(e) => updateField('kakaoUrl', e.target.value)}
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className="label flex items-center gap-1.5">
-                        <Music2 size={15} className="text-slate-900" />
-                        TikTok
-                      </label>
-                      <input
-                        className="input"
-                        placeholder="https://www.tiktok.com/@ten_kenh"
-                        value={form.tiktokUrl}
-                        onChange={(e) => updateField('tiktokUrl', e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: CÀI ĐẶT */}
-            {tab === 'settings' && (
-              <div className="max-w-3xl space-y-6">
-                <div>
-                  <label className="label flex items-center gap-1.5">
-                    <Globe2 size={15} className="text-brand-600" />
-                    Tên miền website (tùy chọn)
-                  </label>
-                  <input
-                    className="input"
-                    placeholder="Ví dụ: https://t-auto.kr (có thể để trống khi đang tạo bản nháp)"
-                    value={form.domainInput}
-                    onChange={(e) => updateField('domainInput', e.target.value)}
-                  />
-                  <p className="mt-1.5 text-xs text-slate-500">
-                    Không cần tên miền để lưu hoặc xem trước website đối tác. Chỉ gắn tên miền sau khi đã mua và trỏ DNS thành công.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="label">Trạng thái website</label>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {(
-                      [
-                        {
-                          value: 'draft',
-                          title: 'Bản nháp',
-                          desc: 'Chỉnh sửa và xem trước nội bộ',
-                          disabled: false,
-                        },
-                        {
-                          value: 'disabled',
-                          title: 'Đã tắt',
-                          desc: 'Ngừng hiển thị công khai',
-                          disabled: false,
-                        },
-                        {
-                          value: 'active',
-                          title: 'Hoạt động công khai',
-                          desc: 'Tạm khóa trước khi hoàn tất bảo mật',
-                          disabled: form.status !== 'active',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = form.status === opt.value
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          disabled={opt.disabled}
-                          onClick={() => updateField('status', opt.value)}
-                          className={`rounded-xl border p-3.5 text-left transition ${
-                            active
-                              ? 'border-brand-500 bg-brand-50/60 ring-2 ring-brand-500/20'
-                              : opt.disabled
-                                ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
-                                : 'border-slate-200 bg-white hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="text-sm font-semibold text-slate-900">{opt.title}</div>
-                          <div className="mt-0.5 text-xs text-slate-500">{opt.desc}</div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <p className="mt-2 text-xs text-amber-700">
-                    Kích hoạt công khai đang tạm khóa cho đến khi tên miền đối tác và các yêu cầu bảo mật production được kiểm tra đầy đủ.
-                  </p>
-                </div>
-
-                {/* Collapsed Cài đặt nâng cao */}
-                <div className="rounded-xl border border-slate-200 bg-slate-50/50">
-                  <button
-                    type="button"
-                    onClick={() => setAdvancedOpen((v) => !v)}
-                    aria-expanded={advancedOpen}
-                    className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <span>Cài đặt nâng cao</span>
-                    {advancedOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  </button>
-
-                  {advancedOpen && (
-                    <div className="space-y-4 border-t border-slate-200 bg-white p-4">
-                      <div>
-                        <label className="label">Tiêu đề SEO (tùy chọn)</label>
-                        <input
-                          className="input"
-                          maxLength={200}
-                          placeholder={autoSeoTitle}
-                          value={form.socialTitle}
-                          onChange={(e) => updateField('socialTitle', e.target.value)}
-                        />
-                      </div>
-
-                      <div>
-                        <label className="label">Mô tả SEO (tùy chọn)</label>
-                        <textarea
-                          className="input min-h-[84px]"
-                          maxLength={500}
-                          placeholder={autoSeoDesc}
-                          value={form.socialDescription}
-                          onChange={(e) => updateField('socialDescription', e.target.value)}
-                        />
-                      </div>
-
-                      <ImageUploadCard
-                        label="Favicon tùy chỉnh (tùy chọn)"
-                        hint="Mặc định tự động lấy theo logo thương hiệu. Chỉ tải lên nếu muốn dùng biểu tượng riêng."
-                        value={form.faviconUrl}
-                        uploading={uploadingField === 'faviconUrl'}
-                        compact
-                        onUpload={(file) => void handleUpload('faviconUrl', file)}
-                        onRemove={() => updateField('faviconUrl', '')}
-                      />
-
-                      <ImageUploadCard
-                        label="Ảnh chia sẻ mạng xã hội (tùy chọn)"
-                        hint="Hiển thị khi chia sẻ liên kết website trên mạng xã hội."
-                        value={form.socialImageUrl}
-                        uploading={uploadingField === 'socialImageUrl'}
-                        compact
-                        onUpload={(file) => void handleUpload('socialImageUrl', file)}
-                        onRemove={() => updateField('socialImageUrl', '')}
-                      />
-
-                      {form.brandKey && (
-                        <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                          <span>Mã định danh nội bộ</span>
-                          <code className="font-mono text-slate-700">{form.brandKey}</code>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
+        <BrandingCmsEditor
+          mode="admin"
+          form={form}
+          tab={tab}
+          uploadingField={uploadingField}
+          saving={saving}
+          previewing={previewing}
+          isDirty={isDirty}
+          feedback={feedback}
+          onTabChange={setTab}
+          onUpdateField={updateField}
+          onUpload={(field, file) => void handleUpload(field, file)}
+          onSave={() => void saveChanges()}
+          onPreview={() => void openPreview()}
+        />
       )}
 
-      {/* Sticky action bar */}
-      {!loading && (
-        <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:px-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              {feedback ? (
-                <>
-                  <span
-                    role="status"
-                    className={`inline-flex items-center gap-1.5 font-medium ${
-                      feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-700'
-                    }`}
-                  >
-                    {feedback.kind === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
-                    {feedback.text}
-                  </span>
-                  {feedback.kind === 'error' && feedback.onRetry && (
-                    <button
-                      type="button"
-                      onClick={feedback.onRetry}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                    >
-                      <RefreshCw size={12} />
-                      Thử lại
-                    </button>
-                  )}
-                </>
-              ) : isDirty ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" />
-                  Có thay đổi chưa lưu
-                </span>
-              ) : (
-                <span className="text-slate-500">Đã đồng bộ với bản lưu gần nhất</span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void saveChanges()}
-                className="btn-primary !min-h-[42px] !px-4 !py-2"
-              >
-                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
-              </button>
-              <button
-                type="button"
-                disabled={previewing || saving}
-                onClick={() => void openPreview()}
-                className="btn-secondary !min-h-[42px] !px-4 !py-2"
-              >
-                {previewing ? <Loader2 size={16} className="animate-spin" /> : <Eye size={16} />}
-                {previewing ? 'Đang mở...' : 'Xem trước website'}
-                <ExternalLink size={14} className="text-slate-400" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {!loading && selected !== 'new' && <WebsiteManagersSection siteId={selected} />}
     </div>
   )
 }

@@ -22,12 +22,12 @@ export default function ViewModeToggle({ className = '' }: ViewModeToggleProps) 
   const setViewMode = useViewModeStore((s) => s.setViewMode)
   const resetToActualRole = useViewModeStore((s) => s.resetToActualRole)
   
-  const options: { value: UserRole; label: string; icon: React.ReactNode }[] = [
+  const options: { value: 'admin' | 'staff'; label: string; icon: React.ReactNode }[] = [
     { value: 'admin', label: 'Admin', icon: <ShieldCheck size={14} /> },
     { value: 'staff', label: 'Staff', icon: <Eye size={14} /> },
   ]
-  
-  const handleChange = (role: UserRole) => {
+
+  const handleChange = (role: 'admin' | 'staff') => {
     if (role === actualRole) {
       resetToActualRole(actualRole)
     } else {

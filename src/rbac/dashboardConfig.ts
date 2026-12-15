@@ -20,6 +20,12 @@ export const DASHBOARD_CONFIG: Record<UserRole, DashboardConfig> = {
     subtitle: 'Công việc của bạn',
     path: '/',
   },
+
+  partner: {
+    title: 'Cổng đối tác',
+    subtitle: 'Quản lý thương hiệu website',
+    path: '/partner',
+  },
 }
 
 // Get dashboard config for a role

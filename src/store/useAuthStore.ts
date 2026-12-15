@@ -18,7 +18,7 @@ interface AuthState {
 
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
   logout: () => Promise<void>
-  initializeAuth: () => Promise<void>
+  initializeAuth: (force?: boolean) => Promise<void>
 }
 
 let authInitialized = false
@@ -30,8 +30,8 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   authError: null,
   sessionExpired: false,
 
-  initializeAuth: async () => {
-    if (authInitialized) return
+  initializeAuth: async (force = false) => {
+    if (authInitialized && !force) return
     authInitialized = true
     set({ authLoading: true, authError: null })
 
@@ -52,19 +52,21 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         console.log('[AuthStore] initializeAuth — Khôi phục phiên thành công:', profile.email, 'Role:', profile.role)
         set({ currentUser: profile, isAuthenticated: true, authLoading: false })
 
-        // Đồng bộ employee ID vào store chính
-        useStore.getState().setCurrentEmployee(profile.id)
+        if (profile.role !== 'partner') {
+          // Đồng bộ employee ID vào store chính
+          useStore.getState().setCurrentEmployee(profile.id)
 
-        // Tải danh sách templates/cấu hình ban đầu
-        try {
-          useStore.getState().loadTemplates()
-        } catch {}
+          // Tải danh sách templates/cấu hình ban đầu
+          try {
+            useStore.getState().loadTemplates()
+          } catch {}
 
-        // Tải dữ liệu nghiệp vụ sau khi khôi phục phiên thành công
-        try {
-          await initializeStore()
-        } catch (dataErr) {
-          console.error('[AuthStore] Lỗi khi nạp dữ liệu phiên làm việc:', dataErr)
+          // Tải dữ liệu nghiệp vụ sau khi khôi phục phiên thành công
+          try {
+            await initializeStore()
+          } catch (dataErr) {
+            console.error('[AuthStore] Lỗi khi nạp dữ liệu phiên làm việc:', dataErr)
+          }
         }
       } else {
         console.log('[AuthStore] initializeAuth — Token không hợp lệ hoặc đã hết hạn, kết thúc session')
@@ -85,21 +87,23 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       console.log('[AuthStore] Đăng nhập thành công:', result.user.email, 'Role:', result.user.role)
       set({ currentUser: result.user, isAuthenticated: true, authLoading: false, authError: null })
 
-      // Đồng bộ thông tin người dùng hiện tại vào useStore
-      useStore.getState().setCurrentEmployee(result.user.id)
-      try {
-        useStore.getState().loadTemplates()
-      } catch {}
+      if (result.user.role !== 'partner') {
+        // Đồng bộ thông tin người dùng hiện tại vào useStore
+        useStore.getState().setCurrentEmployee(result.user.id)
+        try {
+          useStore.getState().loadTemplates()
+        } catch {}
 
-      // Đồng bộ View Mode với vai trò thực tế
-      try {
-        useViewModeStore.getState().resetToActualRole(result.user.role)
-      } catch {}
+        // Đồng bộ View Mode với vai trò thực tế
+        try {
+          useViewModeStore.getState().resetToActualRole(result.user.role)
+        } catch {}
 
-      // Tải dữ liệu nghiệp vụ ngay khi đăng nhập thành công
-      void initializeStore().catch((dataErr) => {
-        console.error('[AuthStore] Lỗi khi nạp dữ liệu sau đăng nhập:', dataErr)
-      })
+        // Tải dữ liệu nghiệp vụ ngay khi đăng nhập thành công
+        void initializeStore().catch((dataErr) => {
+          console.error('[AuthStore] Lỗi khi nạp dữ liệu sau đăng nhập:', dataErr)
+        })
+      }
 
       return { success: true }
     }

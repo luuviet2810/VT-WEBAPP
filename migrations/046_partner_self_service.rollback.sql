@@ -1,0 +1,2 @@
+-- Routine application rollback preserves partner invitations, memberships,
+-- and activity logs. Roll back application deployments instead.

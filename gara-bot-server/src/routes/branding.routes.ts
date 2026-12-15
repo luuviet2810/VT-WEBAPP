@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
@@ -6,6 +7,8 @@ import { requireAdmin } from '../middleware/rbac.middleware.js';
 import { brandingSchema, canonicalOrigin } from '../middleware/white-label.middleware.js';
 
 const router = Router();
+const INVITE_TTL_HOURS = 72;
+
 export const siteSchema = z.object({
   brand_key: z.string().trim().min(1).max(120),
   origin: z.string().max(500).refine(value => canonicalOrigin(value) !== null).nullable(),
@@ -17,7 +20,31 @@ export const siteSchema = z.object({
   && (site.status !== 'active' || site.origin !== null)
   && (site.enabled !== true || site.origin !== null)
   && (site.status === undefined || site.enabled === undefined || site.enabled === (site.status === 'active')));
+
+const inviteSchema = z.object({
+  email: z.string().trim().email().max(200),
+}).strict();
+
+function hashToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken).digest('hex');
+}
+
+async function logSiteActivity(
+  siteId: string,
+  actorUserId: string | undefined,
+  actorEmail: string | undefined,
+  action: string,
+  details: Record<string, unknown> = {},
+) {
+  await query(
+    `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [siteId, actorUserId || null, actorEmail || null, action, JSON.stringify(details)],
+  );
+}
+
 router.use(authenticateJwt, requireAdmin);
+
 router.get('/sites', async (_req, res, next) => {
   try {
     const result = await query('SELECT * FROM white_label_sites ORDER BY id');
@@ -25,26 +52,34 @@ router.get('/sites', async (_req, res, next) => {
     return res.json({ ok: true, data: result.rows });
   } catch (err) { return next(err); }
 });
+
 router.post('/sites', async (req, res, next) => {
   const parsed = siteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'invalid_site' });
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
-    const result = await query('INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *', [brand_key, origin, name, status === 'active', status, JSON.stringify(branding)]);
+    const result = await query(
+      'INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *',
+      [brand_key, origin, name, status === 'active', status, JSON.stringify(branding)],
+    );
     return res.status(201).json({ ok: true, data: result.rows[0] });
   } catch (err: any) {
     if (err.code === '23505') return res.status(409).json({ ok: false, error: err.constraint === 'white_label_sites_brand_key_key' ? 'brand_key_exists' : 'origin_exists' });
     return next(err);
   }
 });
+
 router.put('/sites/:id', async (req, res, next) => {
   const parsed = siteSchema.safeParse(req.body);
   if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: 'invalid_site' });
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
-    const result = await query('UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *', [brand_key, origin, name, status === 'active', status, JSON.stringify(branding), req.params.id]);
+    const result = await query(
+      'UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *',
+      [brand_key, origin, name, status === 'active', status, JSON.stringify(branding), req.params.id],
+    );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
     return res.json({ ok: true, data: result.rows[0] });
   } catch (err: any) {
@@ -52,4 +87,220 @@ router.put('/sites/:id', async (req, res, next) => {
     return next(err);
   }
 });
+
+router.get('/sites/:id/managers', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: 'invalid_site' });
+  try {
+    const siteCheck = await query('SELECT id FROM public.white_label_sites WHERE id = $1', [req.params.id]);
+    if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+
+    // Auto-mark expired pending invitations on read
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'expired'
+       WHERE site_id = $1 AND status = 'pending' AND expires_at <= now()`,
+      [req.params.id],
+    );
+
+    const [invitations, members, activityLogs] = await Promise.all([
+      query(
+        `SELECT id, site_id, email, status, expires_at, accepted_at, revoked_at, created_at
+         FROM public.white_label_invitations
+         WHERE site_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [req.params.id],
+      ),
+      query(
+        `SELECT m.id, m.site_id, m.user_id, m.role, m.status, m.accepted_at, m.revoked_at, m.created_at,
+                u.name AS user_name, u.email AS user_email
+         FROM public.white_label_site_members m
+         JOIN public.users u ON u.id = m.user_id
+         WHERE m.site_id = $1
+         ORDER BY m.created_at DESC`,
+        [req.params.id],
+      ),
+      query(
+        `SELECT id, site_id, actor_email, action, details, created_at
+         FROM public.white_label_activity_logs
+         WHERE site_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [req.params.id],
+      ),
+    ]);
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: {
+        invitations: invitations.rows,
+        members: members.rows,
+        activityLogs: activityLogs.rows,
+      },
+    });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/invitations', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: 'invalid_site' });
+  const parsed = inviteSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'invalid_email' });
+
+  const email = parsed.data.email.toLowerCase();
+  try {
+    const siteCheck = await query('SELECT id, name FROM public.white_label_sites WHERE id = $1', [req.params.id]);
+    if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+
+    const existingNonPartner = await query<{ role: string }>(
+      'SELECT role FROM public.users WHERE lower(email) = $1 LIMIT 1',
+      [email],
+    );
+    if (existingNonPartner.rows.length && existingNonPartner.rows[0].role !== 'partner') {
+      return res.status(409).json({
+        ok: false,
+        error: 'email_belongs_to_staff_or_admin',
+        message: 'Email này đang thuộc tài khoản Admin/Staff nội bộ. Vui lòng dùng email riêng cho đối tác.',
+      });
+    }
+
+    // Revoke any previous pending invitations for the same site + email
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+      [req.params.id, email],
+    );
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
+
+    const inserted = await query(
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, 'pending', $4, $5)
+       RETURNING id, site_id, email, status, expires_at, created_at`,
+      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null],
+    );
+
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', { email });
+
+    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(201).json({
+      ok: true,
+      data: {
+        invitation: inserted.rows[0],
+        invitePath,
+        emailDelivery: 'manual',
+      },
+    });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const existing = await query<{ id: string; email: string; status: string }>(
+      `SELECT id, email, status FROM public.white_label_invitations
+       WHERE id = $1 AND site_id = $2
+       LIMIT 1`,
+      [req.params.invitationId, req.params.id],
+    );
+    if (!existing.rows.length) return res.status(404).json({ ok: false, error: 'invitation_not_found' });
+    if (existing.rows[0].status === 'accepted') {
+      return res.status(409).json({ ok: false, error: 'invitation_already_accepted' });
+    }
+
+    const email = existing.rows[0].email;
+    await query(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+      [req.params.id, email.toLowerCase()],
+    );
+
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
+
+    const inserted = await query(
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, 'pending', $4, $5)
+       RETURNING id, site_id, email, status, expires_at, created_at`,
+      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null],
+    );
+
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_resent', { email });
+
+    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(201).json({
+      ok: true,
+      data: {
+        invitation: inserted.rows[0],
+        invitePath,
+        emailDelivery: 'manual',
+      },
+    });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/invitations/:invitationId/revoke', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.invitationId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const updated = await query<{ id: string; email: string }>(
+      `UPDATE public.white_label_invitations
+       SET status = 'revoked', revoked_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'pending'
+       RETURNING id, email`,
+      [req.params.invitationId, req.params.id],
+    );
+    if (!updated.rows.length) return res.status(404).json({ ok: false, error: 'invitation_not_found' });
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_revoked', {
+      email: updated.rows[0].email,
+    });
+    return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/members/:memberId/revoke', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request' });
+  }
+  try {
+    const updated = await query<{ id: string; user_id: string }>(
+      `UPDATE public.white_label_site_members
+       SET status = 'revoked', revoked_at = now(), updated_at = now()
+       WHERE id = $1 AND site_id = $2 AND status = 'active'
+       RETURNING id, user_id`,
+      [req.params.memberId, req.params.id],
+    );
+    if (!updated.rows.length) return res.status(404).json({ ok: false, error: 'member_not_found' });
+
+    const userId = updated.rows[0].user_id;
+    const otherActive = await query(
+      `SELECT 1 FROM public.white_label_site_members WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+      [userId],
+    );
+    if (!otherActive.rows.length) {
+      await query(
+        `UPDATE public.users SET disabled = true WHERE id = $1 AND role = 'partner'`,
+        [userId],
+      );
+    }
+
+    const userRow = await query<{ email: string }>('SELECT email FROM public.users WHERE id = $1 LIMIT 1', [userId]);
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'access_revoked', {
+      email: userRow.rows[0]?.email || '',
+    });
+
+    return res.json({ ok: true, data: { id: updated.rows[0].id, status: 'revoked' } });
+  } catch (err) { return next(err); }
+});
+
 export default router;

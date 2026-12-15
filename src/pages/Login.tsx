@@ -23,7 +23,7 @@ export default function LoginPage() {
   }
 
   if (isAuthenticated && currentUser) {
-    navigate('/', { replace: true })
+    navigate(currentUser.role === 'partner' ? '/partner' : '/', { replace: true })
     return null
   }
 
@@ -36,7 +36,8 @@ export default function LoginPage() {
       const result = await login(email, password)
 
       if (result.success) {
-        navigate('/', { replace: true })
+        const loggedInUser = useAuthStore.getState().currentUser
+        navigate(loggedInUser?.role === 'partner' ? '/partner' : '/', { replace: true })
       } else {
         setError(result.error || 'Đăng nhập thất bại')
       }

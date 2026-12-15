@@ -31,12 +31,29 @@ router.get('/branding', async (req, res, next) => {
   if (!secret) return res.status(503).json({ ok: false, error: 'preview_unavailable' });
   const match = /^Bearer ([^\s]+)$/.exec(req.get('Authorization') || '');
   let siteId: string;
+  let partnerUserId: string | null = null;
   try {
     const payload = jwt.verify(match?.[1] || '', secret, { algorithms: ['HS256'], audience: 'white-label-preview' });
     if (typeof payload === 'string' || payload.scope !== 'white-label-preview' || typeof payload.siteId !== 'string' || !/^[1-9]\d{0,17}$/.test(payload.siteId)) throw new Error('invalid');
     siteId = payload.siteId;
+    if (typeof payload.partnerUserId === 'string' && payload.partnerUserId) {
+      partnerUserId = payload.partnerUserId;
+    }
   } catch { return res.status(401).json({ ok: false, error: 'invalid_preview_token' }); }
   try {
+    if (partnerUserId) {
+      const access = await query(
+        `SELECT 1
+         FROM public.white_label_site_members m
+         JOIN public.users u ON u.id = m.user_id
+         WHERE m.site_id = $1 AND m.user_id = $2 AND m.status = 'active' AND u.role = 'partner' AND u.disabled = false
+         LIMIT 1`,
+        [siteId, partnerUserId],
+      );
+      if (!access.rows.length) {
+        return res.status(401).json({ ok: false, error: 'preview_access_revoked' });
+      }
+    }
     const result = await query('SELECT id, name, branding FROM white_label_sites WHERE id=$1', [siteId]);
     const site = result.rows[0];
     if (!site) return res.status(404).json({ ok: false, error: 'not_found' });

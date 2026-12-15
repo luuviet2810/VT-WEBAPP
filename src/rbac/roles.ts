@@ -1,18 +1,20 @@
 // ====== ROLE TYPES ======
 
-export type UserRole = 'admin' | 'staff'
+export type UserRole = 'admin' | 'staff' | 'partner'
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'disabled'
 
 // Role hierarchy (higher number = more permissions)
 export const ROLE_HIERARCHY: Record<UserRole, number> = {
   admin: 2,
   staff: 1,
+  partner: 0,
 }
 
 // Role labels for display
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Quản lý bãi đất',
   staff: 'Nhân viên',
+  partner: 'Đối tác',
 }
 
 // Brand name
@@ -27,4 +29,5 @@ export function hasRoleLevel(userRole: UserRole, requiredRole: UserRole): boolea
 export const ROLE_COLORS: Record<UserRole, { bg: string; text: string }> = {
   admin: { bg: 'bg-purple-100', text: 'text-purple-700' },
   staff: { bg: 'bg-slate-100', text: 'text-slate-700' },
+  partner: { bg: 'bg-sky-100', text: 'text-sky-700' },
 }

@@ -4,6 +4,9 @@ import path from 'path';
 import pg from 'pg';
 
 async function run() {
+  if (!process.argv.includes('--allow-legacy-neon')) {
+    throw new Error('Obsolete Neon migration runner is disabled. Production is on Supabase (use scripts/migration/run_sql.mjs with TARGET_DATABASE_URL). Pass --allow-legacy-neon only for legacy archive inspection.');
+  }
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error('DATABASE_URL is not set in .env');

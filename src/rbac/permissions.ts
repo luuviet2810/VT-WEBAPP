@@ -184,6 +184,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     // Templates - read only
     'template:read',
   ],
+
+  partner: [],
 }
 
 // Check if a role has a specific permission

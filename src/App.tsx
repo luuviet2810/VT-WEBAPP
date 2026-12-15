@@ -13,6 +13,9 @@ import SoldVehicles from './pages/SoldVehicles'
 import VehicleDetail from './pages/VehicleDetail'
 import PreWeb from './pages/PreWeb'
 import WhiteLabelSitesEditor from './components/WhiteLabelSitesEditor'
+import PartnerPortal from './pages/PartnerPortal'
+import PartnerAcceptInvite from './pages/PartnerAcceptInvite'
+import PartnerLogin from './pages/PartnerLogin'
 import CustomerRequests from './pages/CustomerRequests'
 import Tasks from './pages/Tasks'
 import TaskDetail from './pages/TaskDetail'
@@ -64,12 +67,13 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, authLoading, currentUser } = useAuthStore()
   const isInitialized = useStore((s) => s.isInitialized)
   const isLoading = useStore((s) => s.isLoading)
+  const isPartner = currentUser?.role === 'partner'
 
   useEffect(() => {
-    if (isAuthenticated && currentUser && !isInitialized && !isLoading) {
+    if (isAuthenticated && currentUser && !isPartner && !isInitialized && !isLoading) {
       initializeStore()
     }
-  }, [isAuthenticated, currentUser, isInitialized, isLoading])
+  }, [isAuthenticated, currentUser, isPartner, isInitialized, isLoading])
 
   if (authLoading) {
     return (
@@ -81,6 +85,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!isAuthenticated || !currentUser) {
     return <Navigate to="/login" replace />
+  }
+
+  if (isPartner) {
+    return <Navigate to="/partner" replace />
   }
 
   // Thay thế vòng xoay loading chặn toàn màn hình bằng App Skeleton chuyên nghiệp
@@ -95,16 +103,39 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function PartnerRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated, authLoading, currentUser } = useAuthStore()
+
+  if (authLoading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#f5f8fc]">
+        <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-600 border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (!isAuthenticated || !currentUser) {
+    return <Navigate to="/partner/login" replace />
+  }
+
+  if (currentUser.role !== 'partner') {
+    return <ForbiddenPage />
+  }
+
+  return <>{children}</>
+}
+
 function RoleGuard({ allowedRoles, children }: { allowedRoles: UserRole[]; children: React.ReactNode }) {
   const { isAuthenticated, authLoading, currentUser } = useAuthStore()
   const isInitialized = useStore((s) => s.isInitialized)
   const isLoading = useStore((s) => s.isLoading)
+  const isPartner = currentUser?.role === 'partner'
 
   useEffect(() => {
-    if (isAuthenticated && currentUser && !isInitialized && !isLoading) {
+    if (isAuthenticated && currentUser && !isPartner && !isInitialized && !isLoading) {
       initializeStore()
     }
-  }, [isAuthenticated, currentUser, isInitialized, isLoading])
+  }, [isAuthenticated, currentUser, isPartner, isInitialized, isLoading])
 
   if (authLoading) {
     return (
@@ -116,6 +147,10 @@ function RoleGuard({ allowedRoles, children }: { allowedRoles: UserRole[]; child
 
   if (!isAuthenticated || !currentUser) {
     return <Navigate to="/login" replace />
+  }
+
+  if (isPartner) {
+    return <Navigate to="/partner" replace />
   }
 
   const userRole = currentUser.role as UserRole
@@ -179,7 +214,7 @@ export default function App() {
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-600 border-t-transparent" />
             </div>
           ) : isAuthenticated && currentUser ? (
-            <Navigate to="/" replace />
+            <Navigate to={currentUser.role === 'partner' ? '/partner' : '/'} replace />
           ) : (
             <AuthLayout>
               <LoginPage />
@@ -195,7 +230,7 @@ export default function App() {
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-600 border-t-transparent" />
             </div>
           ) : isAuthenticated && currentUser ? (
-            <Navigate to="/" replace />
+            <Navigate to={currentUser.role === 'partner' ? '/partner' : '/'} replace />
           ) : (
             <AuthLayout>
               <RegisterPage />
@@ -203,6 +238,10 @@ export default function App() {
           )
         }
       />
+      <Route path="/partner/login" element={<AuthLayout><PartnerLogin /></AuthLayout>} />
+      <Route path="/partner/invite" element={<AuthLayout><PartnerAcceptInvite /></AuthLayout>} />
+      <Route path="/partner/accept-invite" element={<AuthLayout><PartnerAcceptInvite /></AuthLayout>} />
+      <Route path="/partner" element={<PartnerRoute><PartnerPortal /></PartnerRoute>} />
 
       {/* ====== PROTECTED ROUTES ====== */}
 
@@ -403,7 +442,7 @@ export default function App() {
         path="*"
         element={
           <Navigate
-            to={isAuthenticated ? '/' : '/login'}
+            to={isAuthenticated ? (currentUser?.role === 'partner' ? '/partner' : '/') : '/login'}
             replace
           />
         }
