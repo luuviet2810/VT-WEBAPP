@@ -3,8 +3,15 @@ import { Link } from 'react-router-dom'
 import { Car, RotateCcw } from 'lucide-react'
 import { getAllPublicImages, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
-import PublicVehicleFilter, { type PublicVehicleFilterRef } from '../components/PublicVehicleFilter'
+import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatDay, formatKRW, fuelLabel } from '../format'
+
+const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
+  { value: '', label: 'Tất cả' },
+  { value: 'Xăng', label: 'Xe xăng' },
+  { value: 'Ga', label: 'Xe ga' },
+  { value: 'Dầu', label: 'Xe dầu' },
+]
 
 function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: PublicVehicleImage }) {
   const [imgError, setImgError] = useState(false)
@@ -76,6 +83,7 @@ export default function Home() {
   const [vehicles, setVehicles] = useState<PublicVehicle[] | null>(null)
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
   const [hasActiveFilters, setHasActiveFilters] = useState(false)
+  const [selectedFuel, setSelectedFuel] = useState<QuickFuel>('')
   const [images, setImages] = useState<PublicVehicleImage[]>([])
   const [loadError, setLoadError] = useState(false)
   const filterRef = useRef<PublicVehicleFilterRef>(null)
@@ -161,6 +169,8 @@ export default function Home() {
             vehicles={availableVehicles}
             onFilteredChange={handleFilteredChange}
             totalCount={availableVehicles.length}
+            selectedFuel={selectedFuel}
+            onFuelChange={setSelectedFuel}
           />
         )}
 
@@ -180,6 +190,23 @@ export default function Home() {
             <span className="text-xs text-slate-400">Cập nhật: {formatDay(lastUpdated)}</span>
           )}
         </div>
+
+        {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
+        {availableVehicles !== null && !loadError && (
+          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
+            {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={selectedFuel === value}
+                onClick={() => setSelectedFuel(value)}
+                className={`min-h-11 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14243e] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[#14243e] bg-[#14243e] text-white' : 'border-slate-200 bg-white text-[#14243e] hover:border-[#14243e] hover:bg-slate-100'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* LỖI TẢI DỮ LIỆU */}
         {loadError && (

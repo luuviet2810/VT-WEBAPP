@@ -14,6 +14,8 @@ export function normalizeText(str?: string | null): string {
     .trim()
 }
 
+export type QuickFuel = '' | 'Xăng' | 'Ga' | 'Dầu'
+
 export interface PublicFilterValues {
   query: string
   brand: string // brand key (lowercase)
@@ -30,10 +32,12 @@ interface PublicVehicleFilterProps {
   vehicles: PublicVehicle[]
   onFilteredChange: (filtered: PublicVehicle[], hasActiveFilters: boolean) => void
   totalCount: number
+  selectedFuel?: QuickFuel
+  onFuelChange?: (fuel: QuickFuel) => void
 }
 
 export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehicleFilterProps>(
-  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount }, ref) {
+  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange }, ref) {
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
@@ -142,7 +146,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     // Kiểm tra trạng thái bộ lọc có đang hoạt động hay không
     const isPriceFiltered = minStepIdx > 0 || maxStepIdx < totalSteps
     const hasActiveFilters = Boolean(
-      debouncedQuery.trim() || selectedBrand || selectedModel || isPriceFiltered
+      debouncedQuery.trim() || selectedBrand || selectedModel || isPriceFiltered || selectedFuel
     )
 
     // Đếm số lượng tiêu chí lọc đang bật (để hiển thị badge trên nút Bộ lọc)
@@ -154,6 +158,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
 
     // Hàm reset toàn bộ bộ lọc
     const handleReset = () => {
+      onFuelChange?.('')
       setSearchInput('')
       setDebouncedQuery('')
       setSelectedBrand('')
@@ -173,6 +178,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
       const qTokens = q.split(/\s+/).filter(Boolean)
 
       const filtered = vehicles.filter((v) => {
+        if (selectedFuel && normalizeText(fuelLabel(v.fuelType?.trim().toLowerCase())) !== normalizeText(selectedFuel)) return false
         // 1. Kiểm tra Tìm kiếm (Search)
         if (qTokens.length > 0) {
           const fullText = normalizeText(
@@ -223,6 +229,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
       onFilteredChange(filtered, hasActiveFilters)
     }, [
       vehicles,
+      selectedFuel,
       debouncedQuery,
       selectedBrand,
       selectedModel,

@@ -5,6 +5,8 @@ const vehicles = [
   { id: 'fixture-1', brand: 'Hyundai', model: 'Avante', year: 2015, fuelType: 'Dầu', mileage: '18.2', sellPrice: 5400000, updatedAt: now },
   { id: 'fixture-2', brand: 'KIA', model: 'K5', year: 2013, fuelType: 'Xăng', mileage: '15', sellPrice: 5600000, updatedAt: now },
   { id: 'fixture-3', brand: 'Chevrolet', model: 'Cruze', year: 2016, fuelType: 'Xăng', mileage: '12', sellPrice: 3800000, updatedAt: now },
+  { id: 'fixture-gas', brand: 'KIA', model: 'K7', year: 2016, fuelType: 'lpg', mileage: '14', sellPrice: 6000000, updatedAt: now },
+  { id: 'fixture-hybrid', brand: 'KIA', model: 'K5 Hybrid', year: 2017, fuelType: 'hybrid', mileage: '10', sellPrice: 6500000, updatedAt: now },
   { id: 'fixture-upcoming', brand: 'KIA', model: 'K5', year: 2013, isComingSoon: true, updatedAt: now },
 ]
 const url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#b2c1d4"/></svg>')
@@ -30,7 +32,7 @@ try {
     await page.goto('http://127.0.0.1:4173/?mode=public')
     await expect(page.getByRole('heading', { name: 'Danh sách xe', exact: true })).toBeVisible()
     const cards = page.locator('#available-vehicles .grid.grid-cols-3 > a')
-    await expect(cards).toHaveCount(3)
+    await expect(cards).toHaveCount(5)
     await expect(page.locator('#upcoming-vehicles a')).toHaveCount(1)
     const grid = page.locator('#available-vehicles .grid.grid-cols-3')
     const columns = await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
@@ -56,7 +58,27 @@ try {
     await search.fill('Avante')
     await expect(cards).toHaveCount(1)
     await search.fill('')
-    await expect(cards).toHaveCount(3)
+    await expect(cards).toHaveCount(5)
+    const quick = page.getByRole('group', { name: 'Lọc nhanh theo nhiên liệu' })
+    const all = quick.getByRole('button', { name: 'Tất cả', exact: true })
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await quick.getByRole('button', { name: 'Xe xăng', exact: true }).click()
+    await expect(cards).toHaveCount(2)
+    await quick.getByRole('button', { name: 'Xe ga', exact: true }).click()
+    await expect(cards).toHaveCount(1)
+    await expect(cards.first()).toContainText('K7')
+    await quick.getByRole('button', { name: 'Xe dầu', exact: true }).click()
+    await expect(cards).toHaveCount(1)
+    await expect(cards.first()).toContainText('Avante')
+    await search.fill('Cruze')
+    await expect(cards).toHaveCount(0)
+    await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).click()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await expect(cards).toHaveCount(5)
+    await quick.getByRole('button', { name: 'Xe xăng', exact: true }).click()
+    await all.click()
+    await expect(cards).toHaveCount(5)
+    await expect(page.locator('#upcoming-vehicles a')).toHaveCount(1)
     const faq = page.getByRole('button', { name: 'Câu hỏi thường gặp' })
     if (width >= 600) await faq.hover()
     else await faq.tap()
