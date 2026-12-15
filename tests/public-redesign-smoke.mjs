@@ -13,7 +13,7 @@ const url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w
 const images = vehicles.slice(0,3).map((v,i) => ({ id: String(i), vehicleId: v.id, sortOrder: 0, url, thumbnail: url }))
 const browser = await chromium.launch()
 try {
-  for (const width of [1440,390,402,412,430,440]) {
+  for (const width of [1440,320,360,390,402,412,430,440]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 })
     const page = await context.newPage()
     const errors = []
@@ -61,6 +61,14 @@ try {
     await expect(cards).toHaveCount(5)
     const quick = page.getByRole('group', { name: 'Lọc nhanh theo nhiên liệu' })
     const all = quick.getByRole('button', { name: 'Tất cả', exact: true })
+    const quickRects = await quick.getByRole('button').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { y: r.y, h: r.height, right: r.right, left: r.left } }))
+    if (quickRects.some(r => r.h < 44 || Math.abs(r.y - quickRects[0].y) > 1 || r.left < 0 || r.right > width)) throw new Error('Quick filters not on one accessible row at ' + width)
+    const cardOverflow = await cards.evaluateAll(els => els.some(e => e.scrollWidth > e.clientWidth + 1))
+    if (cardOverflow) throw new Error('Card content overflow at ' + width)
+    if (width < 600) {
+      const inputSize = await search.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+      if (inputSize < 16) throw new Error('Mobile search input font smaller than 16px')
+    }
     await expect(all).toHaveAttribute('aria-pressed', 'true')
     await quick.getByRole('button', { name: 'Xe xăng', exact: true }).click()
     await expect(cards).toHaveCount(2)

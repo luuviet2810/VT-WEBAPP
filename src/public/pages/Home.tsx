@@ -18,7 +18,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
   return (
     <Link
       to={`/xe/${v.id}`}
-      className="block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
+      className="block min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
         {cover && !imgError ? (
@@ -41,31 +41,31 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           </div>
         )}
       </div>
-      <div className="space-y-0.5 p-1.5 sm:space-y-1 sm:p-3.5">
+      <div className="space-y-1 p-1.5 sm:p-3.5">
         {/* Dòng 1: Tên xe (trái, bold, truncate) + Năm (phải, không xuống dòng) */}
-        <div className="flex items-center justify-between gap-1">
-          <span className="min-w-0 truncate text-xs font-bold text-slate-900 sm:text-base">{v.model}</span>
+        <div className="flex min-h-[2rem] flex-col justify-start gap-0.5 sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-1">
+          <span className="min-w-0 truncate text-[12px] font-bold leading-tight text-slate-900 sm:text-base" title={v.model}>{v.model}</span>
           {v.year != null && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500 sm:text-sm">{v.year}</span>
+            <span className="shrink-0 whitespace-nowrap text-[11px] leading-tight text-slate-500 sm:text-sm">{v.year}</span>
           )}
         </div>
         {/* Dòng 1.5: Hãng xe — chỉ render khi có brand */}
         {v.brand && (
-          <div className="truncate text-[10px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
+          <div className="truncate text-[11px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
         )}
         {/* Dòng 2: Nhiên liệu (trái) + Km (phải) trên CÙNG hàng */}
-        <div className="flex items-baseline justify-between gap-1">
-          <span className="min-w-0 truncate text-[10px] text-slate-600 sm:text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
+          <span className="min-w-0 truncate text-[11px] text-slate-600 sm:text-sm">
             {fuelLabel(v.fuelType) ?? '—'}
           </span>
           {v.mileage && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500 sm:text-sm">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-500 sm:text-sm">
               {v.mileage} vạn
             </span>
           )}
         </div>
         {/* Dòng 3: Giá — formatKRW duy nhất, với xe sắp về luôn là "Liên hệ" */}
-        <div className={`break-words text-xs font-bold sm:text-lg ${'text-[#14243e]'}`}>
+        <div className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[#14243e] sm:text-lg">
           {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
         </div>
       </div>
@@ -157,11 +157,11 @@ export default function Home() {
       {/* BANNER */}
       {bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 
-      <div className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8">
         {/* ======================================================== */}
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
-        <section id="available-vehicles" className="scroll-mt-36 sm:scroll-mt-24">
+        <section id="available-vehicles" className="scroll-mt-28 md:scroll-mt-24">
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
           <PublicVehicleFilter
@@ -175,9 +175,9 @@ export default function Home() {
         )}
 
         {/* TIÊU ĐỀ & SỐ LƯỢNG XE ĐANG CÓ */}
-        <div className="mb-4 flex items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-2">
-            <h1 className="text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 sm:mb-4">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
             {availableVehicles !== null && !loadError && (
               <span className="text-xs font-semibold text-[#14243e]">
                 {hasActiveFilters
@@ -187,20 +187,20 @@ export default function Home() {
             )}
           </div>
           {lastUpdated && (
-            <span className="text-xs text-slate-400">Cập nhật: {formatDay(lastUpdated)}</span>
+            <span className="hidden text-xs text-slate-500 sm:inline">Cập nhật: {formatDay(lastUpdated)}</span>
           )}
         </div>
 
         {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
         {availableVehicles !== null && !loadError && (
-          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
+          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2.5">
             {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
               <button
                 key={value}
                 type="button"
                 aria-pressed={selectedFuel === value}
                 onClick={() => setSelectedFuel(value)}
-                className={`min-h-11 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14243e] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[#14243e] bg-[#14243e] text-white' : 'border-slate-200 bg-white text-[#14243e] hover:border-[#14243e] hover:bg-slate-100'}`}
+                className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14243e] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[#14243e] bg-[#14243e] text-white' : 'border-slate-200 bg-white text-[#14243e] hover:border-[#14243e] hover:bg-slate-100'}`}
               >
                 {label}
               </button>
@@ -226,7 +226,7 @@ export default function Home() {
 
         {/* LOADING SKELETON */}
         {vehicles === null && !loadError && (
-          <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {[0, 1, 2].map((i) => (
               <div key={i} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 <div className="aspect-[4/3] w-full animate-pulse bg-slate-100" />

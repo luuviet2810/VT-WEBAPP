@@ -19,7 +19,7 @@ export default function ContactBubble() {
   ].filter((c) => !!c.href)
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2.5">
+    <div className="fixed bottom-[max(12px,env(safe-area-inset-bottom))] right-3 z-50 flex flex-col items-end gap-2.5 sm:bottom-4 sm:right-4">
       {/* Backdrop nhẹ khi mở — bấm ra ngoài để đóng */}
       {open && <div className="fixed inset-0 -z-10" onClick={() => setOpen(false)} />}
 
@@ -27,6 +27,8 @@ export default function ContactBubble() {
         <a
           key={c.key}
           href={c.href}
+          tabIndex={open ? 0 : -1}
+          aria-hidden={!open}
           target={c.href.startsWith('tel:') ? undefined : '_blank'}
           rel="noreferrer"
           className={`flex items-center gap-2 transition-all duration-200 ease-out ${
@@ -44,7 +46,7 @@ export default function ContactBubble() {
         aria-label="Liên hệ"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-[#14243e] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
       >
         {open ? <X size={24} /> : <MessageCircle size={24} />}
       </button>

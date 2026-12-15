@@ -263,7 +263,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Tìm tên xe, hãng xe, dòng xe..."
-              className="h-11 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-9 text-sm text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-[#14243e] focus:outline-none focus:ring-2 focus:ring-[#e6ebf1] sm:h-12 sm:text-base"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-[#14243e] focus:outline-none focus:ring-2 focus:ring-[#e6ebf1] sm:h-12 sm:text-base"
             />
             {searchInput && (
               <button
@@ -284,7 +284,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
           <button
             type="button"
             onClick={() => setIsOpen(!isOpen)}
-            className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold transition-all sm:h-12 sm:px-4 sm:text-sm ${
+            className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-all sm:h-12 sm:px-4 sm:text-sm ${
               isOpen || activeFilterCount > 0
                 ? 'border-[#14243e] bg-[#f3f5f8] text-[#14243e] shadow-sm'
                 : 'border-slate-200 bg-white text-slate-600 shadow-sm hover:border-slate-300 hover:bg-slate-50'
@@ -388,7 +388,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <select
                   value={selectedBrand}
                   onChange={(e) => setSelectedBrand(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
                 >
                   <option value="">Tất cả hãng xe</option>
                   {brandOptions.map((b) => (
@@ -407,7 +407,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <select
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
                 >
                   <option value="">Tất cả dòng xe</option>
                   {modelOptions.map((m) => (
