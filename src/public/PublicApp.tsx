@@ -10,7 +10,6 @@ import {
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
 import { SiteSettingsProvider, useSiteSettings } from './SiteSettingsContext'
-import PublicHeader from './components/PublicHeader'
 import PublicFooter from './components/PublicFooter'
 import ContactBubble from './components/ContactBubble'
 import WelcomePopup from './components/WelcomePopup'
@@ -146,15 +145,7 @@ function PublicAppShell() {
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <ScrollToTop />
       <Routes>
-        <Route
-          path="/"
-          element={
-            <>
-              <PublicHeader />
-              <Home />
-            </>
-          }
-        />
+        <Route path="/" element={<Home />} />
         <Route path="/xe/:id" element={<VehicleDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -14,6 +14,8 @@ export function normalizeText(str?: string | null): string {
     .trim()
 }
 
+export type QuickFuel = '' | 'Xăng' | 'Ga' | 'Dầu'
+
 export interface PublicFilterValues {
   query: string
   brand: string // brand key (lowercase)
@@ -30,10 +32,15 @@ interface PublicVehicleFilterProps {
   vehicles: PublicVehicle[]
   onFilteredChange: (filtered: PublicVehicle[], hasActiveFilters: boolean) => void
   totalCount: number
+  selectedFuel?: QuickFuel
+  onFuelChange?: (fuel: QuickFuel) => void
+  searchValue?: string
+  onSearchChange?: (value: string) => void
+  mobileSearchInHeader?: boolean
 }
 
 export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehicleFilterProps>(
-  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount }, ref) {
+  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, mobileSearchInHeader = false }, ref) {
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
@@ -71,7 +78,9 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     const totalSteps = steps.length - 1
 
     // State bộ lọc
-    const [searchInput, setSearchInput] = useState('')
+    const [localSearch, setLocalSearch] = useState('')
+    const searchInput = searchValue ?? localSearch
+    const setSearchInput = onSearchChange ?? setLocalSearch
     const [debouncedQuery, setDebouncedQuery] = useState('')
     const [selectedBrand, setSelectedBrand] = useState<string>('')
     const [selectedModel, setSelectedModel] = useState<string>('')
@@ -142,7 +151,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     // Kiểm tra trạng thái bộ lọc có đang hoạt động hay không
     const isPriceFiltered = minStepIdx > 0 || maxStepIdx < totalSteps
     const hasActiveFilters = Boolean(
-      debouncedQuery.trim() || selectedBrand || selectedModel || isPriceFiltered
+      debouncedQuery.trim() || selectedBrand || selectedModel || isPriceFiltered || selectedFuel
     )
 
     // Đếm số lượng tiêu chí lọc đang bật (để hiển thị badge trên nút Bộ lọc)
@@ -154,6 +163,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
 
     // Hàm reset toàn bộ bộ lọc
     const handleReset = () => {
+      onFuelChange?.('')
       setSearchInput('')
       setDebouncedQuery('')
       setSelectedBrand('')
@@ -173,6 +183,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
       const qTokens = q.split(/\s+/).filter(Boolean)
 
       const filtered = vehicles.filter((v) => {
+        if (selectedFuel && normalizeText(fuelLabel(v.fuelType?.trim().toLowerCase())) !== normalizeText(selectedFuel)) return false
         // 1. Kiểm tra Tìm kiếm (Search)
         if (qTokens.length > 0) {
           const fullText = normalizeText(
@@ -223,6 +234,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
       onFilteredChange(filtered, hasActiveFilters)
     }, [
       vehicles,
+      selectedFuel,
       debouncedQuery,
       selectedBrand,
       selectedModel,
@@ -244,9 +256,9 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     return (
       <div className="mb-5 space-y-2.5">
         {/* THANH TÌM KIẾM CHÍNH + NÚT BẬT/TẮT BỘ LỌC */}
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${mobileSearchInHeader ? "justify-end md:justify-start" : ""}`}>
           {/* Ô TÌM KIẾM */}
-          <div className="relative flex-1">
+          <div className={`relative flex-1 ${mobileSearchInHeader ? "hidden md:block" : ""}`}>
             <Search
               size={18}
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
@@ -256,7 +268,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Tìm tên xe, hãng xe, dòng xe..."
-              className="h-11 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-9 text-sm text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 sm:h-12 sm:text-base"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-[#14243e] focus:outline-none focus:ring-2 focus:ring-[#e6ebf1] sm:h-12 sm:text-base"
             />
             {searchInput && (
               <button
@@ -277,17 +289,17 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
           <button
             type="button"
             onClick={() => setIsOpen(!isOpen)}
-            className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold transition-all sm:h-12 sm:px-4 sm:text-sm ${
+            className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-all sm:h-12 sm:px-4 sm:text-sm ${
               isOpen || activeFilterCount > 0
-                ? 'border-brand-500 bg-brand-50 text-brand-700 shadow-sm'
+                ? 'border-[#14243e] bg-[#f3f5f8] text-[#14243e] shadow-sm'
                 : 'border-slate-200 bg-white text-slate-600 shadow-sm hover:border-slate-300 hover:bg-slate-50'
             }`}
             title="Bộ lọc nâng cao"
           >
             <SlidersHorizontal size={16} />
-            <span className="hidden xs:inline">Bộ lọc</span>
+            <span className={mobileSearchInHeader ? "inline" : "hidden sm:inline"}>Bộ lọc</span>
             {activeFilterCount > 0 && (
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#14243e] text-[10px] font-bold text-white">
                 {activeFilterCount}
               </span>
             )}
@@ -314,12 +326,12 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
             )}
 
             {selectedBrand && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-brand-700 shadow-xs">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#d2dbe6] bg-[#f3f5f8] px-2.5 py-1 text-[#14243e] shadow-xs">
                 <span>Hãng: <strong>{selectedBrandLabel}</strong></span>
                 <button
                   type="button"
                   onClick={() => setSelectedBrand('')}
-                  className="rounded-full p-0.5 text-brand-500 hover:bg-brand-100 hover:text-brand-800"
+                  className="rounded-full p-0.5 text-[#14243e] hover:bg-[#e6ebf1] hover:text-[#14243e]"
                 >
                   <X size={12} />
                 </button>
@@ -327,12 +339,12 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
             )}
 
             {selectedModel && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-brand-700 shadow-xs">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#d2dbe6] bg-[#f3f5f8] px-2.5 py-1 text-[#14243e] shadow-xs">
                 <span>Dòng: <strong>{selectedModel}</strong></span>
                 <button
                   type="button"
                   onClick={() => setSelectedModel('')}
-                  className="rounded-full p-0.5 text-brand-500 hover:bg-brand-100 hover:text-brand-800"
+                  className="rounded-full p-0.5 text-[#14243e] hover:bg-[#e6ebf1] hover:text-[#14243e]"
                 >
                   <X size={12} />
                 </button>
@@ -340,7 +352,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
             )}
 
             {isPriceFiltered && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-brand-700 shadow-xs">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#d2dbe6] bg-[#f3f5f8] px-2.5 py-1 text-[#14243e] shadow-xs">
                 <span>
                   Giá: <strong>{formatKRW(steps[minStepIdx])}</strong> - <strong>{formatKRW(steps[maxStepIdx])}</strong>
                 </span>
@@ -350,7 +362,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                     setMinStepIdx(0)
                     setMaxStepIdx(totalSteps)
                   }}
-                  className="rounded-full p-0.5 text-brand-500 hover:bg-brand-100 hover:text-brand-800"
+                  className="rounded-full p-0.5 text-[#14243e] hover:bg-[#e6ebf1] hover:text-[#14243e]"
                 >
                   <X size={12} />
                 </button>
@@ -381,7 +393,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <select
                   value={selectedBrand}
                   onChange={(e) => setSelectedBrand(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
                 >
                   <option value="">Tất cả hãng xe</option>
                   {brandOptions.map((b) => (
@@ -400,7 +412,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <select
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 transition-colors focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm text-slate-800 transition-colors focus:border-[#14243e] focus:outline-none focus:ring-1 focus:ring-[#14243e]"
                 >
                   <option value="">Tất cả dòng xe</option>
                   {modelOptions.map((m) => (
@@ -418,7 +430,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <label className="text-xs font-semibold text-slate-700">
                   Khoảng giá
                 </label>
-                <span className="text-xs font-bold text-brand-600">
+                <span className="text-xs font-bold text-[#14243e]">
                   {formatKRW(steps[minStepIdx])} — {formatKRW(steps[maxStepIdx])}
                 </span>
               </div>
@@ -429,7 +441,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 <div className="absolute top-1/2 h-1.5 w-full -translate-y-1/2 rounded-full bg-slate-200" />
                 {/* Track dải giá đã chọn màu brand */}
                 <div
-                  className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-brand-500 transition-all duration-75"
+                  className="absolute top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-[#14243e] transition-all duration-75"
                   style={{
                     left: `${leftPercent}%`,
                     width: `${widthPercent}%`,
@@ -451,7 +463,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                   }}
                   className={`pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent ${
                     minStepIdx === maxStepIdx && minStepIdx === totalSteps ? 'z-30' : 'z-10'
-                  } [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-brand-500 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-brand-500 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-md [&::-moz-range-thumb]:cursor-pointer`}
+                  } [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-[#14243e] [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-[#14243e] [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-md [&::-moz-range-thumb]:cursor-pointer`}
                 />
 
                 {/* Input Slider Max */}
@@ -469,7 +481,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                   }}
                   className={`pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent ${
                     minStepIdx === maxStepIdx && maxStepIdx === 0 ? 'z-30' : 'z-20'
-                  } [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-brand-500 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-brand-500 [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-md [&::-moz-range-thumb]:cursor-pointer`}
+                  } [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-[#14243e] [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-md [&::-webkit-slider-thumb]:cursor-pointer [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-[#14243e] [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:shadow-md [&::-moz-range-thumb]:cursor-pointer`}
                 />
               </div>
 
@@ -486,7 +498,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
                 type="button"
                 onClick={handleReset}
                 disabled={!hasActiveFilters}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-brand-600 disabled:opacity-40 disabled:hover:text-slate-500"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#14243e] disabled:opacity-40 disabled:hover:text-slate-500"
               >
                 <RotateCcw size={14} />
                 <span>Đặt lại bộ lọc</span>

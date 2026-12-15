@@ -2,16 +2,25 @@ import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { Car, RotateCcw } from 'lucide-react'
 import { getAllPublicImages, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
+import PublicHeader from '../components/PublicHeader'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
-import PublicVehicleFilter, { type PublicVehicleFilterRef } from '../components/PublicVehicleFilter'
+import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatDay, formatKRW, fuelLabel } from '../format'
+import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
+
+const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
+  { value: '', label: 'Tất cả' },
+  { value: 'Xăng', label: 'Xe xăng' },
+  { value: 'Ga', label: 'Xe ga' },
+  { value: 'Dầu', label: 'Xe dầu' },
+]
 
 function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: PublicVehicleImage }) {
   const [imgError, setImgError] = useState(false)
   return (
     <Link
       to={`/xe/${v.id}`}
-      className="block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-transform active:scale-[0.99]"
+      className="block min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
         {cover && !imgError ? (
@@ -29,36 +38,36 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           </div>
         )}
         {v.isComingSoon && (
-          <div className="absolute left-1.5 top-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+          <div className="absolute left-1.5 top-1.5 rounded-md bg-[#14243e]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
             SẮP VỀ
           </div>
         )}
       </div>
-      <div className="space-y-0.5 p-1.5 sm:space-y-1 sm:p-3.5">
+      <div className="space-y-1 p-1.5 sm:p-3.5">
         {/* Dòng 1: Tên xe (trái, bold, truncate) + Năm (phải, không xuống dòng) */}
-        <div className="flex items-center justify-between gap-1">
-          <span className="min-w-0 truncate text-xs font-bold text-slate-900 sm:text-base">{v.model}</span>
+        <div className="flex min-h-[2rem] flex-col justify-start gap-0.5 sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-1">
+          <span className="min-w-0 truncate text-[12px] font-bold leading-tight text-slate-900 sm:text-base" title={v.model}>{v.model}</span>
           {v.year != null && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500 sm:text-sm">{v.year}</span>
+            <span className="shrink-0 whitespace-nowrap text-[11px] leading-tight text-slate-500 sm:text-sm">{v.year}</span>
           )}
         </div>
         {/* Dòng 1.5: Hãng xe — chỉ render khi có brand */}
         {v.brand && (
-          <div className="truncate text-[10px] leading-tight text-slate-400 sm:text-sm">{v.brand}</div>
+          <div className="truncate text-[11px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
         )}
         {/* Dòng 2: Nhiên liệu (trái) + Km (phải) trên CÙNG hàng */}
-        <div className="flex items-baseline justify-between gap-1">
-          <span className="min-w-0 truncate text-[10px] text-slate-600 sm:text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
+          <span className="min-w-0 truncate text-[11px] text-slate-600 sm:text-sm">
             {fuelLabel(v.fuelType) ?? '—'}
           </span>
           {v.mileage && (
-            <span className="shrink-0 whitespace-nowrap text-[10px] text-slate-500 sm:text-sm">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-500 sm:text-sm">
               {v.mileage} vạn
             </span>
           )}
         </div>
         {/* Dòng 3: Giá — formatKRW duy nhất, với xe sắp về luôn là "Liên hệ" */}
-        <div className={`break-words text-xs font-bold sm:text-lg ${v.isComingSoon ? 'text-amber-600' : 'text-brand-600'}`}>
+        <div className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[#14243e] sm:text-lg">
           {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
         </div>
       </div>
@@ -76,6 +85,8 @@ export default function Home() {
   const [vehicles, setVehicles] = useState<PublicVehicle[] | null>(null)
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
   const [hasActiveFilters, setHasActiveFilters] = useState(false)
+  const [selectedFuel, setSelectedFuel] = useState<QuickFuel>('')
+  const [searchInput, setSearchInput] = useState('')
   const [images, setImages] = useState<PublicVehicleImage[]>([])
   const [loadError, setLoadError] = useState(false)
   const filterRef = useRef<PublicVehicleFilterRef>(null)
@@ -126,10 +137,14 @@ export default function Home() {
   }, [images])
 
   const bannerSlides: BannerSlide[] = useMemo(() => {
-    if (!availableVehicles) return []
-    return availableVehicles
-      .filter((v) => coverByVehicle.has(v.id))
-      .slice(0, 8)
+    if (!PUBLIC_BANNER_ENABLED || !availableVehicles) return []
+    const candidates = availableVehicles.filter((v) => coverByVehicle.has(v.id))
+    // Chọn ngẫu nhiên tối đa 8 xe, không thay đổi thứ tự danh sách chính.
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[candidates[i], candidates[j]] = [candidates[j], candidates[i]]
+    }
+    return candidates.slice(0, 8)
       .map((v) => ({ vehicle: v, image: coverByVehicle.get(v.id) }))
   }, [availableVehicles, coverByVehicle])
 
@@ -141,31 +156,24 @@ export default function Home() {
   const displayList = filteredVehicles ?? availableVehicles ?? []
 
   return (
-    <main>
+    <>
+    <div id="top" />
+    <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} />
+    <main className="bg-[#f5f7f9]">
       {/* BANNER */}
-      {bannerSlides.length > 0 && <BannerCarousel slides={bannerSlides} />}
+      {PUBLIC_BANNER_ENABLED && bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 
-      <div className="mx-auto max-w-3xl px-4 py-6">
+      <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8">
         {/* ======================================================== */}
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
-        <section id="available-vehicles">
-        {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
-        {availableVehicles !== null && !loadError && (
-          <PublicVehicleFilter
-            ref={filterRef}
-            vehicles={availableVehicles}
-            onFilteredChange={handleFilteredChange}
-            totalCount={availableVehicles.length}
-          />
-        )}
-
+        <section id="available-vehicles" className="scroll-mt-36 md:scroll-mt-24">
         {/* TIÊU ĐỀ & SỐ LƯỢNG XE ĐANG CÓ */}
-        <div className="mb-4 flex items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-2">
-            <h1 className="text-xl font-extrabold text-slate-900">Xe đang có</h1>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 sm:mb-4">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
             {availableVehicles !== null && !loadError && (
-              <span className="text-xs font-semibold text-brand-600">
+              <span className="text-xs font-semibold text-[#14243e]">
                 {hasActiveFilters
                   ? `(Tìm thấy ${displayList.length} / ${availableVehicles.length} xe)`
                   : `(${displayList.length} xe)`}
@@ -173,9 +181,41 @@ export default function Home() {
             )}
           </div>
           {lastUpdated && (
-            <span className="text-xs text-slate-400">Cập nhật: {formatDay(lastUpdated)}</span>
+            <span className="hidden text-xs text-slate-500 sm:inline">Cập nhật: {formatDay(lastUpdated)}</span>
           )}
         </div>
+
+        {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
+        {availableVehicles !== null && !loadError && (
+          <PublicVehicleFilter
+            ref={filterRef}
+            vehicles={availableVehicles}
+            onFilteredChange={handleFilteredChange}
+            totalCount={availableVehicles.length}
+            selectedFuel={selectedFuel}
+            onFuelChange={setSelectedFuel}
+            searchValue={searchInput}
+            onSearchChange={setSearchInput}
+            mobileSearchInHeader
+          />
+        )}
+
+        {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
+        {availableVehicles !== null && !loadError && (
+          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2.5">
+            {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={selectedFuel === value}
+                onClick={() => setSelectedFuel(value)}
+                className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14243e] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[#14243e] bg-[#14243e] text-white' : 'border-slate-200 bg-white text-[#14243e] hover:border-[#14243e] hover:bg-slate-100'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* LỖI TẢI DỮ LIỆU */}
         {loadError && (
@@ -195,7 +235,7 @@ export default function Home() {
 
         {/* LOADING SKELETON */}
         {vehicles === null && !loadError && (
-          <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {[0, 1, 2].map((i) => (
               <div key={i} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 <div className="aspect-[4/3] w-full animate-pulse bg-slate-100" />
@@ -221,7 +261,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => filterRef.current?.reset()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-brand-600 active:scale-95"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#14243e] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#14243e] active:scale-95"
             >
               <RotateCcw size={14} />
               <span>Xóa bộ lọc</span>
@@ -231,7 +271,7 @@ export default function Home() {
 
         {/* CATALOGUE XE ĐANG CÓ (3 CỘT) */}
         {!loadError && displayList.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {displayList.map((v) => (
               <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
             ))}
@@ -247,7 +287,7 @@ export default function Home() {
             <div className="mb-4">
               <div className="flex items-baseline gap-2">
                 <h2 className="text-xl font-extrabold text-slate-900">XE SẮP VỀ</h2>
-                <span className="text-xs font-semibold text-amber-600">
+                <span className="text-xs font-semibold text-[#14243e]">
                   ({upcomingVehicles.length} xe)
                 </span>
               </div>
@@ -257,7 +297,7 @@ export default function Home() {
             </div>
 
             {/* CATALOGUE XE SẮP VỀ (3 CỘT) */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
               {upcomingVehicles.map((v) => (
                 <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
               ))}
@@ -266,5 +306,6 @@ export default function Home() {
         )}
       </div>
     </main>
+    </>
   )
 }
