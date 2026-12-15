@@ -1,47 +1,96 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { apiGet } from '../services/api.client'
-import { DEFAULT_SITE_SETTINGS, type SiteSettings } from './contactConfig'
+import { getApiBaseUrl } from '../services/api.client'
+import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
+import legacyLogo from '../assets/logo-vtauto.png'
 
-/**
- * SiteSettingsProvider — load website_settings (DB) một lần khi mở
- * Public Web; fallback DEFAULT_SITE_SETTINGS khi bảng chưa tồn tại.
- * Footer + ContactBubble đọc qua useSiteSettings() — không hardcode link.
- */
-const SiteSettingsContext = createContext<SiteSettings>(DEFAULT_SITE_SETTINGS)
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; settings: SiteSettings }
+const BrandingContext = createContext<Branding | null>(null)
+
+function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
+function webUrl(value: unknown): string {
+  try {
+    const url = new URL(text(value))
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : ''
+  } catch { return '' }
+}
 
 export function SiteSettingsProvider({ children }: { children: React.ReactNode }) {
-  const [settings, setSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS)
-
+  const [branding, setBranding] = useState<Branding | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
-    let cancelled = false
-    apiGet<any>('/api/public/settings')
-      .then((row) => {
-        if (!row || cancelled) return
-        setSettings({
-          address1: row.office_address_1 || row.address1,
-          address2: row.office_address_2 || row.address2,
-          phoneDisplay: row.phone_display || row.phoneDisplay,
-          phoneRaw: row.phone_raw || row.phoneRaw,
-          kakaoUrl: row.kakao_url || row.kakaoUrl,
-          tiktokUrl: row.tiktok_url || row.tiktokUrl,
-          tiktokDisplay: row.tiktok_display || row.tiktokDisplay,
-          facebookUrl: row.facebook_url || row.facebookUrl,
-          messengerUrl: row.messenger_url || row.messengerUrl,
-          carRequestEnabled:
-            row.carRequestEnabled !== false &&
-            row.car_request_enabled !== false &&
-            import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false',
+    const controller = new AbortController()
+    async function load() {
+      try {
+        let previewToken: string | null = null
+        try { previewToken = sessionStorage.getItem('whiteLabelPreviewToken') } catch { /* Normal sites do not require browser storage. */ }
+        const isPreview = previewToken !== null && new URLSearchParams(window.location.search).get('mode') === 'public'
+        // Historical customer host plus an optional explicitly configured exact origin.
+        // No other host inherits legacy identity or contact details.
+        const configuredLegacyOrigin = (import.meta.env.VITE_LEGACY_PUBLIC_ORIGIN || '').trim()
+        if (!isPreview && (window.location.origin === 'https://vtautocustomer.vercel.app' || (!!configuredLegacyOrigin && window.location.origin === configuredLegacyOrigin))) {
+          let row: Record<string, unknown> = {}
+          try {
+            const response = await fetch(`${getApiBaseUrl()}/api/public/settings`, { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
+            const result = await response.json()
+            if (response.ok && result?.ok && result.data) row = result.data
+          } catch { if (controller.signal.aborted) return }
+          const field = (key: string, alt: string, fallback: string) => text(row[key] ?? row[alt]) || fallback
+          setBranding({
+            name: SITE_CONFIG.name, tagline: SITE_CONFIG.tagline, slogan: SITE_CONFIG.slogan, logoUrl: legacyLogo,
+            faviconUrl: '', primaryColor: '', socialTitle: '', socialDescription: '', socialImageUrl: '',
+            settings: {
+              address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
+              address2: field('office_address_2', 'address2', DEFAULT_SITE_SETTINGS.address2),
+              phoneDisplay: field('phone_display', 'phoneDisplay', DEFAULT_SITE_SETTINGS.phoneDisplay),
+              phoneRaw: field('phone_raw', 'phoneRaw', DEFAULT_SITE_SETTINGS.phoneRaw),
+              kakaoUrl: webUrl(row.kakao_url ?? row.kakaoUrl), tiktokUrl: webUrl(row.tiktok_url ?? row.tiktokUrl) || DEFAULT_SITE_SETTINGS.tiktokUrl,
+              tiktokDisplay: field('tiktok_display', 'tiktokDisplay', DEFAULT_SITE_SETTINGS.tiktokDisplay),
+              facebookUrl: webUrl(row.facebook_url ?? row.facebookUrl), messengerUrl: webUrl(row.messenger_url ?? row.messengerUrl),
+              zaloUrl: webUrl(row.zalo_url ?? row.zaloUrl),
+              carRequestEnabled: row.carRequestEnabled !== false && row.car_request_enabled !== false,
+            },
+          })
+          return
+        }
+        document.title = 'Trang web'
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]').forEach(node => node.remove())
+        const brandingPath = isPreview ? '/api/preview/branding' : `/api/public/branding?origin=${encodeURIComponent(window.location.origin)}`
+        const response = await fetch(`${getApiBaseUrl()}${brandingPath}`, {
+          signal: controller.signal, cache: 'no-store', credentials: 'omit',
+          ...(isPreview ? { headers: { Authorization: `Bearer ${previewToken}` } } : {}),
         })
-      })
-      .catch(() => {
-        // Fallback to default site settings
-      })
-    return () => { cancelled = true }
+        const result = await response.json()
+        const site = result?.data
+        if (!response.ok || result?.ok !== true || !site || (isPreview ? site.preview !== true : site.enabled !== true || site.origin !== window.location.origin) || !text(site.name) || !site.branding || typeof site.branding !== 'object' || Array.isArray(site.branding)) throw new Error('Invalid branding')
+        const b = site.branding
+        const phoneRaw = text(b.phoneRaw ?? b.phone_raw)
+        setBranding({
+          name: text(b.siteName) || text(site.name), tagline: text(b.tagline), slogan: text(b.slogan), logoUrl: webUrl(b.logoUrl ?? b.logo_url),
+          faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url), primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
+          socialTitle: text(b.socialTitle), socialDescription: text(b.socialDescription), socialImageUrl: webUrl(b.socialImageUrl),
+          settings: {
+            address1: text(b.address1), address2: text(b.address2),
+            phoneDisplay: text(b.phoneDisplay ?? b.phone_display),
+            phoneRaw: /^\+?[0-9 ()-]+$/.test(phoneRaw) ? phoneRaw : '',
+            kakaoUrl: webUrl(b.kakaoUrl ?? b.kakao_url), tiktokUrl: webUrl(b.tiktokUrl ?? b.tiktok_url),
+            tiktokDisplay: text(b.tiktokDisplay ?? b.tiktok_display), facebookUrl: webUrl(b.facebookUrl ?? b.facebook_url),
+            messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url), zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url), carRequestEnabled: false,
+          },
+        })
+      } catch {
+        if (!controller.signal.aborted) setFailed(true)
+      }
+    }
+    void load()
+    return () => controller.abort()
   }, [])
-
-  return <SiteSettingsContext.Provider value={settings}>{children}</SiteSettingsContext.Provider>
+  if (!branding) return <main role={failed ? 'alert' : 'status'} className="p-8 text-center">{failed ? 'Trang web hiện không khả dụng.' : 'Đang tải…'}</main>
+  return <BrandingContext.Provider value={branding}>{children}</BrandingContext.Provider>
 }
 
-export function useSiteSettings(): SiteSettings {
-  return useContext(SiteSettingsContext)
+export function useBranding(): Branding {
+  const branding = useContext(BrandingContext)
+  if (!branding) throw new Error('Missing branding provider')
+  return branding
 }
+export function useSiteSettings(): SiteSettings { return useBranding().settings }

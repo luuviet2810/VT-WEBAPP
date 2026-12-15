@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
-import { VTLogo } from '../../components/VTLogo'
+import { PublicLogo } from '../components/PublicHeader'
 import {
   getPublicVehicle,
   getPublicVehicleImages,
@@ -10,7 +10,6 @@ import {
   type PublicVehicleImage,
 } from '../publicApi'
 import type { VehicleOptionDef } from '../../types'
-import { SITE_CONFIG } from '../contactConfig'
 import { formatKRW, fuelLabel, mileageLabel } from '../format'
 import Lightbox from '../components/Lightbox'
 import VehiclePhotoGallery from '../components/VehiclePhotoGallery'
@@ -104,7 +103,7 @@ export default function VehicleDetailPage() {
             <ChevronLeft size={18} /> Danh sách
           </button>
           <Link to="/" className="flex items-center">
-            <VTLogo size="sm" priority alt={SITE_CONFIG.name} />
+            <PublicLogo />
           </Link>
         </div>
       </header>
@@ -157,7 +156,7 @@ export default function VehicleDetailPage() {
               <div className="mt-3.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-amber-900">
                 <div className="text-xs font-bold uppercase tracking-wide text-amber-800">Xe đang chuẩn bị về</div>
                 <div className="mt-0.5 text-xs text-amber-700">
-                  Mẫu xe này đang trên đường về VT AUTO. Quý khách vui lòng liên hệ trực tiếp với chúng tôi để được tư vấn và cập nhật lịch xe về sớm nhất.
+                  Mẫu xe này đang trên đường về. Quý khách vui lòng liên hệ trực tiếp với chúng tôi để được tư vấn và cập nhật lịch xe về sớm nhất.
                 </div>
               </div>
             )}

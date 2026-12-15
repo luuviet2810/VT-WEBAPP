@@ -12,6 +12,7 @@ import PriceList from './pages/PriceList'
 import SoldVehicles from './pages/SoldVehicles'
 import VehicleDetail from './pages/VehicleDetail'
 import PreWeb from './pages/PreWeb'
+import WhiteLabelSitesEditor from './components/WhiteLabelSitesEditor'
 import CustomerRequests from './pages/CustomerRequests'
 import Tasks from './pages/Tasks'
 import TaskDetail from './pages/TaskDetail'
@@ -246,6 +247,7 @@ export default function App() {
           </RoleGuard>
         }
       />
+      <Route path="/website-doi-tac" element={<RoleGuard allowedRoles={['admin']}><MainLayout><WhiteLabelSitesEditor /></MainLayout></RoleGuard>} />
       <Route
         path="/khach-hang-tim-xe"
         element={

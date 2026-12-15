@@ -16,6 +16,28 @@ import './index.css'
  * VITE_APP_MODE=public (hoặc build command `npm run build:public`).
  */
 async function bootstrap() {
+  // Consume the bearer before loading any application code or external resources.
+  if (new URLSearchParams(window.location.search).get('mode') === 'public') {
+    const fragment = new URLSearchParams(window.location.hash.slice(1))
+    let preview = fragment.has('preview')
+    try { preview ||= sessionStorage.getItem('whiteLabelPreviewToken') !== null } catch { /* no stored preview */ }
+    if (preview) {
+      const robots = document.createElement('meta')
+      robots.name = 'robots'
+      robots.content = 'noindex, nofollow, noarchive'
+      document.head.appendChild(robots)
+    }
+    if (fragment.has('preview')) {
+      const token = fragment.get('preview') || ''
+      history.replaceState(history.state, '', window.location.pathname + window.location.search)
+      try { sessionStorage.setItem('whiteLabelPreviewToken', token) } catch {
+        document.title = 'Trang web'
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]').forEach(node => node.remove())
+        document.getElementById('root')!.textContent = 'Không thể mở bản xem trước trong trình duyệt này.'
+        return
+      }
+    }
+  }
   const isPublicMode =
     import.meta.env.VITE_APP_MODE === 'public' ||
     new URLSearchParams(window.location.search).get('mode') === 'public'

@@ -1,7 +1,6 @@
-import { VTLogo } from '../../components/VTLogo'
+import { PublicLogo } from './PublicHeader'
 import { Facebook, MessageCircle, MessageSquare, Music2, Phone } from 'lucide-react'
-import { SITE_CONFIG } from '../contactConfig'
-import { useSiteSettings } from '../SiteSettingsContext'
+import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 
 /**
  * Footer Public Web — cùng logo asset với Header.
@@ -10,24 +9,23 @@ import { useSiteSettings } from '../SiteSettingsContext'
  */
 export default function PublicFooter() {
   const s = useSiteSettings()
+  const { name } = useBranding()
 
   const addresses = [s.address1, s.address2].filter(Boolean)
   const contactLinks = [
     { key: 'phone', icon: <Phone size={13} />, label: s.phoneDisplay, href: s.phoneRaw ? `tel:${s.phoneRaw}` : '' },
     { key: 'kakao', icon: <MessageSquare size={13} />, label: 'KakaoTalk', href: s.kakaoUrl },
-    { key: 'tiktok', icon: <Music2 size={13} />, label: `TikTok ${s.tiktokDisplay}`, href: s.tiktokUrl },
+    { key: 'tiktok', icon: <Music2 size={13} />, label: s.tiktokDisplay ? `TikTok ${s.tiktokDisplay}` : 'TikTok', href: s.tiktokUrl },
     { key: 'facebook', icon: <Facebook size={13} />, label: 'Facebook', href: s.facebookUrl },
     { key: 'messenger', icon: <MessageCircle size={13} />, label: 'Messenger', href: s.messengerUrl },
+    { key: 'zalo', icon: <MessageCircle size={13} />, label: 'Zalo', href: s.zaloUrl || '' },
   ].filter((l) => !!l.href && !!l.label)
 
   return (
     <footer className="mt-auto border-t border-slate-200 bg-white pb-24 pt-8">
       <div className="mx-auto max-w-3xl space-y-4 px-4 text-center">
         {/* Logo — cùng asset với Header (ảnh đã chứa tagline) */}
-        <VTLogo
-          size="lg"
-          alt={`${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`}
-        />
+        <PublicLogo />
 
         {/* Địa chỉ văn phòng */}
         {addresses.length > 0 && (
@@ -60,7 +58,7 @@ export default function PublicFooter() {
           </div>
         )}
 
-        <div className="pt-2 text-[11px] text-slate-400">{SITE_CONFIG.copyright}</div>
+        <div className="pt-2 text-[11px] text-slate-400">© {new Date().getFullYear()} {name}</div>
       </div>
     </footer>
   )

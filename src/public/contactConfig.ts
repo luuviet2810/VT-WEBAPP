@@ -25,6 +25,7 @@ export interface SiteSettings {
   tiktokDisplay: string
   facebookUrl: string
   messengerUrl: string
+  zaloUrl?: string
   carRequestEnabled?: boolean
 }
 

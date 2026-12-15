@@ -16,7 +16,10 @@ export default function ContactBubble() {
     { key: 'tiktok', label: 'TikTok', href: s.tiktokUrl, bg: 'bg-slate-900', icon: <Music2 size={20} className="text-white" /> },
     { key: 'facebook', label: 'Facebook', href: s.facebookUrl, bg: 'bg-[#1877F2]', icon: <Facebook size={20} className="text-white" /> },
     { key: 'messenger', label: 'Messenger', href: s.messengerUrl, bg: 'bg-[#0084FF]', icon: <MessageCircle size={20} className="text-white" /> },
+    { key: 'zalo', label: 'Zalo', href: s.zaloUrl || '', bg: 'bg-blue-600', icon: <MessageCircle size={20} className="text-white" /> },
   ].filter((c) => !!c.href)
+
+  if (channels.length === 0) return null
 
   return (
     <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2.5">
