@@ -9292,12 +9292,13 @@ router16.put("/sites/:id", async (req, res, next) => {
 var branding_routes_default = router16;
 
 // gara-bot-server/src/routes/branding-assets.routes.ts
+import { Buffer as Buffer2 } from "node:buffer";
 import { Router as Router17, raw } from "npm:express@4.21.2";
 import { GetObjectCommand as GetObjectCommand2, PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
 import { randomUUID as randomUUID2 } from "node:crypto";
 var types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 function detectBrandingImage(data) {
-  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer2.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
   if (data.length >= 3 && data[0] === 255 && data[1] === 216 && data[2] === 255) return "jpg";
   if (data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP") return "webp";
   return null;
@@ -9306,7 +9307,7 @@ function createBrandingAssetsRouter(deps) {
   const router20 = Router17();
   router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
     if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured" });
-    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image" });
+    if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image" });
     const ext = detectBrandingImage(req.body);
     if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image" });
     const key = `${randomUUID2()}.${ext}`;
@@ -9323,7 +9324,7 @@ function createBrandingAssetsRouter(deps) {
       const bytes = await deps.get(req.params.key);
       res.set({ "Content-Type": types[req.params.key.split(".").pop()], "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox" });
       if (!bytes) return res.sendStatus(404);
-      return res.send(Buffer.from(bytes));
+      return res.send(Buffer2.from(bytes));
     } catch (err) {
       if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
       return next(err);

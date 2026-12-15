@@ -1,6 +1,7 @@
+import { Buffer } from 'node:buffer';
 import { Router, raw, type RequestHandler } from 'express';
 import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
 import { getR2Client, isR2Configured, resolveBucketName } from '../storage/r2.service.js';
