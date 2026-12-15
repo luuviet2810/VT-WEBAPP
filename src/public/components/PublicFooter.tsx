@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { VTLogo } from '../../components/VTLogo'
 import { Facebook, MapPin, MessageCircle, MessageSquare, Music2, Phone } from 'lucide-react'
-import { SITE_CONFIG } from '../contactConfig'
+import { SITE_CONFIG, PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useSiteSettings } from '../SiteSettingsContext'
 
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
@@ -53,10 +53,10 @@ export default function PublicFooter() {
               </div>
             )}
             {active === 1 && (
-              <div className="grid gap-6 md:grid-cols-3 md:gap-8">
+              <div className={`grid gap-6 md:gap-8 ${PUBLIC_FINANCING_ENABLED ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
                 <div><h3 className="mb-2 text-sm font-bold">Xem thông tin xe ở đâu?</h3><p className="text-sm leading-relaxed text-slate-600">Chọn một xe trong danh sách để xem ảnh và thông tin chi tiết.</p></div>
                 <div><h3 className="mb-2 text-sm font-bold">Xe chưa có giá thì sao?</h3><p className="text-sm leading-relaxed text-slate-600">Vui lòng liên hệ VT AUTO để được tư vấn về chiếc xe bạn quan tâm.</p></div>
-                <div><h3 className="mb-2 text-sm font-bold">Kiểm tra trả góp như thế nào?</h3><p className="text-sm leading-relaxed text-slate-600">Tính năng kiểm tra trả góp đang được chuẩn bị.</p></div>
+                {PUBLIC_FINANCING_ENABLED && (<div><h3 className="mb-2 text-sm font-bold">Kiểm tra trả góp như thế nào?</h3><p className="text-sm leading-relaxed text-slate-600">Tính năng kiểm tra trả góp đang được chuẩn bị.</p></div>)}
               </div>
             )}
             {active === 2 && <div className="mx-auto max-w-2xl text-center"><h3 className="mb-3 text-base font-bold">Quy định chung</h3><p className="text-sm leading-relaxed text-slate-600">Nội dung đang được cập nhật. Vui lòng liên hệ VT AUTO để biết thêm thông tin.</p></div>}

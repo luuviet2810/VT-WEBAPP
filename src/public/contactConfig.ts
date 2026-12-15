@@ -15,6 +15,9 @@ export const SITE_CONFIG = {
   copyright: '© 2026 VT AUTO',
 }
 
+// Chỉ bật sau khi luồng kiểm tra trả góp đã hoàn thiện và được duyệt.
+export const PUBLIC_FINANCING_ENABLED = false
+
 export interface SiteSettings {
   address1: string
   address2: string
