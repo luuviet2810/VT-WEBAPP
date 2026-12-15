@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { PublicLogo } from './PublicHeader'
-import { Facebook, MapPin, MessageCircle, MessageSquare, Music2, Phone } from 'lucide-react'
+import { MapPin } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
 
@@ -12,19 +13,16 @@ export default function PublicFooter() {
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
   const addresses = [s.address1, s.address2].filter(Boolean)
-  const links = [
-    { key: 'phone', icon: <Phone size={18} />, label: s.phoneDisplay, href: s.phoneRaw ? `tel:${s.phoneRaw}` : '' },
-    { key: 'kakao', icon: <MessageSquare size={18} />, label: 'KakaoTalk', href: s.kakaoUrl },
-    {
-      key: 'tiktok',
-      icon: <Music2 size={18} />,
-      label: s.tiktokDisplay ? `TikTok ${s.tiktokDisplay}` : 'TikTok',
-      href: s.tiktokUrl,
-    },
-    { key: 'facebook', icon: <Facebook size={18} />, label: 'Facebook', href: s.facebookUrl },
-    { key: 'messenger', icon: <MessageCircle size={18} />, label: 'Messenger', href: s.messengerUrl },
-    { key: 'zalo', icon: <MessageCircle size={18} />, label: 'Zalo', href: s.zaloUrl || '' },
-  ].filter((l) => !!l.href && !!l.label)
+  const links = (
+    [
+      { key: 'phone', label: 'Điện thoại', ariaLabel: s.phoneDisplay || 'Điện thoại', href: s.phoneRaw ? `tel:${s.phoneRaw}` : '' },
+      { key: 'kakao', label: 'KakaoTalk', ariaLabel: 'KakaoTalk', href: s.kakaoUrl },
+      { key: 'tiktok', label: 'TikTok', ariaLabel: s.tiktokDisplay ? `TikTok ${s.tiktokDisplay}` : 'TikTok', href: s.tiktokUrl },
+      { key: 'facebook', label: 'Facebook', ariaLabel: 'Facebook', href: s.facebookUrl },
+      { key: 'messenger', label: 'Messenger', ariaLabel: 'Messenger', href: s.messengerUrl },
+      { key: 'zalo', label: 'Zalo', ariaLabel: 'Zalo', href: s.zaloUrl || '' },
+    ] satisfies Array<{ key: ContactPlatform; label: string; ariaLabel: string; href: string }>
+  ).filter((l) => !!l.href && (l.key !== 'phone' || !!s.phoneDisplay))
 
   return (
     <footer
@@ -77,34 +75,26 @@ export default function PublicFooter() {
                 {links.length > 0 && (
                   <div className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0">
                     <h3 className="text-sm font-bold">Kết nối với {name}</h3>
-                    <div className="flex flex-wrap justify-center gap-3 md:justify-start">
+                    <div className="flex flex-wrap justify-center gap-4 md:justify-start">
                       {links.map((l) => (
                         <a
                           key={l.key}
                           href={l.href}
                           target={l.href.startsWith('tel:') ? undefined : '_blank'}
                           rel="noreferrer"
-                          aria-label={l.label}
-                          title={l.label}
-                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#14243e] text-white transition-opacity hover:opacity-80"
+                          aria-label={l.ariaLabel}
+                          title={l.ariaLabel}
+                          className="group flex min-w-[54px] flex-col items-center gap-1.5 text-center transition-opacity hover:opacity-80"
                         >
-                          {l.icon}
+                          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#14243e] text-white shadow-sm">
+                            <ContactPlatformIcon platform={l.key} size={20} />
+                          </span>
+                          <span className="text-[11px] font-medium leading-tight text-slate-700">
+                            {l.label}
+                          </span>
                         </a>
                       ))}
                     </div>
-                    {links
-                      .filter((l) => l.key === 'phone' || l.key === 'tiktok')
-                      .map((l) => (
-                        <a
-                          key={l.key}
-                          href={l.href}
-                          target={l.key === 'phone' ? undefined : '_blank'}
-                          rel="noreferrer"
-                          className="block text-sm font-medium hover:underline"
-                        >
-                          {l.label}
-                        </a>
-                      ))}
                   </div>
                 )}
               </div>

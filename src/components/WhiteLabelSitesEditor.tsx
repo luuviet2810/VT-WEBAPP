@@ -23,7 +23,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { apiClient, apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
+import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { useIsAdminMode } from '../hooks/useAuthRole'
 
 type Status = 'draft' | 'active' | 'disabled'
@@ -484,14 +484,58 @@ function Editor() {
     setUploadingField(field)
     setFeedback(null)
     try {
-      const result = await apiClient<{ path: string }>('/api/branding-assets', {
-        method: 'POST',
-        headers: { 'Content-Type': file.type },
-        body: file,
-        signal: controller.signal,
-        timeoutMs: 25000,
-      })
-      updateField(field, `${getApiBaseUrl()}${result.path}`)
+      // 1. Request short-lived presigned PUT URL (reuses proven vehicle-image R2 pipeline)
+      const presigned = await apiPost<{ uploadUrl: string; key: string; path: string }>(
+        '/api/branding-assets/presigned-upload',
+        {
+          siteId: selected !== 'new' && /^[1-9]\d{0,17}$/.test(selected) ? selected : null,
+          fileName: file.name || `${field}.png`,
+          fileSize: file.size,
+          mimeType: file.type,
+        },
+        { signal: controller.signal, timeoutMs: 15000 },
+      )
+
+      // 2. Direct browser PUT to Cloudflare R2 with bounded 25s timeout
+      const putController = new AbortController()
+      let putTimedOut = false
+      const putTimer = setTimeout(() => {
+        putTimedOut = true
+        putController.abort()
+      }, 25000)
+      const onOuterAbort = () => putController.abort()
+      controller.signal.addEventListener('abort', onOuterAbort, { once: true })
+      try {
+        const r2Res = await fetch(presigned.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type },
+          body: file,
+          signal: putController.signal,
+        })
+        if (!r2Res.ok) {
+          throw new Error(`Tải ảnh lên lưu trữ thất bại (HTTP ${r2Res.status}).`)
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          if (putTimedOut) throw new Error('Tải ảnh lên lưu trữ bị quá thời gian (25s). Vui lòng thử lại.')
+          const abortErr = new Error('Yêu cầu đã bị hủy.') as Error & { errorCode?: string }
+          abortErr.errorCode = 'aborted'
+          throw abortErr
+        }
+        throw err
+      } finally {
+        clearTimeout(putTimer)
+        controller.signal.removeEventListener('abort', onOuterAbort)
+      }
+
+      // 3. Server-side confirmation of object existence, size, MIME, and image signature
+      const confirmed = await apiPost<{ verified: boolean; path: string }>(
+        '/api/branding-assets/confirm-upload',
+        { key: presigned.key },
+        { signal: controller.signal, timeoutMs: 15000 },
+      )
+
+      updateField(field, `${getApiBaseUrl()}${confirmed.path}`)
       setFeedback({ kind: 'success', text: 'Đã tải ảnh lên. Nhấn "Lưu thay đổi" để áp dụng.' })
     } catch (err) {
       if ((err as { errorCode?: string })?.errorCode !== 'aborted') {

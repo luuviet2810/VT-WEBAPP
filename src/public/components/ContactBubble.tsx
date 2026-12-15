@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Facebook, MessageCircle, MessageSquare, Music2, Phone, X } from 'lucide-react'
+import { MessageCircle, X } from 'lucide-react'
 import { useSiteSettings } from '../SiteSettingsContext'
+import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 /**
  * Nút bong bóng liên hệ cố định góc dưới phải — toàn bộ link đọc từ
@@ -10,14 +11,16 @@ export default function ContactBubble() {
   const [open, setOpen] = useState(false)
   const s = useSiteSettings()
 
-  const channels = [
-    { key: 'phone', label: 'Gọi điện', href: s.phoneRaw ? `tel:${s.phoneRaw}` : '', bg: 'bg-green-500', icon: <Phone size={20} className="text-white" /> },
-    { key: 'kakao', label: 'KakaoTalk', href: s.kakaoUrl, bg: 'bg-[#FEE500]', icon: <MessageSquare size={20} className="text-slate-900" /> },
-    { key: 'tiktok', label: 'TikTok', href: s.tiktokUrl, bg: 'bg-slate-900', icon: <Music2 size={20} className="text-white" /> },
-    { key: 'facebook', label: 'Facebook', href: s.facebookUrl, bg: 'bg-[#1877F2]', icon: <Facebook size={20} className="text-white" /> },
-    { key: 'messenger', label: 'Messenger', href: s.messengerUrl, bg: 'bg-[#0084FF]', icon: <MessageCircle size={20} className="text-white" /> },
-    { key: 'zalo', label: 'Zalo', href: s.zaloUrl || '', bg: 'bg-blue-600', icon: <MessageCircle size={20} className="text-white" /> },
-  ].filter((c) => !!c.href)
+  const channels = (
+    [
+      { key: 'phone', label: 'Gọi điện', href: s.phoneRaw ? `tel:${s.phoneRaw}` : '', bg: 'bg-green-500', iconColor: 'text-white' },
+      { key: 'kakao', label: 'KakaoTalk', href: s.kakaoUrl, bg: 'bg-[#FEE500]', iconColor: 'text-slate-900' },
+      { key: 'tiktok', label: 'TikTok', href: s.tiktokUrl, bg: 'bg-slate-900', iconColor: 'text-white' },
+      { key: 'facebook', label: 'Facebook', href: s.facebookUrl, bg: 'bg-[#1877F2]', iconColor: 'text-white' },
+      { key: 'messenger', label: 'Messenger', href: s.messengerUrl, bg: 'bg-[#0084FF]', iconColor: 'text-white' },
+      { key: 'zalo', label: 'Zalo', href: s.zaloUrl || '', bg: 'bg-blue-600', iconColor: 'text-white' },
+    ] satisfies Array<{ key: ContactPlatform; label: string; href: string; bg: string; iconColor: string }>
+  ).filter((c) => !!c.href)
 
   if (channels.length === 0) return null
 
@@ -40,7 +43,9 @@ export default function ContactBubble() {
           style={{ transitionDelay: open ? `${i * 40}ms` : '0ms' }}
         >
           <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-xs font-medium text-white shadow">{c.label}</span>
-          <span className={`flex h-11 w-11 items-center justify-center rounded-full shadow-lg ${c.bg}`}>{c.icon}</span>
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full shadow-lg ${c.bg} ${c.iconColor}`}>
+            <ContactPlatformIcon platform={c.key} size={20} />
+          </span>
         </a>
       ))}
 

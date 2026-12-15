@@ -9294,85 +9294,240 @@ var branding_routes_default = router16;
 // gara-bot-server/src/routes/branding-assets.routes.ts
 import { Buffer as Buffer2 } from "node:buffer";
 import { Router as Router17, raw } from "npm:express@4.21.2";
-import { GetObjectCommand as GetObjectCommand2, PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
+import { PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
 import { randomUUID as randomUUID2 } from "node:crypto";
+import { z as z7 } from "npm:zod@4.6.7";
 var types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
+var mimeToExt = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp"
+};
+var MAX_BRANDING_BYTES = 2 * 1024 * 1024;
+var R2_TIMEOUT_MS = 15e3;
+var BACKEND_DEADLINE_MS = 2e4;
+var SITE_SCOPED_KEY_RE = /^branding\/(site-[1-9]\d{0,17}|draft)\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp))$/;
+var LEGACY_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/;
+var presignedBrandingSchema = z7.object({
+  siteId: z7.string().regex(/^[1-9]\d{0,17}$/).optional().nullable(),
+  fileName: z7.string().trim().min(1).max(255),
+  fileSize: z7.number().int().positive().max(MAX_BRANDING_BYTES),
+  mimeType: z7.enum(["image/png", "image/jpeg", "image/webp"])
+});
+var confirmBrandingSchema = z7.object({
+  key: z7.string().regex(SITE_SCOPED_KEY_RE)
+});
 function detectBrandingImage(data) {
   if (data.length >= 8 && data.subarray(0, 8).equals(Buffer2.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
   if (data.length >= 3 && data[0] === 255 && data[1] === 216 && data[2] === 255) return "jpg";
   if (data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP") return "webp";
   return null;
 }
-var R2_TIMEOUT_MS = 15e3;
-var BACKEND_DEADLINE_MS = 2e4;
 function createBrandingAssetsRouter(deps) {
   const r2TimeoutMs = deps.r2TimeoutMs ?? R2_TIMEOUT_MS;
   const backendDeadlineMs = deps.backendDeadlineMs ?? BACKEND_DEADLINE_MS;
   const router20 = Router17();
-  router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
-    if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
-    if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image", message: "D\u1EEF li\u1EC7u \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7." });
-    const ext = detectBrandingImage(req.body);
-    if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh PNG, JPEG ho\u1EB7c WebP h\u1EE3p l\u1EC7." });
-    const key = `${randomUUID2()}.${ext}`;
+  router20.post("/presigned-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
+    if (!deps.configured()) {
+      return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+    }
+    const parsed = presignedBrandingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ ok: false, error: "invalid_image", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh PNG, JPEG ho\u1EB7c WebP dung l\u01B0\u1EE3ng t\u1ED1i \u0111a 2 MB." });
+    }
+    const { siteId, mimeType } = parsed.data;
+    const ext = mimeToExt[mimeType];
+    const scope = siteId ? `site-${siteId}` : "draft";
+    const objectKey = `branding/${scope}/${randomUUID2()}.${ext}`;
+    try {
+      const presigned = await deps.presignPut(objectKey, mimeType, {
+        sitescope: scope,
+        uploadedby: String(req.user?.id || "admin")
+      });
+      return res.status(200).json({
+        ok: true,
+        data: {
+          uploadUrl: presigned.uploadUrl,
+          key: objectKey,
+          path: `/api/branding-assets/${scope}/${objectKey.split("/").pop()}`,
+          expiresInSeconds: presigned.expiresInSeconds
+        }
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+  router20.post("/confirm-upload", deps.authenticate, requireAdmin, async (req, res, next) => {
+    if (!deps.configured()) {
+      return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+    }
+    const parsed = confirmBrandingSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ ok: false, error: "invalid_key", message: "\u0110\u1ECBnh danh \u1EA3nh th\u01B0\u01A1ng hi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7." });
+    }
+    const { key } = parsed.data;
+    const match = SITE_SCOPED_KEY_RE.exec(key);
+    const scope = match[1];
+    const fileName = match[2];
+    const expectedExt = match[3];
     const ac = new AbortController();
-    const r2Timer = setTimeout(() => ac.abort(new Error("r2_timeout")), r2TimeoutMs);
-    const backendTimer = setTimeout(() => {
-      ac.abort(new Error("backend_deadline"));
-      if (!res.headersSent) {
-        res.status(504).json({ ok: false, error: "storage_timeout", message: "Y\xEAu c\u1EA7u t\u1EA3i \u1EA3nh v\u01B0\u1EE3t qu\xE1 th\u1EDDi gian x\u1EED l\xFD. Vui l\xF2ng th\u1EED l\u1EA1i." });
-      }
-    }, backendDeadlineMs);
+    const timer = setTimeout(() => ac.abort(new Error("r2_timeout")), r2TimeoutMs);
     const onResClose = () => {
       if (!res.writableEnded) ac.abort(new Error("client_aborted"));
     };
     res.on("close", onResClose);
     try {
-      await deps.put(key, req.body, types[ext], ac.signal);
-      if (res.headersSent) return;
-      return res.status(201).json({ ok: true, data: { path: `/api/branding-assets/${key}` } });
+      const signedGetUrl = await deps.presignGet(key);
+      const obj = await deps.fetchObject(signedGetUrl, { range: "bytes=0-15", signal: ac.signal });
+      if (obj.status === 404 || !obj.ok) {
+        return res.status(404).json({ ok: false, error: "object_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y \u1EA3nh \u0111\xE3 t\u1EA3i l\xEAn tr\xEAn m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF." });
+      }
+      let totalSize = obj.contentLength ?? obj.bytes.length;
+      if (obj.contentRange) {
+        const rangeTotal = Number(obj.contentRange.split("/").pop());
+        if (Number.isFinite(rangeTotal) && rangeTotal > 0) totalSize = rangeTotal;
+      }
+      if (totalSize <= 0 || totalSize > MAX_BRANDING_BYTES) {
+        return res.status(400).json({ ok: false, error: "invalid_size", message: "Dung l\u01B0\u1EE3ng \u1EA3nh v\u01B0\u1EE3t qu\xE1 gi\u1EDBi h\u1EA1n 2 MB." });
+      }
+      if (obj.contentType && obj.contentType !== types[expectedExt]) {
+        return res.status(400).json({ ok: false, error: "invalid_image", message: "\u0110\u1ECBnh d\u1EA1ng \u1EA3nh kh\xF4ng kh\u1EDBp v\u1EDBi lo\u1EA1i t\u1EC7p cho ph\xE9p." });
+      }
+      const detected = detectBrandingImage(Buffer2.from(obj.bytes));
+      if (detected !== expectedExt) {
+        return res.status(400).json({ ok: false, error: "invalid_image", message: "N\u1ED9i dung t\u1EC7p kh\xF4ng ph\u1EA3i \u1EA3nh PNG, JPEG ho\u1EB7c WebP h\u1EE3p l\u1EC7." });
+      }
+      return res.status(200).json({
+        ok: true,
+        data: {
+          verified: true,
+          key,
+          path: `/api/branding-assets/${scope}/${fileName}`
+        }
+      });
     } catch (err) {
       if (res.headersSent) return;
-      const reason = String(ac.signal.reason || "");
-      if (reason.includes("client_aborted")) return;
-      if (ac.signal.aborted && err?.name === "AbortError" || reason.includes("r2_timeout") || reason.includes("backend_deadline")) {
-        return res.status(504).json({ ok: false, error: "storage_timeout", message: "T\u1EA3i \u1EA3nh l\xEAn m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian. Vui l\xF2ng th\u1EED l\u1EA1i." });
+      if (ac.signal.aborted && String(ac.signal.reason || "").includes("r2_timeout")) {
+        return res.status(504).json({ ok: false, error: "storage_timeout", message: "X\xE1c minh \u1EA3nh tr\xEAn m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian." });
       }
       return next(err);
     } finally {
-      clearTimeout(r2Timer);
-      clearTimeout(backendTimer);
+      clearTimeout(timer);
       res.off("close", onResClose);
     }
   });
-  router20.get("/:key", async (req, res, next) => {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(req.params.key)) return res.sendStatus(404);
+  if (deps.put) {
+    router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
+      if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+      if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image", message: "D\u1EEF li\u1EC7u \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7." });
+      const ext = detectBrandingImage(req.body);
+      if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh PNG, JPEG ho\u1EB7c WebP h\u1EE3p l\u1EC7." });
+      const key = `${randomUUID2()}.${ext}`;
+      const ac = new AbortController();
+      const r2Timer = setTimeout(() => ac.abort(new Error("r2_timeout")), r2TimeoutMs);
+      const backendTimer = setTimeout(() => {
+        ac.abort(new Error("backend_deadline"));
+        if (!res.headersSent) {
+          res.status(504).json({ ok: false, error: "storage_timeout", message: "Y\xEAu c\u1EA7u t\u1EA3i \u1EA3nh v\u01B0\u1EE3t qu\xE1 th\u1EDDi gian x\u1EED l\xFD. Vui l\xF2ng th\u1EED l\u1EA1i." });
+        }
+      }, backendDeadlineMs);
+      const onResClose = () => {
+        if (!res.writableEnded) ac.abort(new Error("client_aborted"));
+      };
+      res.on("close", onResClose);
+      try {
+        await deps.put(key, req.body, types[ext], ac.signal);
+        if (res.headersSent) return;
+        return res.status(201).json({ ok: true, data: { path: `/api/branding-assets/${key}` } });
+      } catch (err) {
+        if (res.headersSent) return;
+        const reason = String(ac.signal.reason || "");
+        if (reason.includes("client_aborted")) return;
+        if (ac.signal.aborted && err?.name === "AbortError" || reason.includes("r2_timeout") || reason.includes("backend_deadline")) {
+          return res.status(504).json({ ok: false, error: "storage_timeout", message: "T\u1EA3i \u1EA3nh l\xEAn m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian. Vui l\xF2ng th\u1EED l\u1EA1i." });
+        }
+        return next(err);
+      } finally {
+        clearTimeout(r2Timer);
+        clearTimeout(backendTimer);
+        res.off("close", onResClose);
+      }
+    });
+  }
+  async function serveBrandingKey(objectKey, ext, res, next) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(new Error("r2_timeout")), r2TimeoutMs);
     try {
-      const bytes = await deps.get(req.params.key, ac.signal);
-      res.set({ "Content-Type": types[req.params.key.split(".").pop()], "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox" });
-      if (!bytes) return res.sendStatus(404);
-      return res.send(Buffer2.from(bytes));
+      if (deps.get && !objectKey.includes("/", "branding/".length)) {
+        const bytes = await deps.get(objectKey.slice("branding/".length), ac.signal);
+        res.set({
+          "Content-Type": types[ext],
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "Content-Security-Policy": "default-src 'none'; sandbox"
+        });
+        if (!bytes) return res.sendStatus(404);
+        return res.send(Buffer2.from(bytes));
+      }
+      const signedGetUrl = await deps.presignGet(objectKey);
+      const obj = await deps.fetchObject(signedGetUrl, { signal: ac.signal });
+      if (obj.status === 404 || !obj.ok) return res.sendStatus(404);
+      res.set({
+        "Content-Type": types[ext],
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "Content-Security-Policy": "default-src 'none'; sandbox"
+      });
+      return res.send(Buffer2.from(obj.bytes));
     } catch (err) {
-      if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
+      if (err?.name === "NoSuchKey" || err?.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
       if (ac.signal.aborted) return res.status(504).json({ ok: false, error: "storage_timeout", message: "\u0110\u1ECDc \u1EA3nh t\u1EEB m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian." });
       return next(err);
     } finally {
       clearTimeout(timer);
     }
+  }
+  router20.get("/:scope/:file", async (req, res, next) => {
+    const objectKey = `branding/${req.params.scope}/${req.params.file}`;
+    const match = SITE_SCOPED_KEY_RE.exec(objectKey);
+    if (!match) return res.sendStatus(404);
+    return serveBrandingKey(objectKey, match[3], res, next);
+  });
+  router20.get("/:key", async (req, res, next) => {
+    if (!LEGACY_FILE_RE.test(req.params.key)) return res.sendStatus(404);
+    const ext = req.params.key.split(".").pop();
+    return serveBrandingKey(`branding/${req.params.key}`, ext, res, next);
   });
   return router20;
 }
 var branding_assets_routes_default = createBrandingAssetsRouter({
   authenticate: authenticateJwt,
   configured: isR2Configured,
+  async presignPut(objectKey, mimeType, metadata) {
+    const res = await generatePresignedUploadUrl("images", objectKey, mimeType, metadata, 300);
+    return { uploadUrl: res.url, expiresInSeconds: res.expiresInSeconds };
+  },
+  async presignGet(objectKey) {
+    const res = await generatePresignedDownloadUrl("images", objectKey, 300);
+    return res.url;
+  },
+  async fetchObject(signedUrl, { range, signal }) {
+    const headers = {};
+    if (range) headers.Range = range;
+    const res = await fetch(signedUrl, { method: "GET", headers, signal });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const lenHeader = res.headers.get("content-length");
+    return {
+      status: res.status,
+      ok: res.ok,
+      contentType: res.headers.get("content-type"),
+      contentLength: lenHeader ? Number(lenHeader) : null,
+      contentRange: res.headers.get("content-range"),
+      bytes
+    };
+  },
   async put(key, body, type, signal) {
     await getR2Client().send(new PutObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}`, Body: body, ContentType: type }), { abortSignal: signal });
-  },
-  async get(key, signal) {
-    const object = await getR2Client().send(new GetObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}` }), { abortSignal: signal });
-    return object.Body?.transformToByteArray();
   }
 });
 
