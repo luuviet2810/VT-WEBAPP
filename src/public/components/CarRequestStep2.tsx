@@ -13,6 +13,7 @@ import {
 import type { CarRequestFormState, VisaTileValue } from '../types/carRequest'
 import { isCarRequestMockEnabled } from '../services/carRequestApi'
 import { formatKoreanPhone, parseAndValidateKoreanPhone } from '../utils/phoneKr'
+import { useBranding } from '../SiteSettingsContext'
 import QuestionCard from './QuestionCard'
 import SelectionTile from './SelectionTile'
 
@@ -91,6 +92,8 @@ export default function CarRequestStep2({
   onToggleSimulateNetworkError,
   onInputFocusIntoView,
 }: Props) {
+  const { name: brandName } = useBranding()
+  const displayBrand = brandName || 'VT AUTO'
   const { step2 } = form
   const [nameTouched, setNameTouched] = useState(false)
   const [phoneTouched, setPhoneTouched] = useState(false)
@@ -382,13 +385,13 @@ export default function CarRequestStep2({
             </div>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                <strong>Mục đích & phạm vi:</strong> Chỉ sử dụng thông tin bạn cung cấp để đội ngũ VT AUTO liên hệ tư vấn và giới thiệu xe phù hợp. Không chia sẻ cho bên thứ ba ngoài mục đích tư vấn.
+                <strong>Mục đích & phạm vi:</strong> Chỉ sử dụng thông tin bạn cung cấp để đội ngũ {displayBrand} liên hệ tư vấn và giới thiệu xe phù hợp. Không chia sẻ cho bên thứ ba ngoài mục đích tư vấn.
               </li>
               <li>
                 <strong>Thời gian lưu giữ:</strong> Tối đa 180 ngày kể từ lần cập nhật tư vấn cuối cho các yêu cầu chưa phát sinh giao dịch (hoặc lâu hơn đối với giao dịch đã thành công để phục vụ chăm sóc và bảo hành, trừ khi bạn yêu cầu xóa sớm hơn).
               </li>
               <li>
-                <strong>Yêu cầu chỉnh sửa / xóa dữ liệu:</strong> Bạn có thể yêu cầu ngừng liên hệ hoặc xóa thông tin bất kỳ lúc nào qua số điện thoại / kênh liên hệ chính thức của VT AUTO.
+                <strong>Yêu cầu chỉnh sửa / xóa dữ liệu:</strong> Bạn có thể yêu cầu ngừng liên hệ hoặc xóa thông tin bất kỳ lúc nào qua số điện thoại / kênh liên hệ chính thức của {displayBrand}.
               </li>
             </ul>
           </div>
@@ -402,7 +405,7 @@ export default function CarRequestStep2({
               className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-[#2684DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
             />
             <span className="text-[15px] font-medium leading-snug text-[#0F2744]">
-              Mình đồng ý để VT AUTO liên hệ tư vấn theo thông tin đã cung cấp. <span className="text-rose-600">*</span>
+              Mình đồng ý để {displayBrand} liên hệ tư vấn theo thông tin đã cung cấp. <span className="text-rose-600">*</span>
             </span>
           </label>
 

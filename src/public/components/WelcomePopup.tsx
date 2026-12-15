@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Car, ChevronRight, Search, X } from 'lucide-react'
-import { VTLogo } from '../../components/VTLogo'
-import { SITE_CONFIG } from '../contactConfig'
+import { PublicLogo } from './PublicHeader'
 
 interface Props {
   open: boolean
@@ -76,9 +75,9 @@ export default function WelcomePopup({
         className="animate-sheet-up relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] bg-white shadow-2xl sm:max-w-[460px] sm:rounded-[24px]"
         style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
       >
-        {/* Top bar với VTLogo & nút đóng */}
+        {/* Top bar với logo website & nút đóng */}
         <div className="flex items-center justify-between px-4 pb-1 pt-4 sm:px-6 sm:pt-5">
-          <VTLogo size="sm" align="left" priority alt={SITE_CONFIG.name} />
+          <PublicLogo className="h-9 w-auto" />
           <button
             ref={closeBtnRef}
             type="button"

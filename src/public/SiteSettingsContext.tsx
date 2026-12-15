@@ -3,7 +3,7 @@ import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import legacyLogo from '../assets/logo-vtauto.png'
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
@@ -38,6 +38,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           setBranding({
             name: SITE_CONFIG.name, tagline: SITE_CONFIG.tagline, slogan: SITE_CONFIG.slogan, logoUrl: legacyLogo,
             faviconUrl: '', primaryColor: '', socialTitle: '', socialDescription: '', socialImageUrl: '',
+            isPreview: false,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
               address2: field('office_address_2', 'address2', DEFAULT_SITE_SETTINGS.address2),
@@ -69,6 +70,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url), primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
           socialTitle: text(b.socialTitle), socialDescription: text(b.socialDescription), socialImageUrl: webUrl(b.socialImageUrl),
           siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
+          isPreview,
           settings: {
             address1: text(b.address1), address2: text(b.address2),
             phoneDisplay: text(b.phoneDisplay ?? b.phone_display),
@@ -76,7 +78,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             kakaoUrl: webUrl(b.kakaoUrl ?? b.kakao_url), tiktokUrl: webUrl(b.tiktokUrl ?? b.tiktok_url),
             tiktokDisplay: text(b.tiktokDisplay ?? b.tiktok_display), facebookUrl: webUrl(b.facebookUrl ?? b.facebook_url),
             messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url), zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url),
-            carRequestEnabled: !isPreview && site.enabled === true && site.carRequestEnabled !== false,
+            carRequestEnabled: isPreview || (site.enabled === true && site.carRequestEnabled !== false),
           },
         })
       } catch {

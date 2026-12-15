@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CheckCircle2, Loader2, X } from 'lucide-react'
-import { VTLogo } from '../../components/VTLogo'
-import { SITE_CONFIG } from '../contactConfig'
+import { PublicLogo } from './PublicHeader'
 import { createInitialCarRequestState, isCarRequestDirty } from '../config/carCatalog'
 import { trackCarRequestFunnelEvent } from '../config/welcomePopupConfig'
 import {
@@ -42,7 +41,7 @@ export default function CarRequestModal({
   onClose,
   onResetForm,
 }: Props) {
-  const { siteAttributionToken } = useBranding()
+  const { name: brandName, siteAttributionToken, isPreview } = useBranding()
   const [step, setStep] = useState<1 | 2 | 'success'>(1)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -217,6 +216,10 @@ export default function CarRequestModal({
 
   async function handleSubmit() {
     if (!canSubmit || submittingLockRef.current) return
+    if (isPreview) {
+      setSubmitError('Đang ở chế độ xem trước nội bộ — không gửi yêu cầu khách hàng hoặc tạo thông báo Telegram.')
+      return
+    }
     submittingLockRef.current = true
     setSubmitting(true)
     setSubmitError(null)
@@ -290,7 +293,7 @@ export default function CarRequestModal({
                 <span>Quay lại</span>
               </button>
             ) : (
-              <VTLogo size="xs" align="left" priority alt={SITE_CONFIG.name} />
+              <PublicLogo className="h-7 w-auto" />
             )}
 
             <div className="min-w-0 text-center">
@@ -374,7 +377,7 @@ export default function CarRequestModal({
                 Cảm ơn bạn!
               </h3>
               <p className="mt-2.5 text-[16px] leading-relaxed text-slate-600">
-                Mình đã nhận được yêu cầu tìm xe của bạn. VT AUTO sẽ liên hệ lại để tư vấn nhé!
+                Mình đã nhận được yêu cầu tìm xe của bạn. {brandName || 'Đội ngũ tư vấn'} sẽ liên hệ lại để tư vấn nhé!
               </p>
 
               {submittedCode && (
