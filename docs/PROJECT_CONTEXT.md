@@ -1,5 +1,15 @@
 # PROJECT_CONTEXT.md
 
+## Customer architecture invariant
+
+VT AUTO and all partners use one shared Customer application and deployment: identical routes, layouts, components, styles, cards, filters, vehicle details, galleries, responsive design and business logic. Do not fork frontend code, create partner templates or duplicate UI. Changes to the main Customer application must propagate to all brands through that deployment.
+
+Only brand name, logo, slogan, favicon, contact information, social links, domain, SEO metadata and optional brand colors may differ via configuration. Security-driven feature restrictions are permitted. All brands share inventory, selling prices, specifications, options, visibility, status and underlying image URLs and galleries; do not duplicate vehicles or images. Short-lived signed image URLs can differ between requests for the same underlying image.
+
+T-auto remains a private draft with no domain until separately approved. An Origin header is not authentication and does not establish tenant isolation. Preserve branding data during routine rollback. Operational verification and deployment gates are in `docs/white-label-rollout.md`.
+
+> Historical note: much of the remainder of this document describes an earlier snapshot; verify current implementation and deployment settings before relying on it.
+
 ## 1. Project overview
 
 **Project name**: gara-manager  

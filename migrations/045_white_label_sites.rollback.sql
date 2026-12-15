@@ -1,10 +1,4 @@
--- Rollback for Migration 045: White-Label Partner Sites
--- Only run after reverting application code that queries public.white_label_sites.
-
-BEGIN;
-
-DROP TRIGGER IF EXISTS trg_white_label_sites_updated_at ON public.white_label_sites;
-DROP FUNCTION IF EXISTS public.set_white_label_sites_updated_at();
-DROP TABLE IF EXISTS public.white_label_sites;
-
-COMMIT;
+-- Routine application rollback deliberately preserves public.white_label_sites,
+-- its trigger, and all branding data. Roll back application deployments instead.
+-- Any future destructive schema removal requires a verified backup, separate
+-- review, and explicit approval; this script intentionally performs no changes.

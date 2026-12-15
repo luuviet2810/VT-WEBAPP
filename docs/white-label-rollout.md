@@ -1,40 +1,30 @@
 # White-label rollout and verification
 
-**Status: ready for controlled production deployment once database migration `045_white_label_sites.sql` is reviewed and applied with explicit approval.** A partner domain is not required for an administrator to manage or preview T-auto.
+**Status: not production-ready or approved for deployment.** Production database, role access, hosting configuration, backups, deployment triggers and real R2 round trips require verification. Do not apply migration, merge or deploy without separate explicit approval.
 
-## Architecture & Compatibility
+## Permanent architecture
 
-- **Single repository & two existing Vercel projects:** Admin (`admin-vtauto.vercel.app`) and Customer (`vtautocustomer.vercel.app`, built with `VITE_APP_MODE=public`) remain unchanged in project topology.
-- **Shared inventory & storage:** All partner sites read from the existing `vehicles` table and existing R2 `vehicle-images` bucket without duplicating records or vehicle images.
-- **Branding assets:** Admin uploads (`POST /api/branding-assets`) store PNG/JPEG/WebP files (max 2 MB, magic-byte validated) under `branding/<uuid>.<ext>` in the existing R2 `vehicle-images` bucket and serve them via `GET /api/branding-assets/:key` with `nosniff` and `default-src 'none'; sandbox`.
-- **Legacy VT AUTO preservation:** `https://vtautocustomer.vercel.app` (or `VITE_LEGACY_PUBLIC_ORIGIN`) continues using `/api/public/settings`, legacy logo, static `/favicon.ico`, and `/api/public/vehicle-requests`.
+One shared Customer application and deployment serves VT AUTO and all partners: routes, layouts, components, styles, cards, filters, detail pages, galleries, responsive behavior and business logic must remain common. Brand configuration may vary only name, logo, slogan, favicon, contact and social details, domain, SEO metadata and optional colors; security restrictions may be configurable. Shared inventory, prices, specifications, options, visibility, status and underlying images must not be duplicated or diverge. Signed URLs may differ between requests for the same object. No additional Vercel project or domain purchase is needed for preview.
 
-## Preview & Customer-Request Security
+T-auto must remain a private draft with `status = 'draft'`, `enabled = false`, and `origin IS NULL`. Preview is administrator-issued, short-lived, noindex and uses the shared inventory APIs. The preview tab uses the existing Admin application origin to render the same Customer code; a production build/configuration check is still required to establish deployment parity.
 
-- Sign in as an administrator, open **Website đối tác** (`/website-doi-tac`), select **T-auto** (or create a new draft), edit branding/contacts, click **Lưu thay đổi**, and click **Xem trước website**.
-- Preview opens the customer application in a new tab (`/?mode=public#preview=<token>`) using a short-lived (15 min) HMAC-SHA256 preview-scoped token (`scope: 'white-label-preview'`, derived from `config.jwt.secret`), stored in `sessionStorage` after stripping the URL fragment, with `<meta name="robots" content="noindex, nofollow, noarchive">`.
-- `carRequestEnabled` is disabled in preview and on non-legacy sites.
-- On the backend, `POST /api/public/vehicle-requests` enforces both `rejectPreviewCredentials` (blocks preview-scoped Bearer tokens) and `requireLegacyVehicleRequestOrigin` (blocks requests carrying a non-VT AUTO browser `Origin`).
+## Customer requests
 
-## Database Migration (`migrations/045_white_label_sites.sql`)
+The Customer UI disables requests for partner sites and previews. The anonymous legacy endpoint rejects preview bearer credentials and disallowed browser Origin headers, but **Origin is not authentication**: a caller can omit or forge it. These checks do not provide tenant isolation or trustworthy tenant attribution. Do not enable partner requests until a separately reviewed, enforceable attribution and authorization design is implemented. Confirm every real legacy origin before applying origin filtering; incorrect configuration could break VT AUTO requests.
 
-- Additive-only (`CREATE TABLE IF NOT EXISTS public.white_label_sites`, `ON CONFLICT (brand_key) DO NOTHING` seed for `t_auto` as `status = 'draft'`, `enabled = false`, `origin = NULL`).
-- Includes `updated_at` trigger (`trg_white_label_sites_updated_at`), RLS enabled, and explicit `REVOKE ALL` from `PUBLIC`, `anon`, and `authenticated` with `GRANT ALL` to `service_role`.
-- Rollback script: `migrations/045_white_label_sites.rollback.sql`.
+## Pre-deployment gates
 
-## Deployment Checklist (Requires Explicit Approval)
+1. Obtain authorized read-only evidence of the actual deployed backend and database target, considering `VT_DB_URL` takes precedence over `DATABASE_URL`; do not infer live settings from local files. Identify migration history, existing table/schema and T-auto state, RLS, owners, grants, role membership, sequence access and BYPASSRLS. Treat `CREATE TABLE IF NOT EXISTS` and `ON CONFLICT DO NOTHING` as non-reconciling: an existing table or row may not match the migration.
+2. Verify effective backend role access. If the table does not exist, production reads cannot prove access to it: reproduce the actual role, grants, sequence privileges and RLS policies in an isolated production-like database. Migration 045 conditionally grants the table to `service_role`; it does not automatically establish access for every possible backend role. Review and adjust the proposed migration before approval if needed.
+3. Confirm recent recoverable backups and test restoration according to the database provider's procedures. Review migration against the actual schema and migration runner; do not run both historical migration copies. Check whether rollback and re-deploy preserve saved data.
+4. Inspect actual Render service settings and the two existing Vercel projects without exposing secrets: active branch, auto-deploy triggers, build commands, API URL, mode, legacy origins, database variable precedence, JWT and R2 configuration. Repository files alone do not establish dashboard settings. Disable or coordinate automatic production deploys only with approval.
+5. Verify real R2 branding upload and retrieval in a verified isolated bucket or explicitly approved controlled test. Mocked or local-disk tests do not verify production R2. Confirm CORS and asset delivery; browser-injected SEO metadata is not guaranteed visible to social crawlers.
+6. Complete representative regression and security tests, including VT AUTO customer requests, legacy origins, shared vehicle list/detail/options/images, Admin RBAC, preview expiry and draft privacy. Compare deployed builds and configuration; source inspection alone does not establish runtime compatibility.
 
-1. **Verify live database state (read-only):** Confirm `public.white_label_sites` does not yet exist on the production Supabase PostgreSQL instance (`DATABASE_URL`) and confirm `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_IMAGES` are configured on Render.
-2. **Apply additive migration:** Execute `migrations/045_white_label_sites.sql` against the production database. Verify `t_auto` exists with `status = 'draft'`, `enabled = false`, `origin IS NULL`.
-3. **Merge & deploy backend (Render):** Merge `feature/multi-tenant-white-label` to `main` (or deploy branch) so `gara-bot-server` exposes `/api/branding/sites`, `/api/branding-assets`, `/api/preview/*`, `/api/public/branding`, and `requireLegacyVehicleRequestOrigin`.
-4. **Deploy frontends (2 existing Vercel projects):**
-   - Admin Vercel project (`admin-vtauto.vercel.app`) with `VITE_API_URL` pointing to Render.
-   - Customer Vercel project (`vtautocustomer.vercel.app`) with `VITE_APP_MODE=public` and `VITE_API_URL` pointing to Render.
-5. **Post-deploy smoke checks (non-destructive):**
-   - Confirm VT AUTO Customer (`https://vtautocustomer.vercel.app`) loads legacy branding, vehicles, images, and vehicle-request form.
-   - Sign into VT AUTO Admin, open **Website đối tác**, verify **T-auto** loads, upload a logo to R2, save, and open **Xem trước website** to confirm T-auto renders with shared vehicles/images and `noindex`.
+## Proposed coordinated deployment — separate approval required
 
-## Rollback Plan
+After all gates pass, capture current deployment versions, backup/restore evidence and rollback owner. Verify and control automatic triggers first. Apply the reviewed additive migration using the verified migration process; verify grants, backend access and private draft state. Deploy the compatible backend, then the existing Admin and Customer projects in a coordinated sequence according to verified triggers. Smoke-test VT AUTO and authenticated T-auto preview, shared inventory and branding asset access without exposing the draft. No production step is authorized by this document.
 
-1. **Application rollback:** Redeploy the previous production commit on Render and both Vercel projects. Existing VT AUTO tables and routes are untouched.
-2. **Database rollback (only if needed after app rollback):** Run `migrations/045_white_label_sites.rollback.sql` to drop `trg_white_label_sites_updated_at`, `set_white_label_sites_updated_at()`, and `public.white_label_sites`. Uploaded `branding/*` objects in R2 can be left in place or deleted separately without affecting `vehicles/*`.
+## Routine rollback
+
+Roll back the application deployments and configuration to their recorded prior versions, in an order compatible with the database; verify VT AUTO and the legacy request flow. **Keep `public.white_label_sites`, its trigger, saved branding and R2 objects intact.** The 045 rollback SQL is intentionally a no-op. Any future destructive cleanup requires a verified backup, separate review and explicit approval.
