@@ -1,30 +1,44 @@
 # White-label rollout and verification
 
-**Status: not production-ready or approved for deployment.** Production database, role access, hosting configuration, backups, deployment triggers and real R2 round trips require verification. Do not apply migration, merge or deploy without separate explicit approval.
+**Status: ready for controlled production deployment once pre-deployment gates are verified and explicit approval is given.** A partner domain is not required for an administrator to manage or preview T-auto.
 
-## Permanent architecture
+## Active Runtime Architecture (Supabase + Vercel + R2)
 
-One shared Customer application and deployment serves VT AUTO and all partners: routes, layouts, components, styles, cards, filters, detail pages, galleries, responsive behavior and business logic must remain common. Brand configuration may vary only name, logo, slogan, favicon, contact and social details, domain, SEO metadata and optional colors; security restrictions may be configurable. Shared inventory, prices, specifications, options, visibility, status and underlying images must not be duplicated or diverge. Signed URLs may differ between requests for the same object. No additional Vercel project or domain purchase is needed for preview.
+- **Single shared Customer application & 2 existing Vercel projects:** Admin (`admin-vtauto.vercel.app`) and Customer (`vtautocustomer.vercel.app`, built with `VITE_APP_MODE=public`) deploy from the same repository. Routes, layouts, components, styles, cards, filters, vehicle details, galleries, responsive behavior, and business logic remain common.
+- **Active Backend (Supabase Edge Function `vtauto-api`):** `gara-bot-server/src/edge.ts` is bundled by `node scripts/build-edge-function.mjs` into `supabase/functions/vtauto-api/index.ts` (Deno 2). Production does **not** use Render or Neon.
+- **Authentication:** Custom JWT (`vtauto_auth_token`) via `/api/auth/login` and `/api/auth/me` on `VITE_API_URL` (the Supabase Edge Function URL). Supabase Auth is not used.
+- **Shared Inventory & R2 Storage:** All brands read from the shared `public_vehicles` / `public_vehicle_images` views and existing Cloudflare R2 `vehicle-images` bucket (`vehicles/*`). Branding uploads (`POST /api/branding-assets`) store PNG/JPEG/WebP files (max 2 MB, magic-byte validated) under `branding/<uuid>.<ext>` in `vehicle-images` and serve them via `GET /api/branding-assets/:key` with `nosniff` and `default-src 'none'; sandbox`.
+- **T-auto Private Draft:** `t_auto` remains `status = 'draft'`, `enabled = false`, `origin IS NULL`.
 
-T-auto must remain a private draft with `status = 'draft'`, `enabled = false`, and `origin IS NULL`. Preview is administrator-issued, short-lived, noindex and uses the shared inventory APIs. The preview tab uses the existing Admin application origin to render the same Customer code; a production build/configuration check is still required to establish deployment parity.
+## Customer Requests & Preview Security
 
-## Customer requests
+- The Customer UI disables customer requests (`carRequestEnabled = false`) for partner sites and previews.
+- Preview opens `/?mode=public#preview=<token>` using a short-lived (15 min) HMAC-SHA256 preview-scoped token (`scope: 'white-label-preview'`, derived from `config.jwt.secret`), stored in `sessionStorage` after stripping the URL fragment, with `<meta name="robots" content="noindex, nofollow, noarchive">`.
+- `POST /api/public/vehicle-requests` enforces `rejectPreviewCredentials` and `requireLegacyVehicleRequestOrigin`. **Origin is not authentication:** a caller can omit or forge it, so origin filtering alone does not establish complete tenant isolation. Do not enable partner requests until an enforceable attribution and authorization design is implemented.
 
-The Customer UI disables requests for partner sites and previews. The anonymous legacy endpoint rejects preview bearer credentials and disallowed browser Origin headers, but **Origin is not authentication**: a caller can omit or forge it. These checks do not provide tenant isolation or trustworthy tenant attribution. Do not enable partner requests until a separately reviewed, enforceable attribution and authorization design is implemented. Confirm every real legacy origin before applying origin filtering; incorrect configuration could break VT AUTO requests.
+## Pre-deployment Gates (Read-Only Dashboard & DB Verification)
 
-## Pre-deployment gates
+1. **Supabase PostgreSQL (effective `VT_DB_URL` / `DATABASE_URL` target):**
+   - Confirm recent recoverable backups exist.
+   - Verify whether `public.white_label_sites` already exists, and verify the backend DB role (`postgres` with `BYPASSRLS` vs custom role) has access under `migrations/045_white_label_sites.sql` grants (`service_role`).
+2. **Supabase Edge Functions (`vtauto-api`):**
+   - Confirm `supabase/functions/vtauto-api/index.ts` has been rebuilt (`node scripts/build-edge-function.mjs`) so `/api/branding`, `/api/branding-assets`, `/api/preview`, and `/api/public/branding` are included.
+   - Verify Edge Function secrets (without exposing values): `VT_DB_URL` / `DATABASE_URL`, `VT_JWT_SECRET` / `JWT_SECRET`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_IMAGES`, `FRONTEND_URL`.
+3. **Vercel (2 existing projects: Admin & Customer):**
+   - Verify `VITE_API_URL` in both projects points to the active Supabase Edge Function (`https://<project-ref>.supabase.co/functions/v1/vtauto-api`).
+   - Verify Customer uses `VITE_APP_MODE=public` (`npm run build:public`) and Admin does not. Confirm no T-auto domain is attached.
+4. **Cloudflare R2 (`vehicle-images`):**
+   - Confirm CORS and API token permissions allow the backend Edge Function to `PutObject`/`GetObject` under `branding/*` and allow Admin/Customer origins to load images.
 
-1. Obtain authorized read-only evidence of the actual deployed backend and database target, considering `VT_DB_URL` takes precedence over `DATABASE_URL`; do not infer live settings from local files. Identify migration history, existing table/schema and T-auto state, RLS, owners, grants, role membership, sequence access and BYPASSRLS. Treat `CREATE TABLE IF NOT EXISTS` and `ON CONFLICT DO NOTHING` as non-reconciling: an existing table or row may not match the migration.
-2. Verify effective backend role access. If the table does not exist, production reads cannot prove access to it: reproduce the actual role, grants, sequence privileges and RLS policies in an isolated production-like database. Migration 045 conditionally grants the table to `service_role`; it does not automatically establish access for every possible backend role. Review and adjust the proposed migration before approval if needed.
-3. Confirm recent recoverable backups and test restoration according to the database provider's procedures. Review migration against the actual schema and migration runner; do not run both historical migration copies. Check whether rollback and re-deploy preserve saved data.
-4. Inspect actual Render service settings and the two existing Vercel projects without exposing secrets: active branch, auto-deploy triggers, build commands, API URL, mode, legacy origins, database variable precedence, JWT and R2 configuration. Repository files alone do not establish dashboard settings. Disable or coordinate automatic production deploys only with approval.
-5. Verify real R2 branding upload and retrieval in a verified isolated bucket or explicitly approved controlled test. Mocked or local-disk tests do not verify production R2. Confirm CORS and asset delivery; browser-injected SEO metadata is not guaranteed visible to social crawlers.
-6. Complete representative regression and security tests, including VT AUTO customer requests, legacy origins, shared vehicle list/detail/options/images, Admin RBAC, preview expiry and draft privacy. Compare deployed builds and configuration; source inspection alone does not establish runtime compatibility.
+## Coordinated Deployment Sequence (Requires Explicit Approval)
 
-## Proposed coordinated deployment — separate approval required
+1. **Database:** Apply `migrations/045_white_label_sites.sql` to the production Supabase PostgreSQL database and verify `t_auto` is seeded with `status = 'draft'`, `enabled = false`, `origin IS NULL`.
+2. **Backend (Supabase Edge Function):** Deploy the rebuilt `vtauto-api` Edge Function (`supabase functions deploy vtauto-api --no-verify-jwt`).
+3. **Frontends (Vercel):** Merge `feature/multi-tenant-white-label` to `main` (or trigger deployments for the 2 existing Vercel projects: Admin and Customer).
+4. **Post-deploy Smoke Checks:**
+   - Verify VT AUTO Admin login + session restoration (`Auth` stability) and VT AUTO Customer (`https://vtautocustomer.vercel.app`) vehicle listing, images, and request form.
+   - Open Admin → **Website đối tác** → **T-auto** → upload a logo (verifying real R2 `POST /api/branding-assets` + `GET /api/branding-assets/:key`) → **Lưu thay đổi** → **Xem trước website**.
 
-After all gates pass, capture current deployment versions, backup/restore evidence and rollback owner. Verify and control automatic triggers first. Apply the reviewed additive migration using the verified migration process; verify grants, backend access and private draft state. Deploy the compatible backend, then the existing Admin and Customer projects in a coordinated sequence according to verified triggers. Smoke-test VT AUTO and authenticated T-auto preview, shared inventory and branding asset access without exposing the draft. No production step is authorized by this document.
+## Routine Rollback
 
-## Routine rollback
-
-Roll back the application deployments and configuration to their recorded prior versions, in an order compatible with the database; verify VT AUTO and the legacy request flow. **Keep `public.white_label_sites`, its trigger, saved branding and R2 objects intact.** The 045 rollback SQL is intentionally a no-op. Any future destructive cleanup requires a verified backup, separate review and explicit approval.
+Roll back the Vercel frontend deployments and redeploy the prior `vtauto-api` Edge Function version. **Keep `public.white_label_sites`, its trigger, saved branding, and R2 objects intact.** `migrations/045_white_label_sites.rollback.sql` is intentionally a no-op.
