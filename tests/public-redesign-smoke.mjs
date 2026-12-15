@@ -9,11 +9,15 @@ const vehicles = [
   { id: 'fixture-hybrid', brand: 'KIA', model: 'K5 Hybrid', year: 2017, fuelType: 'hybrid', mileage: '10', sellPrice: 6500000, updatedAt: now },
   { id: 'fixture-upcoming', brand: 'KIA', model: 'K5', year: 2013, isComingSoon: true, updatedAt: now },
 ]
-const url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#b2c1d4"/></svg>')
-const images = vehicles.slice(0,3).map((v,i) => ({ id: String(i), vehicleId: v.id, sortOrder: 0, url, thumbnail: url }))
+const photoSizes = [[800,600], [800,800], [600,900]]
+const images = vehicles.slice(0,3).map((v,i) => {
+  const [w,h] = photoSizes[i]
+  const url = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#b2c1d4"/></svg>`)
+  return { id: String(i), vehicleId: v.id, sortOrder: 0, url, thumbnail: url }
+})
 const browser = await chromium.launch()
 try {
-  for (const width of [1440,320,360,390,402,412,430,440]) {
+  for (const width of [1440,1024,768,640,320,360,390,402,412,430,440]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 })
     const page = await context.newPage()
     const errors = []
@@ -55,6 +59,13 @@ try {
     } else {
       await page.getByRole('button', { name: 'Tạm dừng slideshow' }).click()
     }
+    const banner = page.getByTestId('public-banner')
+    const bannerBox = await banner.boundingBox()
+    const slideFrames = await page.getByTestId('banner-slide').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { w:r.width,h:r.height } }))
+    if (!bannerBox || bannerBox.height > (width < 768 ? 262 : 406)) throw new Error('Banner too tall at ' + width)
+    if (slideFrames.some(r => Math.abs(r.h - slideFrames[0].h) > 1 || Math.abs(r.w - slideFrames[0].w) > 1)) throw new Error('Inconsistent banner size at ' + width)
+    const fits = await page.getByTestId('banner-photo').evaluateAll(els => els.map(el => getComputedStyle(el).objectFit))
+    if (fits.length !== 3 || fits.some(f => f !== 'contain')) throw new Error('Banner must preserve source image aspect ratio')
     const search = page.locator('input[placeholder="Tìm tên xe, hãng xe, dòng xe..."]:visible')
     await expect(search).toHaveCount(1)
     if (width < 768) {
