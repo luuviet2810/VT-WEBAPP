@@ -21,6 +21,34 @@ export type AuthResult =
   | { ok: true; user: AuthProfile; token: string }
   | { ok: false; error: string; statusCode?: number }
 
+const AUTH_TIMEOUT_MS = 15000
+
+class AuthRequestError extends Error {
+  constructor(public kind: 'timeout' | 'connection') { super(kind) }
+}
+
+// Include response body parsing in the deadline, not only the initial headers.
+async function authRequest(path: string, init: RequestInit): Promise<{ response: Response; data: any }> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new AuthRequestError('timeout'))
+    }, AUTH_TIMEOUT_MS)
+  })
+  try {
+    const request = (async () => {
+      const response = await fetch(`${getApiBaseUrl()}${path}`, { ...init, signal: controller.signal })
+      const data = await response.json().catch(() => ({}))
+      return { response, data }
+    })()
+    return await Promise.race([request, timeout])
+  } finally {
+    clearTimeout(timer!)
+  }
+}
+
 export const TOKEN_STORAGE_KEY = 'vtauto_auth_token'
 
 let inMemoryToken: string | null = null
@@ -95,21 +123,20 @@ export async function signInWithEmail(
   } catch {}
 
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
+    const { response, data } = await authRequest('/api/auth/login', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        email: normalizedEmail,
-        password,
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: normalizedEmail, password }),
     })
 
-    const data = await response.json().catch(() => ({}))
-
     if (!response.ok || !data.ok) {
-      const errorMessage = data.message || 'Đăng nhập không thành công.'
+      const errorMessage = response.status === 401
+        ? 'Email hoặc mật khẩu không chính xác.'
+        : response.status === 429
+          ? 'Quá nhiều lần thử đăng nhập. Vui lòng chờ rồi thử lại.'
+          : response.status >= 500
+            ? 'Máy chủ xác thực đang gặp sự cố. Vui lòng thử lại sau.'
+            : data.message || 'Đăng nhập không thành công.'
       return {
         ok: false,
         error: errorMessage,
@@ -136,18 +163,12 @@ export async function signInWithEmail(
       token,
     }
   } catch (err: any) {
-    const msg = err instanceof Error ? err.message : String(err)
-    if (msg.includes('fetch') || msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
-      return {
-        ok: false,
-        error: 'Không thể kết nối đến máy chủ xác thực. Vui lòng kiểm tra kết nối mạng.',
-        statusCode: 0,
-      }
-    }
     return {
       ok: false,
-      error: 'Đã xảy ra lỗi trong quá trình đăng nhập. Vui lòng thử lại.',
-      statusCode: 500,
+      error: err instanceof AuthRequestError && err.kind === 'timeout'
+        ? 'Kết nối máy chủ xác thực quá thời gian. Vui lòng thử lại.'
+        : 'Không thể kết nối đến máy chủ xác thực. Vui lòng kiểm tra kết nối mạng.',
+      statusCode: 0,
     }
   }
 }
@@ -162,33 +183,29 @@ export async function getCurrentProfile(): Promise<AuthProfile | null> {
     return null
   }
 
-  try {
-    const response = await fetch(`${getApiBaseUrl()}/api/auth/me`, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-
-    if (!response.ok) {
-      // Nếu token hết hạn (401) hoặc tài khoản bị khóa (403), xóa token
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { response, data } = await authRequest('/api/auth/me', {
+        method: 'GET', headers: { Authorization: `Bearer ${token}` },
+      })
       if (response.status === 401 || response.status === 403) {
-        clearAuthToken()
+        // Do not erase a newer session established while this request was in flight.
+        if (getAuthToken() === token) clearAuthToken()
+        return null
       }
-      return null
+      if (response.ok && data.ok && data.data?.user) return mapApiUserToProfile(data.data.user)
+      if (response.status === 429) throw new Error('Quá nhiều yêu cầu xác thực. Vui lòng chờ rồi thử lại.')
+      if (response.status < 500 && !response.ok) throw new Error('Không thể xác minh phiên làm việc. Vui lòng thử lại.')
+      if (attempt === 1) throw new Error('Máy chủ xác thực đang gặp sự cố. Vui lòng thử lại.')
+    } catch (err) {
+      if (err instanceof Error && !(err instanceof AuthRequestError) && !(err instanceof TypeError)) throw err
+      if (attempt === 1) throw new Error(err instanceof AuthRequestError && err.kind === 'timeout'
+        ? 'Kết nối xác thực quá thời gian. Vui lòng thử lại.'
+        : 'Không thể kết nối đến máy chủ xác thực. Vui lòng kiểm tra mạng và thử lại.')
     }
-
-    const data = await response.json().catch(() => ({}))
-    if (!data.ok || !data.data?.user) {
-      clearAuthToken()
-      return null
-    }
-
-    return mapApiUserToProfile(data.data.user)
-  } catch (err) {
-    console.warn('[AuthService] Lỗi khi lấy profile từ backend API:', err)
-    return null
+    await new Promise(resolve => setTimeout(resolve, 500))
   }
+  return null
 }
 
 /**
@@ -199,7 +216,7 @@ export async function signOut(): Promise<void> {
   const token = getAuthToken()
   if (token) {
     try {
-      await fetch(`${getApiBaseUrl()}/api/auth/logout`, {
+      await authRequest('/api/auth/logout', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
