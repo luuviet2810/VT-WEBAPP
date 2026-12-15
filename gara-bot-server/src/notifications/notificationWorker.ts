@@ -1,5 +1,6 @@
 import { getDatabasePool } from '../database/index.js';
-import { renderNotificationMessage } from './messageRenderer.js';
+import { renderNotificationMessage, type PartnerCustomerLeadDetails } from './messageRenderer.js';
+import { formatKoreanPhone } from '../utils/phoneKr.js';
 import {
   getNotificationSettings,
   isEventEnabledInSettings,
@@ -384,11 +385,52 @@ export async function processOutboxOnce(
 
     // 3. Render tin nhắn an toàn (HTML escape + check độ dài + nút Admin sạch JWT)
     const { disableNotification } = resolveSilentDelivery(row.event_type, settings, now);
+    let partnerLead: PartnerCustomerLeadDetails | null = null;
+    if (rowSiteId && row.event_type === 'customer_request.created') {
+      const leadRes = await db.query<{
+        customer_name: string;
+        phone_raw: string;
+        phone_normalized: string | null;
+        visa_type: string | null;
+        custom_visa: string | null;
+        needs_cosigner: boolean;
+        custom_brand: string | null;
+        custom_model: string | null;
+        customer_note: string | null;
+      }>(
+        `SELECT customer_name, phone_raw, phone_normalized, visa_type, custom_visa,
+                needs_cosigner, custom_brand, custom_model, customer_note
+         FROM public.vehicle_requests
+         WHERE id = $1 AND site_id = $2
+         LIMIT 1`,
+        [row.entity_id, rowSiteId],
+      );
+      const lead = leadRes.rows[0];
+      if (lead) {
+        const visaSummary = lead.needs_cosigner
+          ? 'Nhờ người đứng tên hộ'
+          : lead.visa_type === 'other'
+            ? (lead.custom_visa || 'Khác')
+            : (lead.visa_type || 'Chưa chọn');
+        partnerLead = {
+          customerName: lead.customer_name,
+          phoneFormatted: lead.phone_normalized
+            ? formatKoreanPhone(lead.phone_normalized)
+            : lead.phone_raw,
+          visaSummary,
+          customBrand: lead.custom_brand || null,
+          customModel: lead.custom_model || null,
+          customerNote: lead.customer_note || null,
+        };
+      }
+    }
+
     const rendered = renderNotificationMessage({
       eventType: row.event_type,
       entityId: row.entity_id,
       payload: row.payload || {},
       adminWebUrl: route.adminWebUrl,
+      partnerLead,
     });
 
     // 4. Gửi qua Telegram Outbound Transport

@@ -195,13 +195,23 @@ export interface RenderedTelegramMessage {
   inlineButton: TelegramInlineButton | null;
 }
 
+export interface PartnerCustomerLeadDetails {
+  customerName: string;
+  phoneFormatted: string;
+  visaSummary: string;
+  customBrand: string | null;
+  customModel: string | null;
+  customerNote: string | null;
+}
+
 export function renderNotificationMessage(params: {
   eventType: NotificationEventType;
   entityId: string;
   payload: Record<string, unknown>;
   adminWebUrl: string;
+  partnerLead?: PartnerCustomerLeadDetails | null;
 }): RenderedTelegramMessage {
-  const { eventType, entityId, payload, adminWebUrl } = params;
+  const { eventType, entityId, payload, adminWebUrl, partnerLead } = params;
   const p = payload || {};
 
   // Vehicle model and label are free text; only show the numeric plate suffix.
@@ -300,10 +310,43 @@ export function renderNotificationMessage(params: {
         inlineButton: null,
       };
 
-    // --- 2. Khách hàng (1 event — TUYỆT ĐỐI KHÔNG HỌ TÊN / SĐT / VISA / GHI CHÚ) ---
+    // --- 2. Khách hàng (VT AUTO: không PII; Đối tác: gửi đủ thông tin khách để đối tác liên hệ) ---
     case 'customer_request.created': {
       const hasPartnerSite = Boolean(p.siteId);
       const isPrimaryCopy = p.routeTarget === 'primary_copy';
+      if (hasPartnerSite && !isPrimaryCopy && partnerLead) {
+        const brandModelBase = catalogSummary(p.preferredBrands, p.preferredModels);
+        const customParts = [
+          partnerLead.customBrand ? `Hãng khác: ${partnerLead.customBrand}` : null,
+          partnerLead.customModel ? `Dòng khác: ${partnerLead.customModel}` : null,
+        ].filter(Boolean);
+        const fullBrandModel = customParts.length > 0
+          ? `${brandModelBase} (${customParts.join(' • ')})`
+          : brandModelBase;
+
+        return {
+          html: clampHtmlLines([
+            `🛎️ <b>KHÁCH TÌM XE MỚI</b>`,
+            safeLine('Nguồn website', p.siteName || `Site #${p.siteId}`),
+            safeLine('Mã yêu cầu', p.requestCode || entityId),
+            safeLine('Khách hàng', partnerLead.customerName),
+            safeLine('Số điện thoại', partnerLead.phoneFormatted),
+            safeLine('Visa / Đứng tên', partnerLead.visaSummary),
+            safeLine('Số chỗ mong muốn', p.seatsSummary),
+            safeLine('Hãng và dòng xe', fullBrandModel),
+            safeLine('Ngân sách', p.budgetSummary),
+            safeLine('Nhiên liệu', p.fuelsSummary),
+            safeLine('Thanh toán', p.paymentSummary),
+            p.downPaymentKrw != null && Number(p.downPaymentKrw) > 0
+              ? safeLine('Trả trước dự kiến', formatKrw(p.downPaymentKrw))
+              : null,
+            partnerLead.customerNote ? safeLine('Ghi chú', partnerLead.customerNote) : null,
+            safeLine('Thời gian gửi', timeText),
+          ]),
+          inlineButton: null,
+        };
+      }
+
       const title = isPrimaryCopy
         ? `🛎️ <b>KHÁCH TÌM XE MỚI (BẢN SAO ĐỐI TÁC)</b>`
         : `🛎️ <b>KHÁCH TÌM XE MỚI</b>`;

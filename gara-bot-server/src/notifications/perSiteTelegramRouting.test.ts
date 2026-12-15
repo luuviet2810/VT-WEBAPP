@@ -296,7 +296,10 @@ test('per-website Telegram routing, attribution security, test notification, cop
     assert.equal(tgCalls[0].chat_id, -1007778889990);
     assert.equal(tgCalls[0].message_thread_id, undefined);
     assert.match(tgCalls[0].text, /Nguồn website.*T-auto/);
-    assert.doesNotMatch(tgCalls[0].text, /Nguyen Van Test|01012345678|E-7|Call after 18:00/);
+    assert.match(tgCalls[0].text, /Nguyen Van Test/);
+    assert.match(tgCalls[0].text, /010-1234-5678/);
+    assert.match(tgCalls[0].text, /E-7/);
+    assert.match(tgCalls[0].text, /Call after 18:00/);
     assert.equal(tgCalls[0].reply_markup, undefined);
 
     // 7. Submit VT AUTO primary request (should route ONLY to VT AUTO hub chat -1009990001111 topic 22)
@@ -320,6 +323,7 @@ test('per-website Telegram routing, attribution security, test notification, cop
     assert.equal(tgCalls[0].chat_id, -1009990001111);
     assert.equal(tgCalls[0].message_thread_id, 22);
     assert.doesNotMatch(tgCalls[0].text, /Nguồn website/);
+    assert.doesNotMatch(tgCalls[0].text, /Nguyen Van Test|010-1234-5678|01012345678|E-7|Call after 18:00/);
     assert.ok(tgCalls[0].reply_markup?.inline_keyboard?.[0]?.[0]?.url?.includes(`/khach-hang-tim-xe/${vtRequestId}`));
 
     // 8. Partner B has NO Telegram configured -> request is retained in DB, outbox skips, NEVER routes to VT AUTO

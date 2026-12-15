@@ -8159,7 +8159,7 @@ function clampHtmlLines(lines, maxLen = MAX_TELEGRAM_TEXT_LENGTH) {
   return kept.join("\n");
 }
 function renderNotificationMessage(params) {
-  const { eventType, entityId, payload, adminWebUrl } = params;
+  const { eventType, entityId, payload, adminWebUrl, partnerLead } = params;
   const p = payload || {};
   const plateDigits = String(p.plate ?? "").replace(/\D/g, "");
   const vehicleName = plateDigits.length >= 4 ? `Xe ${plateDigits.slice(-4)}` : "Xe ch\u01B0a r\xF5 t\xEAn";
@@ -8249,6 +8249,33 @@ function renderNotificationMessage(params) {
     case "customer_request.created": {
       const hasPartnerSite = Boolean(p.siteId);
       const isPrimaryCopy = p.routeTarget === "primary_copy";
+      if (hasPartnerSite && !isPrimaryCopy && partnerLead) {
+        const brandModelBase = catalogSummary(p.preferredBrands, p.preferredModels);
+        const customParts = [
+          partnerLead.customBrand ? `H\xE3ng kh\xE1c: ${partnerLead.customBrand}` : null,
+          partnerLead.customModel ? `D\xF2ng kh\xE1c: ${partnerLead.customModel}` : null
+        ].filter(Boolean);
+        const fullBrandModel = customParts.length > 0 ? `${brandModelBase} (${customParts.join(" \u2022 ")})` : brandModelBase;
+        return {
+          html: clampHtmlLines([
+            `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`,
+            safeLine("Ngu\u1ED3n website", p.siteName || `Site #${p.siteId}`),
+            safeLine("M\xE3 y\xEAu c\u1EA7u", p.requestCode || entityId),
+            safeLine("Kh\xE1ch h\xE0ng", partnerLead.customerName),
+            safeLine("S\u1ED1 \u0111i\u1EC7n tho\u1EA1i", partnerLead.phoneFormatted),
+            safeLine("Visa / \u0110\u1EE9ng t\xEAn", partnerLead.visaSummary),
+            safeLine("S\u1ED1 ch\u1ED7 mong mu\u1ED1n", p.seatsSummary),
+            safeLine("H\xE3ng v\xE0 d\xF2ng xe", fullBrandModel),
+            safeLine("Ng\xE2n s\xE1ch", p.budgetSummary),
+            safeLine("Nhi\xEAn li\u1EC7u", p.fuelsSummary),
+            safeLine("Thanh to\xE1n", p.paymentSummary),
+            p.downPaymentKrw != null && Number(p.downPaymentKrw) > 0 ? safeLine("Tr\u1EA3 tr\u01B0\u1EDBc d\u1EF1 ki\u1EBFn", formatKrw(p.downPaymentKrw)) : null,
+            partnerLead.customerNote ? safeLine("Ghi ch\xFA", partnerLead.customerNote) : null,
+            safeLine("Th\u1EDDi gian g\u1EEDi", timeText)
+          ]),
+          inlineButton: null
+        };
+      }
       const title = isPrimaryCopy ? `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI (B\u1EA2N SAO \u0110\u1ED0I T\xC1C)</b>` : `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`;
       return {
         html: clampHtmlLines([
@@ -8728,11 +8755,35 @@ async function processOutboxOnce(options = {}) {
       }
     }
     const { disableNotification } = resolveSilentDelivery(row.event_type, settings, now);
+    let partnerLead = null;
+    if (rowSiteId && row.event_type === "customer_request.created") {
+      const leadRes = await db.query(
+        `SELECT customer_name, phone_raw, phone_normalized, visa_type, custom_visa,
+                needs_cosigner, custom_brand, custom_model, customer_note
+         FROM public.vehicle_requests
+         WHERE id = $1 AND site_id = $2
+         LIMIT 1`,
+        [row.entity_id, rowSiteId]
+      );
+      const lead = leadRes.rows[0];
+      if (lead) {
+        const visaSummary = lead.needs_cosigner ? "Nh\u1EDD ng\u01B0\u1EDDi \u0111\u1EE9ng t\xEAn h\u1ED9" : lead.visa_type === "other" ? lead.custom_visa || "Kh\xE1c" : lead.visa_type || "Ch\u01B0a ch\u1ECDn";
+        partnerLead = {
+          customerName: lead.customer_name,
+          phoneFormatted: lead.phone_normalized ? formatKoreanPhone(lead.phone_normalized) : lead.phone_raw,
+          visaSummary,
+          customBrand: lead.custom_brand || null,
+          customModel: lead.custom_model || null,
+          customerNote: lead.customer_note || null
+        };
+      }
+    }
     const rendered = renderNotificationMessage({
       eventType: row.event_type,
       entityId: row.entity_id,
       payload: row.payload || {},
-      adminWebUrl: route.adminWebUrl
+      adminWebUrl: route.adminWebUrl,
+      partnerLead
     });
     const result = await transport.sendMessage({
       botToken: route.botToken,
