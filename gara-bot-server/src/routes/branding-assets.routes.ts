@@ -13,38 +13,63 @@ export function detectBrandingImage(data: Buffer): string | null {
   if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'webp';
   return null;
 }
-export function createBrandingAssetsRouter(deps: { authenticate: RequestHandler; configured: () => boolean; put: (key: string, body: Buffer, type: string) => Promise<void>; get: (key: string) => Promise<Uint8Array | undefined> }) {
+const R2_TIMEOUT_MS = 15_000;
+
+export function createBrandingAssetsRouter(deps: { authenticate: RequestHandler; configured: () => boolean; put: (key: string, body: Buffer, type: string, signal?: AbortSignal) => Promise<void>; get: (key: string, signal?: AbortSignal) => Promise<Uint8Array | undefined> }) {
 const router = Router();
 router.post('/', deps.authenticate, requireAdmin, raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '2mb' }), async (req, res, next) => {
-  if (!deps.configured()) return res.status(503).json({ ok: false, error: 'storage_not_configured' });
-  if (!Buffer.isBuffer(req.body)) return res.status(400).json({ ok: false, error: 'invalid_image' });
+  if (!deps.configured()) return res.status(503).json({ ok: false, error: 'storage_not_configured', message: 'Máy chủ lưu trữ ảnh chưa được cấu hình.' });
+  if (!Buffer.isBuffer(req.body)) return res.status(400).json({ ok: false, error: 'invalid_image', message: 'Dữ liệu ảnh không hợp lệ.' });
   const ext = detectBrandingImage(req.body);
-  if (!ext || req.get('content-type') !== types[ext]) return res.status(400).json({ ok: false, error: 'invalid_image' });
+  if (!ext || req.get('content-type') !== types[ext]) return res.status(400).json({ ok: false, error: 'invalid_image', message: 'Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP hợp lệ.' });
   const key = `${randomUUID()}.${ext}`;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error('r2_timeout')), R2_TIMEOUT_MS);
+  const onClose = () => { if (!res.writableEnded) ac.abort(new Error('client_aborted')); };
+  req.on('close', onClose);
   try {
-    await deps.put(key, req.body, types[ext]);
+    await deps.put(key, req.body, types[ext], ac.signal);
     return res.status(201).json({ ok: true, data: { path: `/api/branding-assets/${key}` } });
-  } catch (err) { return next(err); }
+  } catch (err: any) {
+    if ((ac.signal.aborted && err?.name === 'AbortError') || String(ac.signal.reason || '').includes('r2_timeout')) {
+      if (!res.headersSent) {
+        return res.status(504).json({ ok: false, error: 'storage_timeout', message: 'Tải ảnh lên máy chủ lưu trữ bị quá thời gian. Vui lòng thử lại.' });
+      }
+      return;
+    }
+    return next(err);
+  } finally {
+    clearTimeout(timer);
+    req.off('close', onClose);
+  }
 });
 router.get('/:key', async (req, res, next) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(req.params.key)) return res.sendStatus(404);
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error('r2_timeout')), R2_TIMEOUT_MS);
   try {
-    const bytes = await deps.get(req.params.key);
+    const bytes = await deps.get(req.params.key, ac.signal);
     res.set({ 'Content-Type': types[req.params.key.split('.').pop()!], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" });
     if (!bytes) return res.sendStatus(404);
     return res.send(Buffer.from(bytes));
-  } catch (err: any) { if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404); return next(err); }
+  } catch (err: any) {
+    if (err.name === 'NoSuchKey' || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
+    if (ac.signal.aborted) return res.status(504).json({ ok: false, error: 'storage_timeout', message: 'Đọc ảnh từ máy chủ lưu trữ bị quá thời gian.' });
+    return next(err);
+  } finally {
+    clearTimeout(timer);
+  }
 });
 return router;
 }
 export default createBrandingAssetsRouter({
   authenticate: authenticateJwt,
   configured: isR2Configured,
-  async put(key, body, type) {
-    await getR2Client().send(new PutObjectCommand({ Bucket: resolveBucketName('images'), Key: `branding/${key}`, Body: body, ContentType: type }));
+  async put(key, body, type, signal) {
+    await getR2Client().send(new PutObjectCommand({ Bucket: resolveBucketName('images'), Key: `branding/${key}`, Body: body, ContentType: type }), { abortSignal: signal });
   },
-  async get(key) {
-    const object = await getR2Client().send(new GetObjectCommand({ Bucket: resolveBucketName('images'), Key: `branding/${key}` }));
+  async get(key, signal) {
+    const object = await getR2Client().send(new GetObjectCommand({ Bucket: resolveBucketName('images'), Key: `branding/${key}` }), { abortSignal: signal });
     return object.Body?.transformToByteArray();
   },
 });

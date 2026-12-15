@@ -9303,31 +9303,52 @@ function detectBrandingImage(data) {
   if (data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP") return "webp";
   return null;
 }
+var R2_TIMEOUT_MS = 15e3;
 function createBrandingAssetsRouter(deps) {
   const router20 = Router17();
   router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
-    if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured" });
-    if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image" });
+    if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured", message: "M\xE1y ch\u1EE7 l\u01B0u tr\u1EEF \u1EA3nh ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5u h\xECnh." });
+    if (!Buffer2.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image", message: "D\u1EEF li\u1EC7u \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7." });
     const ext = detectBrandingImage(req.body);
-    if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image" });
+    if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image", message: "Ch\u1EC9 h\u1ED7 tr\u1EE3 \u1EA3nh PNG, JPEG ho\u1EB7c WebP h\u1EE3p l\u1EC7." });
     const key = `${randomUUID2()}.${ext}`;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(new Error("r2_timeout")), R2_TIMEOUT_MS);
+    const onClose = () => {
+      if (!res.writableEnded) ac.abort(new Error("client_aborted"));
+    };
+    req.on("close", onClose);
     try {
-      await deps.put(key, req.body, types[ext]);
+      await deps.put(key, req.body, types[ext], ac.signal);
       return res.status(201).json({ ok: true, data: { path: `/api/branding-assets/${key}` } });
     } catch (err) {
+      if (ac.signal.aborted && err?.name === "AbortError" || String(ac.signal.reason || "").includes("r2_timeout")) {
+        if (!res.headersSent) {
+          return res.status(504).json({ ok: false, error: "storage_timeout", message: "T\u1EA3i \u1EA3nh l\xEAn m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian. Vui l\xF2ng th\u1EED l\u1EA1i." });
+        }
+        return;
+      }
       return next(err);
+    } finally {
+      clearTimeout(timer);
+      req.off("close", onClose);
     }
   });
   router20.get("/:key", async (req, res, next) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(req.params.key)) return res.sendStatus(404);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(new Error("r2_timeout")), R2_TIMEOUT_MS);
     try {
-      const bytes = await deps.get(req.params.key);
+      const bytes = await deps.get(req.params.key, ac.signal);
       res.set({ "Content-Type": types[req.params.key.split(".").pop()], "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox" });
       if (!bytes) return res.sendStatus(404);
       return res.send(Buffer2.from(bytes));
     } catch (err) {
       if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
+      if (ac.signal.aborted) return res.status(504).json({ ok: false, error: "storage_timeout", message: "\u0110\u1ECDc \u1EA3nh t\u1EEB m\xE1y ch\u1EE7 l\u01B0u tr\u1EEF b\u1ECB qu\xE1 th\u1EDDi gian." });
       return next(err);
+    } finally {
+      clearTimeout(timer);
     }
   });
   return router20;
@@ -9335,11 +9356,11 @@ function createBrandingAssetsRouter(deps) {
 var branding_assets_routes_default = createBrandingAssetsRouter({
   authenticate: authenticateJwt,
   configured: isR2Configured,
-  async put(key, body, type) {
-    await getR2Client().send(new PutObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}`, Body: body, ContentType: type }));
+  async put(key, body, type, signal) {
+    await getR2Client().send(new PutObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}`, Body: body, ContentType: type }), { abortSignal: signal });
   },
-  async get(key) {
-    const object = await getR2Client().send(new GetObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}` }));
+  async get(key, signal) {
+    const object = await getR2Client().send(new GetObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}` }), { abortSignal: signal });
     return object.Body?.transformToByteArray();
   }
 });

@@ -190,7 +190,7 @@ function ImageUploadCard({
   label,
   hint,
   value,
-  busy,
+  uploading,
   compact = false,
   onUpload,
   onRemove,
@@ -198,7 +198,7 @@ function ImageUploadCard({
   label: string
   hint: string
   value: string
-  busy: boolean
+  uploading: boolean
   compact?: boolean
   onUpload: (file: File) => void
   onRemove: () => void
@@ -216,7 +216,7 @@ function ImageUploadCard({
           type="file"
           accept="image/png,image/jpeg,image/webp"
           className="hidden"
-          disabled={busy}
+          disabled={uploading}
           onChange={(e) => {
             const file = e.target.files?.[0]
             if (file) onUpload(file)
@@ -244,17 +244,23 @@ function ImageUploadCard({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={busy}
+            disabled={uploading}
             onClick={() => inputRef.current?.click()}
             className="btn-secondary !min-h-[38px] !px-3.5 !py-2 text-xs"
           >
-            {value ? <RefreshCw size={14} /> : <ImagePlus size={14} />}
-            {value ? 'Thay đổi ảnh' : 'Tải ảnh lên'}
+            {uploading ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : value ? (
+              <RefreshCw size={14} />
+            ) : (
+              <ImagePlus size={14} />
+            )}
+            {uploading ? 'Đang tải ảnh...' : value ? 'Thay đổi ảnh' : 'Tải ảnh lên'}
           </button>
           {value && (
             <button
               type="button"
-              disabled={busy}
+              disabled={uploading}
               onClick={onRemove}
               className="btn-danger !min-h-[38px] !px-3.5 !py-2 text-xs"
             >
@@ -268,6 +274,8 @@ function ImageUploadCard({
   )
 }
 
+type UploadField = 'logoUrl' | 'faviconUrl' | 'socialImageUrl'
+
 function Editor() {
   const [sites, setSites] = useState<Site[]>([])
   const [selected, setSelected] = useState<string>('new')
@@ -276,12 +284,28 @@ function Editor() {
   const [tab, setTab] = useState<TabKey>('branding')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [uploadingField, setUploadingField] = useState<UploadField | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string; onRetry?: () => void } | null>(null)
+
+  const savingRef = useRef(false)
+  const uploadingRef = useRef(false)
+  const previewingRef = useRef(false)
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  const saveAbortRef = useRef<AbortController | null>(null)
+  const previewAbortRef = useRef<AbortController | null>(null)
+
+  const abortInFlight = () => {
+    uploadAbortRef.current?.abort()
+    saveAbortRef.current?.abort()
+    previewAbortRef.current?.abort()
+  }
 
   useEffect(() => {
+    const controller = new AbortController()
     let active = true
-    apiGet<Site[]>('/api/branding/sites')
+    apiGet<Site[]>('/api/branding/sites', { signal: controller.signal, timeoutMs: 15000 })
       .then((rows) => {
         if (!active) return
         setSites(rows)
@@ -306,12 +330,21 @@ function Editor() {
       })
     return () => {
       active = false
+      controller.abort()
+      abortInFlight()
     }
   }, [])
 
   const isDirty = useMemo(() => serializeForm(form) !== savedSnapshot, [form, savedSnapshot])
 
   function selectSite(id: string) {
+    abortInFlight()
+    setUploadingField(null)
+    setSaving(false)
+    setPreviewing(false)
+    uploadingRef.current = false
+    savingRef.current = false
+    previewingRef.current = false
     setSelected(id)
     const site = sites.find((s) => String(s.id) === id)
     const nextForm = site ? fromSite(site) : blankForm()
@@ -396,18 +429,22 @@ function Editor() {
   }
 
   async function saveChanges(): Promise<Site | null> {
+    if (savingRef.current) return null
     const built = buildPayload()
     if (!built.ok) {
       setFeedback({ kind: 'error', text: built.error })
       return null
     }
-    setBusy(true)
+    const controller = new AbortController()
+    saveAbortRef.current = controller
+    savingRef.current = true
+    setSaving(true)
     setFeedback(null)
     try {
       const saved =
         selected === 'new'
-          ? await apiPost<Site>('/api/branding/sites', built.payload)
-          : await apiPut<Site>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload)
+          ? await apiPost<Site>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 15000 })
+          : await apiPut<Site>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 15000 })
       setSites((current) =>
         [...current.filter((s) => String(s.id) !== String(saved.id)), saved].sort(
           (a, b) => Number(a.id) - Number(b.id),
@@ -420,42 +457,59 @@ function Editor() {
       setFeedback({ kind: 'success', text: 'Đã lưu thay đổi thương hiệu.' })
       return saved
     } catch (err) {
-      setFeedback({
-        kind: 'error',
-        text: `Không thể lưu thay đổi: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
-      })
+      if ((err as { errorCode?: string })?.errorCode !== 'aborted') {
+        setFeedback({
+          kind: 'error',
+          text: `Không thể lưu thay đổi: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
+          onRetry: () => void saveChanges(),
+        })
+      }
       return null
     } finally {
-      setBusy(false)
+      savingRef.current = false
+      setSaving(false)
+      if (saveAbortRef.current === controller) saveAbortRef.current = null
     }
   }
 
-  async function handleUpload(field: 'logoUrl' | 'faviconUrl' | 'socialImageUrl', file: File) {
+  async function handleUpload(field: UploadField, file: File) {
+    if (uploadingRef.current) return
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || !file.size || file.size > 2 * 1024 * 1024) {
       setFeedback({ kind: 'error', text: 'Vui lòng chọn ảnh PNG, JPEG hoặc WebP dung lượng tối đa 2 MB.' })
       return
     }
-    setBusy(true)
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    uploadingRef.current = true
+    setUploadingField(field)
     setFeedback(null)
     try {
       const result = await apiClient<{ path: string }>('/api/branding-assets', {
         method: 'POST',
         headers: { 'Content-Type': file.type },
         body: file,
+        signal: controller.signal,
+        timeoutMs: 15000,
       })
       updateField(field, `${getApiBaseUrl()}${result.path}`)
       setFeedback({ kind: 'success', text: 'Đã tải ảnh lên. Nhấn "Lưu thay đổi" để áp dụng.' })
     } catch (err) {
-      setFeedback({
-        kind: 'error',
-        text: `Không thể tải ảnh lên: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
-      })
+      if ((err as { errorCode?: string })?.errorCode !== 'aborted') {
+        setFeedback({
+          kind: 'error',
+          text: `Không thể tải ảnh lên: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
+          onRetry: () => void handleUpload(field, file),
+        })
+      }
     } finally {
-      setBusy(false)
+      uploadingRef.current = false
+      setUploadingField(null)
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
     }
   }
 
   async function openPreview() {
+    if (previewingRef.current) return
     const tabWindow = window.open('', '_blank')
     if (!tabWindow) {
       setFeedback({ kind: 'error', text: 'Trình duyệt đã chặn cửa sổ xem trước. Vui lòng cho phép mở tab mới.' })
@@ -473,20 +527,30 @@ function Editor() {
       targetId = String(saved.id)
     }
 
-    setBusy(true)
+    const controller = new AbortController()
+    previewAbortRef.current = controller
+    previewingRef.current = true
+    setPreviewing(true)
     try {
       const { token } = await apiPost<{ token: string }>(
         `/api/preview/sites/${encodeURIComponent(targetId)}/token`,
+        undefined,
+        { signal: controller.signal, timeoutMs: 15000 },
       )
       tabWindow.location.replace(`${window.location.origin}/?mode=public#preview=${encodeURIComponent(token)}`)
     } catch (err) {
       tabWindow.close()
-      setFeedback({
-        kind: 'error',
-        text: `Không thể mở xem trước: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
-      })
+      if ((err as { errorCode?: string })?.errorCode !== 'aborted') {
+        setFeedback({
+          kind: 'error',
+          text: `Không thể mở xem trước: ${err instanceof Error ? err.message : 'lỗi không xác định'}`,
+          onRetry: () => void openPreview(),
+        })
+      }
     } finally {
-      setBusy(false)
+      previewingRef.current = false
+      setPreviewing(false)
+      if (previewAbortRef.current === controller) previewAbortRef.current = null
     }
   }
 
@@ -505,7 +569,7 @@ function Editor() {
         </div>
         <button
           type="button"
-          disabled={busy}
+          disabled={saving}
           onClick={() => selectSite('new')}
           className="btn-secondary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
         >
@@ -535,7 +599,7 @@ function Editor() {
                 <button
                   key={site.id}
                   type="button"
-                  disabled={busy}
+                  disabled={saving}
                   onClick={() => selectSite(String(site.id))}
                   className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
                     active
@@ -622,7 +686,7 @@ function Editor() {
                     label="Logo thương hiệu"
                     hint="Hỗ trợ PNG, JPEG, WebP tối đa 2 MB. Logo cũng được dùng làm biểu tượng tab trình duyệt mặc định."
                     value={form.logoUrl}
-                    busy={busy}
+                    uploading={uploadingField === 'logoUrl'}
                     onUpload={(file) => void handleUpload('logoUrl', file)}
                     onRemove={() => updateField('logoUrl', '')}
                   />
@@ -980,7 +1044,7 @@ function Editor() {
                         label="Favicon tùy chỉnh (tùy chọn)"
                         hint="Mặc định tự động lấy theo logo thương hiệu. Chỉ tải lên nếu muốn dùng biểu tượng riêng."
                         value={form.faviconUrl}
-                        busy={busy}
+                        uploading={uploadingField === 'faviconUrl'}
                         compact
                         onUpload={(file) => void handleUpload('faviconUrl', file)}
                         onRemove={() => updateField('faviconUrl', '')}
@@ -990,7 +1054,7 @@ function Editor() {
                         label="Ảnh chia sẻ mạng xã hội (tùy chọn)"
                         hint="Hiển thị khi chia sẻ liên kết website trên mạng xã hội."
                         value={form.socialImageUrl}
-                        busy={busy}
+                        uploading={uploadingField === 'socialImageUrl'}
                         compact
                         onUpload={(file) => void handleUpload('socialImageUrl', file)}
                         onRemove={() => updateField('socialImageUrl', '')}
@@ -1015,17 +1079,29 @@ function Editor() {
       {!loading && (
         <div className="sticky bottom-3 z-20 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:px-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
               {feedback ? (
-                <span
-                  role="status"
-                  className={`inline-flex items-center gap-1.5 font-medium ${
-                    feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-700'
-                  }`}
-                >
-                  {feedback.kind === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
-                  {feedback.text}
-                </span>
+                <>
+                  <span
+                    role="status"
+                    className={`inline-flex items-center gap-1.5 font-medium ${
+                      feedback.kind === 'error' ? 'text-rose-600' : 'text-emerald-700'
+                    }`}
+                  >
+                    {feedback.kind === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
+                    {feedback.text}
+                  </span>
+                  {feedback.kind === 'error' && feedback.onRetry && (
+                    <button
+                      type="button"
+                      onClick={feedback.onRetry}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      <RefreshCw size={12} />
+                      Thử lại
+                    </button>
+                  )}
+                </>
               ) : isDirty ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
@@ -1039,21 +1115,21 @@ function Editor() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                disabled={busy}
+                disabled={saving}
                 onClick={() => void saveChanges()}
                 className="btn-primary !min-h-[42px] !px-4 !py-2"
               >
-                {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                Lưu thay đổi
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={previewing || saving}
                 onClick={() => void openPreview()}
                 className="btn-secondary !min-h-[42px] !px-4 !py-2"
               >
-                <Eye size={16} />
-                Xem trước website
+                {previewing ? <Loader2 size={16} className="animate-spin" /> : <Eye size={16} />}
+                {previewing ? 'Đang mở...' : 'Xem trước website'}
                 <ExternalLink size={14} className="text-slate-400" />
               </button>
             </div>

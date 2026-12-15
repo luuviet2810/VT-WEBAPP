@@ -61,7 +61,9 @@ export function getApiBaseUrl(): string {
   return envUrl.replace(/\/$/, '')
 }
 
-export async function apiClient<T = any>(endpoint: string, init?: RequestInit): Promise<T> {
+export type ApiRequestInit = RequestInit & { timeoutMs?: number }
+
+export async function apiClient<T = any>(endpoint: string, init?: ApiRequestInit): Promise<T> {
   const url = endpoint.startsWith('http')
     ? endpoint
     : `${getApiBaseUrl()}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`
@@ -100,45 +102,60 @@ export async function apiClient<T = any>(endpoint: string, init?: RequestInit): 
     headers.set('Content-Type', 'application/json')
   }
 
-  // Bổ sung timeout 45s (đủ thời gian cho Render Free wake up từ cold-start, tránh treo loading vô hạn)
   const controller = new AbortController()
-  const timeoutMs = 45000
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
+  const timeoutMs = init?.timeoutMs ?? 20000
+  let timedOut = false
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
 
+  const externalSignal = init?.signal
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort()
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+
+  let body: any = null
   let response: Response
   try {
+    const { timeoutMs: _t, signal: _s, ...fetchInit } = init || {}
     response = await fetch(url, {
-      ...init,
-      signal: init?.signal || controller.signal,
+      ...fetchInit,
+      signal: controller.signal,
       headers,
     })
+
+    const contentType = response.headers.get('content-type')
+    if (contentType && contentType.includes('application/json')) {
+      try {
+        body = await response.json()
+      } catch {
+        body = null
+      }
+    } else {
+      try {
+        body = await response.text()
+      } catch {
+        body = null
+      }
+    }
   } catch (err: any) {
     if (err?.name === 'AbortError') {
-      throw new ApiError(
-        'Kết nối máy chủ bị quá thời gian (Timeout 45s). Máy chủ có thể đang thức dậy, vui lòng thử lại.',
-        408,
-        'timeout'
-      )
+      if (timedOut) {
+        throw new ApiError(
+          `Kết nối máy chủ bị quá thời gian (${Math.round(timeoutMs / 1000)}s). Vui lòng thử lại.`,
+          408,
+          'timeout'
+        )
+      }
+      throw new ApiError('Yêu cầu đã bị hủy.', 499, 'aborted')
     }
     throw err
   } finally {
     clearTimeout(timeoutId)
-  }
-
-  let body: any = null
-  const contentType = response.headers.get('content-type')
-  if (contentType && contentType.includes('application/json')) {
-    try {
-      body = await response.json()
-    } catch {
-      body = null
-    }
-  } else {
-    try {
-      body = await response.text()
-    } catch {
-      body = null
-    }
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort)
   }
 
   if (!response.ok) {
@@ -161,11 +178,11 @@ export async function apiClient<T = any>(endpoint: string, init?: RequestInit): 
   return body as T
 }
 
-export function apiGet<T = any>(endpoint: string, init?: RequestInit): Promise<T> {
+export function apiGet<T = any>(endpoint: string, init?: ApiRequestInit): Promise<T> {
   return apiClient<T>(endpoint, { ...init, method: 'GET' })
 }
 
-export function apiPost<T = any>(endpoint: string, body?: any, init?: RequestInit): Promise<T> {
+export function apiPost<T = any>(endpoint: string, body?: any, init?: ApiRequestInit): Promise<T> {
   return apiClient<T>(endpoint, {
     ...init,
     method: 'POST',
@@ -173,7 +190,7 @@ export function apiPost<T = any>(endpoint: string, body?: any, init?: RequestIni
   })
 }
 
-export function apiPut<T = any>(endpoint: string, body?: any, init?: RequestInit): Promise<T> {
+export function apiPut<T = any>(endpoint: string, body?: any, init?: ApiRequestInit): Promise<T> {
   return apiClient<T>(endpoint, {
     ...init,
     method: 'PUT',
@@ -181,7 +198,7 @@ export function apiPut<T = any>(endpoint: string, body?: any, init?: RequestInit
   })
 }
 
-export function apiPatch<T = any>(endpoint: string, body?: any, init?: RequestInit): Promise<T> {
+export function apiPatch<T = any>(endpoint: string, body?: any, init?: ApiRequestInit): Promise<T> {
   return apiClient<T>(endpoint, {
     ...init,
     method: 'PATCH',
@@ -189,6 +206,6 @@ export function apiPatch<T = any>(endpoint: string, body?: any, init?: RequestIn
   })
 }
 
-export function apiDelete<T = any>(endpoint: string, init?: RequestInit): Promise<T> {
+export function apiDelete<T = any>(endpoint: string, init?: ApiRequestInit): Promise<T> {
   return apiClient<T>(endpoint, { ...init, method: 'DELETE' })
 }
