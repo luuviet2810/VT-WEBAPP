@@ -14,7 +14,7 @@ export function normalizeText(str?: string | null): string {
     .trim()
 }
 
-export type QuickFuel = '' | 'Xăng' | 'Ga' | 'Dầu'
+export type QuickFuel = '' | 'Xăng' | 'Ga' | 'Dầu' | 'Hybrid'
 
 export interface PublicFilterValues {
   query: string

@@ -192,7 +192,10 @@ function PublicAppShell() {
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <ScrollToTop />
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route
+          path="/"
+          element={<Home onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
+        />
         <Route path="/xe/:id" element={<VehicleDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

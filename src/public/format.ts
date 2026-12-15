@@ -1,11 +1,11 @@
 /** Formatters riêng cho Public Web (không dùng formatCurrency 'đ' của Admin). */
 
 export const PUBLIC_FUEL_LABELS: Record<string, string> = {
-  'Xăng': 'Xăng', gasoline: 'Xăng',
-  'Dầu': 'Dầu', diesel: 'Dầu',
-  'Ga': 'Ga', lpg: 'Ga',
-  'Hybrid': 'Hybrid', hybrid: 'Hybrid',
-  'Điện': 'Điện', electric: 'Điện',
+  'Xăng': 'Xăng', 'xăng': 'Xăng', gasoline: 'Xăng',
+  'Dầu': 'Dầu', 'dầu': 'Dầu', diesel: 'Dầu',
+  'Ga': 'Ga', 'ga': 'Ga', lpg: 'Ga',
+  'Hybrid': 'Hybrid', hybrid: 'Hybrid', hev: 'Hybrid', phev: 'Hybrid', 'xăng/điện': 'Hybrid', 'xăng điện': 'Hybrid', 'xăng lai điện': 'Hybrid', '하이브리드': 'Hybrid',
+  'Điện': 'Điện', 'điện': 'Điện', electric: 'Điện',
 }
 
 /**
@@ -24,7 +24,8 @@ export function formatKRW(price?: number | null): string {
 
 export function fuelLabel(fuelType?: string | null): string | null {
   if (!fuelType) return null
-  return PUBLIC_FUEL_LABELS[fuelType] ?? fuelType
+  const trimmed = fuelType.trim()
+  return PUBLIC_FUEL_LABELS[trimmed] ?? PUBLIC_FUEL_LABELS[trimmed.toLowerCase()] ?? trimmed
 }
 
 /** mileage lưu dạng chuỗi "13" (vạn km) → "13 vạn km" */

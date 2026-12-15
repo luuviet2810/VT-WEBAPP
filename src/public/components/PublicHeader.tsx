@@ -26,9 +26,10 @@ export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }
 interface Props {
   searchInput: string
   onSearchChange: (value: string) => void
+  onOpenCarRequest?: () => void
 }
 
-export default function PublicHeader({ searchInput, onSearchChange }: Props) {
+export default function PublicHeader({ searchInput, onSearchChange, onOpenCarRequest }: Props) {
   const s = useSiteSettings()
   const { name } = useBranding()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -110,6 +111,18 @@ export default function PublicHeader({ searchInput, onSearchChange }: Props) {
               <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
                 Danh sách xe
               </a>
+              {onOpenCarRequest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenCarRequest()
+                  }}
+                  className="flex min-h-12 w-full items-center text-left"
+                >
+                  Tìm xe
+                </button>
+              )}
               {PUBLIC_FINANCING_ENABLED && (
                 <span aria-disabled="true" className="flex min-h-12 items-center justify-between gap-2 text-slate-500">
                   Kiểm tra trả góp <span className="text-xs font-normal">Sắp ra mắt</span>
@@ -136,6 +149,15 @@ export default function PublicHeader({ searchInput, onSearchChange }: Props) {
           <a href="#available-vehicles" className="flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">
             Danh sách xe
           </a>
+          {onOpenCarRequest && (
+            <button
+              type="button"
+              onClick={onOpenCarRequest}
+              className="flex min-h-11 items-center whitespace-nowrap py-2 text-slate-600 transition-colors hover:text-[#14243e]"
+            >
+              Tìm xe
+            </button>
+          )}
           {PUBLIC_FINANCING_ENABLED && (
             <span aria-disabled="true" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-slate-500">
               Kiểm tra trả góp <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium">Sắp ra mắt</span>

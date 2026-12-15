@@ -5,6 +5,7 @@ import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
+const FOOTER_EXTRA_TABS_ENABLED = false
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
 
 export function extractContactIdentifier(
@@ -121,30 +122,32 @@ export default function PublicFooter() {
   return (
     <footer
       id="vt-footer"
-      className="mt-auto scroll-mt-36 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:bg-[#14243e] md:px-6 md:pt-5"
+      className="mt-auto scroll-mt-36 border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
     >
       <div className="mx-auto max-w-7xl">
-        <div className="mx-auto grid max-w-4xl grid-cols-3 bg-[#14243e]" aria-label="Thông tin hỗ trợ">
-          {tabs.map((tab, i) => (
-            <button
-              key={tab}
-              type="button"
-              aria-pressed={active === i}
-              aria-controls="vt-footer-panel"
-              onMouseEnter={() => setActive(i)}
-              onFocus={() => setActive(i)}
-              onClick={() => setActive(i)}
-              className={`min-h-14 min-w-0 touch-manipulation border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-bold uppercase leading-snug transition-colors sm:px-5 sm:py-5 sm:text-sm md:rounded-t-lg ${
-                active === i ? 'border-white bg-white text-[#14243e]' : 'text-white hover:bg-white/10'
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
-        </div>
-        <div id="vt-footer-panel" className="bg-white px-5 pt-6 text-[#14243e] md:rounded-xl md:px-10 md:pt-10">
-          <div className="min-h-[160px]">
-            {active === 0 && (
+        {FOOTER_EXTRA_TABS_ENABLED && (
+          <div className="mx-auto grid max-w-4xl grid-cols-3 bg-[#14243e]" aria-label="Thông tin hỗ trợ">
+            {tabs.map((tab, i) => (
+              <button
+                key={tab}
+                type="button"
+                aria-pressed={active === i}
+                aria-controls="vt-footer-panel"
+                onMouseEnter={() => setActive(i)}
+                onFocus={() => setActive(i)}
+                onClick={() => setActive(i)}
+                className={`min-h-14 min-w-0 touch-manipulation border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-bold uppercase leading-snug transition-colors sm:px-5 sm:py-5 sm:text-sm md:rounded-t-lg ${
+                  active === i ? 'border-white bg-white text-[#14243e]' : 'text-white hover:bg-white/10'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        )}
+        <div id="vt-footer-panel" className="bg-white px-5 pt-5 text-[#14243e] md:rounded-xl md:px-10 md:pt-7">
+          <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
+            {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
                 <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:justify-between md:gap-5">
                   <div className="flex shrink-0 flex-col items-center sm:items-start">
@@ -218,7 +221,7 @@ export default function PublicFooter() {
                 )}
               </div>
             )}
-            {active === 1 && (
+            {FOOTER_EXTRA_TABS_ENABLED && active === 1 && (
               <div className={`grid gap-6 md:gap-8 ${PUBLIC_FINANCING_ENABLED ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
                 <div>
                   <h3 className="mb-2 text-sm font-bold">Xem thông tin xe ở đâu?</h3>
@@ -240,7 +243,7 @@ export default function PublicFooter() {
                 )}
               </div>
             )}
-            {active === 2 && (
+            {FOOTER_EXTRA_TABS_ENABLED && active === 2 && (
               <div className="mx-auto max-w-2xl text-center">
                 <h3 className="mb-3 text-base font-bold">Quy định chung</h3>
                 <p className="text-sm leading-relaxed text-slate-600">
@@ -249,7 +252,7 @@ export default function PublicFooter() {
               </div>
             )}
           </div>
-          <div className="mt-5 border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+          <div className="mt-4 border-t border-slate-200 py-3.5 text-center text-xs text-slate-500">
             © {new Date().getFullYear()} {name}. All rights reserved.
           </div>
         </div>

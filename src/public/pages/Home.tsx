@@ -5,7 +5,7 @@ import { getAllPublicImages, getPublicVehicles, type PublicVehicle, type PublicV
 import PublicHeader from '../components/PublicHeader'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
-import { formatDay, formatKRW, fuelLabel } from '../format'
+import { formatKRW, fuelLabel } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
 
 const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
@@ -13,6 +13,7 @@ const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
   { value: 'Xăng', label: 'Xe xăng' },
   { value: 'Ga', label: 'Xe ga' },
   { value: 'Dầu', label: 'Xe dầu' },
+  { value: 'Hybrid', label: 'Hybrid' },
 ]
 
 function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: PublicVehicleImage }) {
@@ -81,7 +82,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
  * - Section 1: "XE ĐANG CÓ" (kèm bộ lọc thông minh độc lập)
  * - Section 2: "XE SẮP VỀ" (hiển thị các xe chuẩn bị về, giá luôn là "Liên hệ")
  */
-export default function Home() {
+export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => void }) {
   const [vehicles, setVehicles] = useState<PublicVehicle[] | null>(null)
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
   const [hasActiveFilters, setHasActiveFilters] = useState(false)
@@ -148,17 +149,12 @@ export default function Home() {
       .map((v) => ({ vehicle: v, image: coverByVehicle.get(v.id) }))
   }, [availableVehicles, coverByVehicle])
 
-  const lastUpdated = useMemo(() => {
-    if (!vehicles || vehicles.length === 0) return null
-    return vehicles.reduce((max, v) => (v.updatedAt > max ? v.updatedAt : max), vehicles[0].updatedAt)
-  }, [vehicles])
-
   const displayList = filteredVehicles ?? availableVehicles ?? []
 
   return (
     <>
     <div id="top" />
-    <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} />
+    <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} onOpenCarRequest={onOpenCarRequest} />
     <main className="bg-[#f5f7f9]">
       {/* BANNER */}
       {PUBLIC_BANNER_ENABLED && bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
@@ -168,21 +164,9 @@ export default function Home() {
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
         <section id="available-vehicles" className="scroll-mt-36 md:scroll-mt-24">
-        {/* TIÊU ĐỀ & SỐ LƯỢNG XE ĐANG CÓ */}
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 sm:mb-4">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <h1 className="text-lg sm:text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
-            {availableVehicles !== null && !loadError && (
-              <span className="text-xs font-semibold text-[#14243e]">
-                {hasActiveFilters
-                  ? `(Tìm thấy ${displayList.length} / ${availableVehicles.length} xe)`
-                  : `(${displayList.length} xe)`}
-              </span>
-            )}
-          </div>
-          {lastUpdated && (
-            <span className="hidden text-xs text-slate-500 sm:inline">Cập nhật: {formatDay(lastUpdated)}</span>
-          )}
+        {/* TIÊU ĐỀ DANH SÁCH XE */}
+        <div className="mb-3 sm:mb-4">
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
         </div>
 
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
@@ -202,7 +186,7 @@ export default function Home() {
 
         {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
         {availableVehicles !== null && !loadError && (
-          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2.5">
+          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-2.5">
             {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
               <button
                 key={value}
@@ -285,12 +269,7 @@ export default function Home() {
         {!loadError && upcomingVehicles.length > 0 && (
           <section id="upcoming-vehicles" className="mt-12 border-t border-slate-200/80 pt-8">
             <div className="mb-4">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-xl font-extrabold text-slate-900">XE SẮP VỀ</h2>
-                <span className="text-xs font-semibold text-[#14243e]">
-                  ({upcomingVehicles.length} xe)
-                </span>
-              </div>
+              <h2 className="text-xl font-extrabold text-slate-900">XE SẮP VỀ</h2>
               <p className="mt-1 text-xs text-slate-500 sm:text-sm">
                 Những mẫu xe đang chuẩn bị về. Liên hệ với chúng tôi để được tư vấn và cập nhật lịch xe về.
               </p>
