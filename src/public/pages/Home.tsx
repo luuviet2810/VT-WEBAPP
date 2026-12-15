@@ -11,7 +11,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
   return (
     <Link
       to={`/xe/${v.id}`}
-      className="block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-transform active:scale-[0.99]"
+      className="block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
         {cover && !imgError ? (
@@ -29,7 +29,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           </div>
         )}
         {v.isComingSoon && (
-          <div className="absolute left-1.5 top-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+          <div className="absolute left-1.5 top-1.5 rounded-md bg-[#14243e]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
             SẮP VỀ
           </div>
         )}
@@ -44,7 +44,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
         </div>
         {/* Dòng 1.5: Hãng xe — chỉ render khi có brand */}
         {v.brand && (
-          <div className="truncate text-[10px] leading-tight text-slate-400 sm:text-sm">{v.brand}</div>
+          <div className="truncate text-[10px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
         )}
         {/* Dòng 2: Nhiên liệu (trái) + Km (phải) trên CÙNG hàng */}
         <div className="flex items-baseline justify-between gap-1">
@@ -58,7 +58,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           )}
         </div>
         {/* Dòng 3: Giá — formatKRW duy nhất, với xe sắp về luôn là "Liên hệ" */}
-        <div className={`break-words text-xs font-bold sm:text-lg ${v.isComingSoon ? 'text-amber-600' : 'text-brand-600'}`}>
+        <div className={`break-words text-xs font-bold sm:text-lg ${'text-[#14243e]'}`}>
           {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
         </div>
       </div>
@@ -127,9 +127,13 @@ export default function Home() {
 
   const bannerSlides: BannerSlide[] = useMemo(() => {
     if (!availableVehicles) return []
-    return availableVehicles
-      .filter((v) => coverByVehicle.has(v.id))
-      .slice(0, 8)
+    const candidates = availableVehicles.filter((v) => coverByVehicle.has(v.id))
+    // Chọn ngẫu nhiên tối đa 8 xe, không thay đổi thứ tự danh sách chính.
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[candidates[i], candidates[j]] = [candidates[j], candidates[i]]
+    }
+    return candidates.slice(0, 8)
       .map((v) => ({ vehicle: v, image: coverByVehicle.get(v.id) }))
   }, [availableVehicles, coverByVehicle])
 
@@ -141,15 +145,15 @@ export default function Home() {
   const displayList = filteredVehicles ?? availableVehicles ?? []
 
   return (
-    <main>
+    <main id="top" className="bg-[#f5f7f9]">
       {/* BANNER */}
-      {bannerSlides.length > 0 && <BannerCarousel slides={bannerSlides} />}
+      {bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 
-      <div className="mx-auto max-w-3xl px-4 py-6">
+      <div className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8">
         {/* ======================================================== */}
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
-        <section id="available-vehicles">
+        <section id="available-vehicles" className="scroll-mt-36 sm:scroll-mt-24">
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
           <PublicVehicleFilter
@@ -163,9 +167,9 @@ export default function Home() {
         {/* TIÊU ĐỀ & SỐ LƯỢNG XE ĐANG CÓ */}
         <div className="mb-4 flex items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2">
-            <h1 className="text-xl font-extrabold text-slate-900">Xe đang có</h1>
+            <h1 className="text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
             {availableVehicles !== null && !loadError && (
-              <span className="text-xs font-semibold text-brand-600">
+              <span className="text-xs font-semibold text-[#14243e]">
                 {hasActiveFilters
                   ? `(Tìm thấy ${displayList.length} / ${availableVehicles.length} xe)`
                   : `(${displayList.length} xe)`}
@@ -221,7 +225,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => filterRef.current?.reset()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-brand-600 active:scale-95"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#14243e] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#14243e] active:scale-95"
             >
               <RotateCcw size={14} />
               <span>Xóa bộ lọc</span>
@@ -231,7 +235,7 @@ export default function Home() {
 
         {/* CATALOGUE XE ĐANG CÓ (3 CỘT) */}
         {!loadError && displayList.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {displayList.map((v) => (
               <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
             ))}
@@ -247,7 +251,7 @@ export default function Home() {
             <div className="mb-4">
               <div className="flex items-baseline gap-2">
                 <h2 className="text-xl font-extrabold text-slate-900">XE SẮP VỀ</h2>
-                <span className="text-xs font-semibold text-amber-600">
+                <span className="text-xs font-semibold text-[#14243e]">
                   ({upcomingVehicles.length} xe)
                 </span>
               </div>
@@ -257,7 +261,7 @@ export default function Home() {
             </div>
 
             {/* CATALOGUE XE SẮP VỀ (3 CỘT) */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
               {upcomingVehicles.map((v) => (
                 <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
               ))}
