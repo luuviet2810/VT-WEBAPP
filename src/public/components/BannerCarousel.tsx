@@ -45,7 +45,8 @@ export default function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
   function handleScroll() {
     const el = ref.current
     if (!el) return
-    const i = Math.round(el.scrollLeft / el.clientWidth)
+    if (!el.clientWidth) return
+    const i = Math.max(0, Math.min(n - 1, Math.round(el.scrollLeft / el.clientWidth)))
     if (i !== idxRef.current) {
       idxRef.current = i
       setIdx(i)
@@ -80,7 +81,6 @@ export default function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
                 <div className="mb-3 hidden text-xs font-semibold uppercase tracking-[0.2em] text-white/70 sm:block">Xe tại VT AUTO</div>
                 <div className="text-lg font-extrabold text-white sm:text-4xl">{[v.brand, v.model].filter(Boolean).join(" ")}</div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/90 sm:mt-3 sm:text-sm">
-                  {v.brand && <span className="font-semibold">{v.brand}</span>}
                   {v.year != null && <span>· {v.year}</span>}
                   {fuelLabel(v.fuelType) && <span>· {fuelLabel(v.fuelType)}</span>}
                   {mileageLabel(v.mileage) && <span>· {mileageLabel(v.mileage)}</span>}

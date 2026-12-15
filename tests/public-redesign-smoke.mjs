@@ -1,0 +1,74 @@
+import { chromium, expect } from '@playwright/test'
+
+const now = '2026-12-01T00:00:00Z'
+const vehicles = [
+  { id: 'fixture-1', brand: 'Hyundai', model: 'Avante', year: 2015, fuelType: 'Dầu', mileage: '18.2', sellPrice: 5400000, updatedAt: now },
+  { id: 'fixture-2', brand: 'KIA', model: 'K5', year: 2013, fuelType: 'Xăng', mileage: '15', sellPrice: 5600000, updatedAt: now },
+  { id: 'fixture-3', brand: 'Chevrolet', model: 'Cruze', year: 2016, fuelType: 'Xăng', mileage: '12', sellPrice: 3800000, updatedAt: now },
+  { id: 'fixture-upcoming', brand: 'KIA', model: 'K5', year: 2013, isComingSoon: true, updatedAt: now },
+]
+const url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#b2c1d4"/></svg>')
+const images = vehicles.slice(0,3).map((v,i) => ({ id: String(i), vehicleId: v.id, sortOrder: 0, url, thumbnail: url }))
+const browser = await chromium.launch()
+try {
+  for (const width of [1440,390,402,412,430,440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 600 })
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.route('**/*', async route => {
+      const req = route.request()
+      const u = new URL(req.url())
+      if (u.origin === 'http://127.0.0.1:4173') return route.continue()
+      if (u.origin !== 'https://example.invalid') return route.abort()
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'content-type' }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      if (req.method() !== 'GET') throw new Error('Unexpected non-GET API request')
+      const body = u.pathname === '/api/public/vehicles' ? vehicles : u.pathname === '/api/public/images' ? images : u.pathname === '/api/public/settings' ? { phoneDisplay: '010-0000-0000', phoneRaw: '+821000000000', address1: 'Fixture office', carRequestEnabled: false } : []
+      return route.fulfill({ status: 200, headers, json: body })
+    })
+    await page.goto('http://127.0.0.1:4173/?mode=public')
+    await expect(page.getByRole('heading', { name: 'Danh sách xe', exact: true })).toBeVisible()
+    const cards = page.locator('#available-vehicles .grid.grid-cols-3 > a')
+    await expect(cards).toHaveCount(3)
+    await expect(page.locator('#upcoming-vehicles a')).toHaveCount(1)
+    const grid = page.locator('#available-vehicles .grid.grid-cols-3')
+    const columns = await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+    if (columns !== (width >= 1024 ? 4 : 3)) throw new Error('Unexpected grid columns at ' + width)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)
+    if (overflow) throw new Error('Horizontal overflow at ' + width)
+    const slides = page.locator('button[aria-label^="Slide "]')
+    await expect(slides).toHaveCount(3)
+    const activeSlide = page.locator('button[aria-label^="Slide "][aria-current="true"]')
+    if (width === 1440) {
+      const first = await activeSlide.getAttribute('aria-label')
+      await expect(activeSlide).not.toHaveAttribute('aria-label', first, { timeout: 6500 })
+      await page.getByRole('button', { name: 'Tạm dừng slideshow' }).click()
+      const stopped = await activeSlide.getAttribute('aria-label')
+      await page.waitForTimeout(4500)
+      await expect(activeSlide).toHaveAttribute('aria-label', stopped)
+      await page.getByRole('button', { name: 'Xe tiếp theo' }).click()
+      await expect(activeSlide).not.toHaveAttribute('aria-label', stopped)
+    } else {
+      await page.getByRole('button', { name: 'Tạm dừng slideshow' }).click()
+    }
+    const search = page.getByPlaceholder('Tìm tên xe, hãng xe, dòng xe...')
+    await search.fill('Avante')
+    await expect(cards).toHaveCount(1)
+    await search.fill('')
+    await expect(cards).toHaveCount(3)
+    const faq = page.getByRole('button', { name: 'Câu hỏi thường gặp' })
+    if (width >= 600) await faq.hover()
+    else await faq.tap()
+    await expect(page.getByRole('heading', { name: 'Xem thông tin xe ở đâu?' })).toBeVisible()
+    const rules = page.getByRole('button', { name: 'Quy định chung' })
+    if (width >= 600) await rules.hover()
+    else await rules.tap()
+    await expect(page.getByRole('heading', { name: 'Quy định chung', exact: true })).toBeVisible()
+    if (errors.length) throw new Error(errors.join('\n'))
+    console.log('PASS viewport ' + width)
+    await context.close()
+  }
+} finally {
+  await browser.close()
+}
