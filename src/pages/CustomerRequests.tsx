@@ -20,6 +20,7 @@ import VehicleRequestDetailDrawer, {
 } from '../components/VehicleRequestDetailDrawer'
 import { Badge } from '../components/ui'
 import { CAR_BRAND_CATALOG, formatBudgetRangeDisplay } from '../public/config/carCatalog'
+import { apiGet } from '../services/api.client'
 import { getVehicleRequests, getVehicleRequestStats } from '../services/vehicleRequest.service'
 import { useStore } from '../store/useStore'
 import { useVehicleRequestBadgeStore } from '../store/useVehicleRequestBadgeStore'
@@ -66,12 +67,28 @@ export default function CustomerRequests() {
   const [modelFilter, setModelFilter] = useState('')
   const [budgetPresetId, setBudgetPresetId] = useState('all')
   const [assignedFilter, setAssignedFilter] = useState('')
+  const [siteFilter, setSiteFilter] = useState('')
+  const [sites, setSites] = useState<Array<{ id: string | number; name: string; brand_key: string }>>([])
 
   const [selectedId, setSelectedId] = useState<string | null>(routeRequestId || null)
 
   useEffect(() => {
     setSelectedId(routeRequestId || null)
   }, [routeRequestId])
+
+  useEffect(() => {
+    let active = true
+    apiGet<Array<{ id: string | number; name: string; brand_key: string }>>('/api/branding/sites')
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setSites(rows)
+      })
+      .catch(() => {
+        // Non-admin or unavailable: keep default VT AUTO option only
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -102,6 +119,7 @@ export default function CustomerRequests() {
           budgetMin: selectedBudgetPreset.min,
           budgetMax: selectedBudgetPreset.max,
           assignedTo: assignedFilter || undefined,
+          siteId: siteFilter || undefined,
         }),
       ])
       setStats(statsRes)
@@ -122,6 +140,7 @@ export default function CustomerRequests() {
     modelFilter,
     selectedBudgetPreset,
     assignedFilter,
+    siteFilter,
     setBadgeNewCount,
   ])
 
@@ -159,6 +178,7 @@ export default function CustomerRequests() {
     setModelFilter('')
     setBudgetPresetId('all')
     setAssignedFilter('')
+    setSiteFilter('')
     setPage(1)
   }
 
@@ -329,7 +349,7 @@ export default function CustomerRequests() {
           </select>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <input
             type="text"
             data-testid="filter-model-input"
@@ -360,6 +380,24 @@ export default function CustomerRequests() {
                   {emp.name}
                 </option>
               ))}
+          </select>
+
+          <select
+            data-testid="filter-site-select"
+            value={siteFilter}
+            onChange={(e) => {
+              setSiteFilter(e.target.value)
+              setPage(1)
+            }}
+            className="input"
+          >
+            <option value="">Tất cả nguồn website</option>
+            <option value="vt_auto">VT AUTO (Chính)</option>
+            {sites.map((s) => (
+              <option key={String(s.id)} value={String(s.id)}>
+                {s.name}
+              </option>
+            ))}
           </select>
 
           <div className="flex items-center justify-between gap-2">
@@ -418,6 +456,13 @@ export default function CustomerRequests() {
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
                         {item.requestCode}
                       </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                          item.siteId ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {item.siteName || 'VT AUTO'}
+                      </span>
                     </div>
                     <div className="mt-0.5 text-xs text-slate-400">
                       {formatDateTimeVi(item.createdAt)}
@@ -469,6 +514,7 @@ export default function CustomerRequests() {
               <thead className="border-b border-slate-100 bg-slate-50/70 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Khách hàng</th>
+                  <th className="px-4 py-3">Nguồn website</th>
                   <th className="px-4 py-3">Số điện thoại</th>
                   <th className="px-4 py-3">Hãng & Dòng xe</th>
                   <th className="px-4 py-3">Ngân sách</th>
@@ -490,6 +536,17 @@ export default function CustomerRequests() {
                       <div className="mt-0.5 text-xs text-slate-400">
                         {item.requestCode} • {formatDateTimeVi(item.createdAt)}
                       </div>
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          item.siteId
+                            ? 'bg-indigo-50 text-indigo-700'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {item.siteName || 'VT AUTO'}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 font-semibold text-slate-800 whitespace-nowrap">
                       {item.phoneFormatted}

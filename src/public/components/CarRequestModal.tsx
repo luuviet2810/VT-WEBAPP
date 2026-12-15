@@ -10,6 +10,7 @@ import {
   isCarRequestMockEnabled,
   submitCarRequest,
 } from '../services/carRequestApi'
+import { useBranding } from '../SiteSettingsContext'
 import type { CarRequestFormState } from '../types/carRequest'
 import { parseAndValidateKoreanPhone } from '../utils/phoneKr'
 import CarRequestStep1 from './CarRequestStep1'
@@ -41,6 +42,7 @@ export default function CarRequestModal({
   onClose,
   onResetForm,
 }: Props) {
+  const { siteAttributionToken } = useBranding()
   const [step, setStep] = useState<1 | 2 | 'success'>(1)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -223,6 +225,7 @@ export default function CarRequestModal({
       const result = await submitCarRequest(form, {
         idempotencyKey: idempotencyKeyRef.current,
         simulateError: simulateNetworkError,
+        siteAttributionToken,
       })
       setSubmittedCode(result.requestCode || null)
       trackCarRequestFunnelEvent('form_submit_success')

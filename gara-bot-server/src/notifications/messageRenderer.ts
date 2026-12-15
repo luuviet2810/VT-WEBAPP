@@ -301,10 +301,16 @@ export function renderNotificationMessage(params: {
       };
 
     // --- 2. Khách hàng (1 event — TUYỆT ĐỐI KHÔNG HỌ TÊN / SĐT / VISA / GHI CHÚ) ---
-    case 'customer_request.created':
+    case 'customer_request.created': {
+      const hasPartnerSite = Boolean(p.siteId);
+      const isPrimaryCopy = p.routeTarget === 'primary_copy';
+      const title = isPrimaryCopy
+        ? `🛎️ <b>KHÁCH TÌM XE MỚI (BẢN SAO ĐỐI TÁC)</b>`
+        : `🛎️ <b>KHÁCH TÌM XE MỚI</b>`;
       return {
         html: clampHtmlLines([
-          `🛎️ <b>KHÁCH TÌM XE MỚI</b>`,
+          title,
+          hasPartnerSite ? safeLine('Nguồn website', p.siteName || `Site #${p.siteId}`) : null,
           safeLine('Mã yêu cầu', p.requestCode || entityId),
           safeLine('Số chỗ mong muốn', p.seatsSummary),
           safeLine('Hãng và dòng xe', catalogSummary(p.preferredBrands, p.preferredModels)),
@@ -316,12 +322,16 @@ export function renderNotificationMessage(params: {
             : null,
           safeLine('Thời gian gửi', timeText),
         ]),
-        inlineButton: buildSafeAdminButton(
-          adminWebUrl,
-          `/khach-hang-tim-xe/${encodeURIComponent(entityId)}`,
-          'Mở yêu cầu trong Admin',
-        ),
+        inlineButton:
+          hasPartnerSite && !isPrimaryCopy
+            ? null
+            : buildSafeAdminButton(
+                adminWebUrl,
+                `/khach-hang-tim-xe/${encodeURIComponent(entityId)}`,
+                'Mở yêu cầu trong Admin',
+              ),
       };
+    }
 
     // --- 3. Nhân viên (5 events — Topic NHÂN VIÊN) ---
     case 'attendance.clock_in':

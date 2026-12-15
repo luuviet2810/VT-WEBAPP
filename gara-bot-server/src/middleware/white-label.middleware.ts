@@ -44,8 +44,20 @@ export interface WhiteLabelSite {
   branding: Record<string, unknown>;
 }
 
+export interface VehicleRequestSiteContext {
+  id: string;
+  brandKey: string;
+  name: string;
+  origin: string;
+}
+
 declare global {
-  namespace Express { interface Request { whiteLabelSite?: WhiteLabelSite } }
+  namespace Express {
+    interface Request {
+      whiteLabelSite?: WhiteLabelSite;
+      vehicleRequestSite?: VehicleRequestSiteContext | null;
+    }
+  }
 }
 
 // Require a canonical serialized HTTP origin, with no path, credentials, or wildcard.
@@ -131,5 +143,109 @@ export function requireLegacyVehicleRequestOrigin(req: Request, res: Response, n
   if (!isAllowedLegacyRequestOrigin(originHeader)) {
     return res.status(403).json({ ok: false, error: 'vehicle_requests_origin_forbidden' });
   }
+  return next();
+}
+
+export interface SiteAttributionPayload {
+  purpose: 'public-site-attribution';
+  siteId: string;
+  brandKey: string;
+  origin: string;
+}
+
+export function signSiteAttributionToken(site: WhiteLabelSite): string {
+  if (!site.origin) {
+    throw new Error('Cannot sign attribution token for site without origin');
+  }
+  const payload: SiteAttributionPayload = {
+    purpose: 'public-site-attribution',
+    siteId: String(site.id),
+    brandKey: site.brand_key,
+    origin: site.origin,
+  };
+  return jwt.sign(payload, config.jwt.secret, {
+    algorithm: 'HS256',
+    expiresIn: '6h',
+  });
+}
+
+export function verifySiteAttributionToken(token: string): SiteAttributionPayload | null {
+  try {
+    const decoded = jwt.verify(token, config.jwt.secret, { algorithms: ['HS256'] });
+    if (
+      !decoded ||
+      typeof decoded === 'string' ||
+      decoded.purpose !== 'public-site-attribution' ||
+      typeof decoded.siteId !== 'string' ||
+      typeof decoded.brandKey !== 'string' ||
+      typeof decoded.origin !== 'string'
+    ) {
+      return null;
+    }
+    const origin = canonicalOrigin(decoded.origin);
+    if (!origin || !/^[1-9]\d{0,17}$/.test(decoded.siteId)) {
+      return null;
+    }
+    return {
+      purpose: 'public-site-attribution',
+      siteId: decoded.siteId,
+      brandKey: decoded.brandKey,
+      origin,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Resolve vehicle request website attribution strictly from server-signed token + origin consistency,
+// or from VT AUTO's legacy origin allowlist. Never trusts client-supplied site IDs or chat IDs.
+export async function resolveVehicleRequestSite(req: Request, res: Response, next: NextFunction) {
+  const attributionHeader = (req.get('X-Site-Attribution') || '').trim();
+  const originHeader = req.get('Origin');
+
+  if (attributionHeader) {
+    const attribution = verifySiteAttributionToken(attributionHeader);
+    if (!attribution) {
+      return res.status(403).json({ ok: false, error: 'invalid_site_attribution' });
+    }
+    if (originHeader !== undefined) {
+      const normalizedOrigin = canonicalOrigin(originHeader);
+      if (!normalizedOrigin || normalizedOrigin !== attribution.origin) {
+        return res.status(403).json({ ok: false, error: 'origin_mismatch' });
+      }
+    }
+    try {
+      const result = await query<{
+        id: string;
+        brand_key: string;
+        origin: string | null;
+        name: string;
+      }>(
+        `SELECT id, brand_key, origin, name
+         FROM public.white_label_sites
+         WHERE id = $1 AND enabled = true AND origin = $2
+         LIMIT 1`,
+        [attribution.siteId, attribution.origin],
+      );
+      const site = result.rows[0];
+      if (!site || !site.origin) {
+        return res.status(403).json({ ok: false, error: 'site_not_active' });
+      }
+      req.vehicleRequestSite = {
+        id: String(site.id),
+        brandKey: site.brand_key,
+        name: site.name,
+        origin: site.origin,
+      };
+      return next();
+    } catch {
+      return res.status(503).json({ ok: false, error: 'site_unavailable' });
+    }
+  }
+
+  if (!isAllowedLegacyRequestOrigin(originHeader)) {
+    return res.status(403).json({ ok: false, error: 'vehicle_requests_origin_forbidden' });
+  }
+  req.vehicleRequestSite = null;
   return next();
 }

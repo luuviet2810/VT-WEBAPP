@@ -107,7 +107,7 @@ export interface TelegramInlineButton {
 export interface TelegramSendMessageInput {
   botToken: string;
   chatId: number;
-  messageThreadId: number;
+  messageThreadId?: number;
   text: string;
   parseMode: 'HTML';
   disableNotification: boolean;

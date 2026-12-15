@@ -2245,14 +2245,14 @@ var FetchTelegramTransport = class {
         errorCode: "bot_token_missing"
       };
     }
-    if (!Number.isSafeInteger(input.chatId) || input.chatId >= 0) {
+    if (!Number.isSafeInteger(input.chatId) || input.chatId === 0) {
       return {
         outcome: "permanent_error",
         httpStatus: 400,
         errorCode: "invalid_chat_id"
       };
     }
-    if (!Number.isSafeInteger(input.messageThreadId) || input.messageThreadId <= 1) {
+    if (input.messageThreadId !== void 0 && (!Number.isSafeInteger(input.messageThreadId) || input.messageThreadId <= 1)) {
       return {
         outcome: "permanent_error",
         httpStatus: 400,
@@ -2264,12 +2264,14 @@ var FetchTelegramTransport = class {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const bodyPayload = {
       chat_id: input.chatId,
-      message_thread_id: input.messageThreadId,
       text: input.text,
       parse_mode: input.parseMode,
       disable_notification: input.disableNotification,
       disable_web_page_preview: true
     };
+    if (input.messageThreadId !== void 0) {
+      bodyPayload.message_thread_id = input.messageThreadId;
+    }
     if (input.inlineButton) {
       bodyPayload.reply_markup = {
         inline_keyboard: [[{ text: input.inlineButton.text, url: input.inlineButton.url }]]
@@ -7109,7 +7111,7 @@ function computeCanonicalPayloadHash(input) {
   };
   return crypto3.createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
-async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
+async function createPublicVehicleRequest(input, idempotencyKey, clientIp, siteContext = null) {
   const payloadHash = computeCanonicalPayloadHash(input);
   const existing = await query(
     `SELECT id, request_code, payload_hash, created_at
@@ -7164,12 +7166,13 @@ async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
         consent_given,
         consent_at,
         privacy_policy_version,
-        client_submitted_at
+        client_submitted_at,
+        site_id
       )
       VALUES (
         'new',
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-        $14, $15, $16, $17, $18, $19, $20, now(), $21, $22
+        $14, $15, $16, $17, $18, $19, $20, now(), $21, $22, $23
       )
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING id, request_code, created_at`,
@@ -7195,7 +7198,8 @@ async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
         input.needsCosigner,
         input.consentAccepted,
         input.privacyNoticeVersion,
-        input.submittedAt ? new Date(input.submittedAt).toISOString() : null
+        input.submittedAt ? new Date(input.submittedAt).toISOString() : null,
+        siteContext ? Number(siteContext.id) : null
       ]
     );
     if (insertRes.rows.length === 0) {
@@ -7233,25 +7237,54 @@ async function createPublicVehicleRequest(input, idempotencyKey, clientIp) {
       VALUES ($1, NULL, 'Kh\xE1ch h\xE0ng (Public Web)', 'created', 'new', NULL)`,
       [created.id]
     );
+    const baseNotificationPayload = {
+      requestCode: created.request_code,
+      seatsSummary: formatRequestSeatSummary(input.seats),
+      preferredBrands: input.brands.filter((b) => b === "any" || b === "other" || Object.hasOwn(BRAND_BY_ID, b)),
+      preferredModels: input.models.filter((m) => m === "any" || m === "other" || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
+      budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
+      fuelsSummary: formatRequestFuelsSummary(input.fuels),
+      paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
+      downPaymentKrw: input.downPaymentKrw,
+      occurredAt: new Date(created.created_at).toISOString(),
+      ...siteContext ? {
+        siteId: siteContext.id,
+        siteName: siteContext.name,
+        brandKey: siteContext.brandKey
+      } : {}
+    };
     await enqueueNotificationSafely(
       {
         eventType: "customer_request.created",
         entityId: created.id,
         idempotencyKey: `customer_request.created:${created.id}`,
-        payload: {
-          requestCode: created.request_code,
-          seatsSummary: formatRequestSeatSummary(input.seats),
-          preferredBrands: input.brands.filter((b) => b === "any" || b === "other" || Object.hasOwn(BRAND_BY_ID, b)),
-          preferredModels: input.models.filter((m) => m === "any" || m === "other" || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
-          budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
-          fuelsSummary: formatRequestFuelsSummary(input.fuels),
-          paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
-          downPaymentKrw: input.downPaymentKrw,
-          occurredAt: new Date(created.created_at).toISOString()
-        }
+        payload: baseNotificationPayload
       },
       { tx: client }
     );
+    if (siteContext) {
+      const copyRes = await client.query(
+        `SELECT telegram_copy_primary
+         FROM public.white_label_sites
+         WHERE id = $1
+         LIMIT 1`,
+        [siteContext.id]
+      );
+      if (copyRes.rows[0]?.telegram_copy_primary === true) {
+        await enqueueNotificationSafely(
+          {
+            eventType: "customer_request.created",
+            entityId: created.id,
+            idempotencyKey: `customer_request.created:${created.id}:primary_copy`,
+            payload: {
+              ...baseNotificationPayload,
+              routeTarget: "primary_copy"
+            }
+          },
+          { tx: client }
+        );
+      }
+    }
     await client.query("COMMIT");
     return {
       requestId: created.id,
@@ -7289,9 +7322,13 @@ async function getVehicleRequestStats() {
   };
 }
 function mapVehicleRequestRow(r) {
+  const siteId = r.site_id != null ? String(r.site_id) : null;
   return {
     id: r.id,
     requestCode: r.request_code,
+    siteId,
+    siteName: siteId ? r.site_name || `Website #${siteId}` : "VT AUTO",
+    brandKey: siteId ? r.site_brand_key || null : "vtauto",
     status: r.status,
     assignedTo: r.assigned_to || null,
     assignedToName: r.assigned_to_name || null,
@@ -7336,6 +7373,13 @@ async function listVehicleRequests(filters) {
   } else if (filters.assignedTo) {
     whereClauses.push(`vr.assigned_to = $${idx}::uuid`);
     params.push(filters.assignedTo);
+    idx += 1;
+  }
+  if (filters.siteId === "vt_auto") {
+    whereClauses.push(`vr.site_id IS NULL`);
+  } else if (filters.siteId && /^[1-9]\d{0,17}$/.test(filters.siteId)) {
+    whereClauses.push(`vr.site_id = $${idx}::bigint`);
+    params.push(filters.siteId);
     idx += 1;
   }
   if (filters.brand && filters.brand.trim()) {
@@ -7411,9 +7455,11 @@ async function listVehicleRequests(filters) {
   const total = countRes.rows[0]?.total ?? 0;
   const listParams = [...params, filters.limit, offset];
   const rowsRes = await query(
-    `SELECT vr.*, u.name AS assigned_to_name
+    `SELECT vr.*, u.name AS assigned_to_name,
+            wls.name AS site_name, wls.brand_key AS site_brand_key
      FROM public.vehicle_requests vr
      LEFT JOIN public.users u ON u.id = vr.assigned_to
+     LEFT JOIN public.white_label_sites wls ON wls.id = vr.site_id
      ${whereSql}
      ORDER BY vr.created_at DESC
      LIMIT $${idx} OFFSET $${idx + 1}`,
@@ -7431,9 +7477,11 @@ async function listVehicleRequests(filters) {
 }
 async function getVehicleRequestById(id) {
   const reqRes = await query(
-    `SELECT vr.*, u.name AS assigned_to_name
+    `SELECT vr.*, u.name AS assigned_to_name,
+            wls.name AS site_name, wls.brand_key AS site_brand_key
      FROM public.vehicle_requests vr
      LEFT JOIN public.users u ON u.id = vr.assigned_to
+     LEFT JOIN public.white_label_sites wls ON wls.id = vr.site_id
      WHERE vr.id = $1
      LIMIT 1`,
     [id]
@@ -8198,10 +8246,14 @@ function renderNotificationMessage(params) {
         ]),
         inlineButton: null
       };
-    case "customer_request.created":
+    case "customer_request.created": {
+      const hasPartnerSite = Boolean(p.siteId);
+      const isPrimaryCopy = p.routeTarget === "primary_copy";
+      const title = isPrimaryCopy ? `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI (B\u1EA2N SAO \u0110\u1ED0I T\xC1C)</b>` : `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`;
       return {
         html: clampHtmlLines([
-          `\u{1F6CE}\uFE0F <b>KH\xC1CH T\xCCM XE M\u1EDAI</b>`,
+          title,
+          hasPartnerSite ? safeLine("Ngu\u1ED3n website", p.siteName || `Site #${p.siteId}`) : null,
           safeLine("M\xE3 y\xEAu c\u1EA7u", p.requestCode || entityId),
           safeLine("S\u1ED1 ch\u1ED7 mong mu\u1ED1n", p.seatsSummary),
           safeLine("H\xE3ng v\xE0 d\xF2ng xe", catalogSummary(p.preferredBrands, p.preferredModels)),
@@ -8211,12 +8263,13 @@ function renderNotificationMessage(params) {
           p.downPaymentKrw != null && Number(p.downPaymentKrw) > 0 ? safeLine("Tr\u1EA3 tr\u01B0\u1EDBc d\u1EF1 ki\u1EBFn", formatKrw(p.downPaymentKrw)) : null,
           safeLine("Th\u1EDDi gian g\u1EEDi", timeText)
         ]),
-        inlineButton: buildSafeAdminButton(
+        inlineButton: hasPartnerSite && !isPrimaryCopy ? null : buildSafeAdminButton(
           adminWebUrl,
           `/khach-hang-tim-xe/${encodeURIComponent(entityId)}`,
           "M\u1EDF y\xEAu c\u1EA7u trong Admin"
         )
       };
+    }
     case "attendance.clock_in":
       return {
         html: clampHtmlLines([
@@ -8560,26 +8613,119 @@ async function processOutboxOnce(options = {}) {
       continue;
     }
     let route;
-    try {
-      route = resolveTopicRoute(row.topic_key, hubConfig);
-    } catch (err) {
-      const code = err instanceof TopicRoutingError ? err.code : "topic_routing_error";
-      await recordDeliveryAttempt({
-        db,
-        outbox: row,
-        telegramTopicId: 0,
-        deliveryStatus: "failed",
-        silentMode: false,
-        sanitizedErrorCode: code
-      });
-      await finalizeOutboxRow({
-        db,
-        outboxId: row.id,
-        status: "failed",
-        errorCode: code
-      });
-      summary.failed += 1;
-      continue;
+    const rowSiteId = row.event_type === "customer_request.created" && row.payload?.siteId != null && String(row.payload.siteId).trim() !== "" && row.payload?.routeTarget !== "primary_copy" ? String(row.payload.siteId).trim() : null;
+    if (rowSiteId) {
+      if (!hubConfig.botToken) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: "failed",
+          silentMode: false,
+          sanitizedErrorCode: "bot_token_missing"
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: "failed",
+          errorCode: "bot_token_missing"
+        });
+        summary.failed += 1;
+        continue;
+      }
+      const siteRes = await db.query(
+        `SELECT id, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at
+         FROM public.white_label_sites
+         WHERE id = $1
+         LIMIT 1`,
+        [rowSiteId]
+      );
+      const partnerSite = siteRes.rows[0];
+      if (!partnerSite) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: "failed",
+          silentMode: false,
+          sanitizedErrorCode: "partner_site_not_found"
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: "failed",
+          errorCode: "partner_site_not_found"
+        });
+        summary.failed += 1;
+        continue;
+      }
+      if (!partnerSite.telegram_enabled) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: "skipped",
+          silentMode: false,
+          sanitizedErrorCode: "partner_telegram_disabled"
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: "skipped",
+          errorCode: "partner_telegram_disabled"
+        });
+        summary.skipped += 1;
+        continue;
+      }
+      const rawChatId = (partnerSite.telegram_chat_id || "").trim();
+      const parsedChatId = /^-?[1-9]\d{4,18}$/.test(rawChatId) ? Number(rawChatId) : 0;
+      const parsedTopicId = partnerSite.telegram_topic_id != null && Number.isSafeInteger(Number(partnerSite.telegram_topic_id)) && Number(partnerSite.telegram_topic_id) > 1 ? Number(partnerSite.telegram_topic_id) : void 0;
+      if (!Number.isSafeInteger(parsedChatId) || parsedChatId === 0 || !partnerSite.telegram_confirmed_at) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: parsedTopicId ?? 0,
+          deliveryStatus: "failed",
+          silentMode: false,
+          sanitizedErrorCode: "partner_telegram_invalid_or_unconfirmed"
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: "failed",
+          errorCode: "partner_telegram_invalid_or_unconfirmed"
+        });
+        summary.failed += 1;
+        continue;
+      }
+      route = {
+        botToken: hubConfig.botToken,
+        chatId: parsedChatId,
+        messageThreadId: parsedTopicId,
+        adminWebUrl: hubConfig.adminWebUrl
+      };
+    } else {
+      try {
+        route = resolveTopicRoute(row.topic_key, hubConfig);
+      } catch (err) {
+        const code = err instanceof TopicRoutingError ? err.code : "topic_routing_error";
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: "failed",
+          silentMode: false,
+          sanitizedErrorCode: code
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: "failed",
+          errorCode: code
+        });
+        summary.failed += 1;
+        continue;
+      }
     }
     const { disableNotification } = resolveSilentDelivery(row.event_type, settings, now);
     const rendered = renderNotificationMessage({
@@ -8601,7 +8747,7 @@ async function processOutboxOnce(options = {}) {
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: "sent",
         telegramMessageId: result.messageId,
         silentMode: disableNotification,
@@ -8620,7 +8766,7 @@ async function processOutboxOnce(options = {}) {
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: "uncertain",
         silentMode: disableNotification,
         httpStatus: result.httpStatus,
@@ -8640,7 +8786,7 @@ async function processOutboxOnce(options = {}) {
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: "failed",
         silentMode: disableNotification,
         httpStatus: result.httpStatus,
@@ -8661,7 +8807,7 @@ async function processOutboxOnce(options = {}) {
     await recordDeliveryAttempt({
       db,
       outbox: row,
-      telegramTopicId: route.messageThreadId,
+      telegramTopicId: route.messageThreadId ?? 0,
       deliveryStatus: "retry_scheduled",
       silentMode: disableNotification,
       httpStatus: result.httpStatus,
@@ -8908,7 +9054,12 @@ async function postPublicVehicleRequest(req, res) {
     }
     const validatedInput = validateAndNormalizeDomainPayload(parsedBody);
     const clientIp = extractPublicClientIp(req);
-    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
+    const siteContext = req.vehicleRequestSite ? {
+      id: req.vehicleRequestSite.id,
+      brandKey: req.vehicleRequestSite.brandKey,
+      name: req.vehicleRequestSite.name
+    } : null;
+    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp, siteContext);
     if (!result.deduplicated && isNotificationHubEnabled()) {
       try {
         await processOutboxOnce({ batchSize: 5 });
@@ -9068,11 +9219,82 @@ function isAllowedLegacyRequestOrigin(originHeader) {
   }
   return false;
 }
-function requireLegacyVehicleRequestOrigin(req, res, next) {
+function signSiteAttributionToken(site) {
+  if (!site.origin) {
+    throw new Error("Cannot sign attribution token for site without origin");
+  }
+  const payload = {
+    purpose: "public-site-attribution",
+    siteId: String(site.id),
+    brandKey: site.brand_key,
+    origin: site.origin
+  };
+  return jwt3.sign(payload, config.jwt.secret, {
+    algorithm: "HS256",
+    expiresIn: "6h"
+  });
+}
+function verifySiteAttributionToken(token) {
+  try {
+    const decoded = jwt3.verify(token, config.jwt.secret, { algorithms: ["HS256"] });
+    if (!decoded || typeof decoded === "string" || decoded.purpose !== "public-site-attribution" || typeof decoded.siteId !== "string" || typeof decoded.brandKey !== "string" || typeof decoded.origin !== "string") {
+      return null;
+    }
+    const origin = canonicalOrigin(decoded.origin);
+    if (!origin || !/^[1-9]\d{0,17}$/.test(decoded.siteId)) {
+      return null;
+    }
+    return {
+      purpose: "public-site-attribution",
+      siteId: decoded.siteId,
+      brandKey: decoded.brandKey,
+      origin
+    };
+  } catch {
+    return null;
+  }
+}
+async function resolveVehicleRequestSite(req, res, next) {
+  const attributionHeader = (req.get("X-Site-Attribution") || "").trim();
   const originHeader = req.get("Origin");
+  if (attributionHeader) {
+    const attribution = verifySiteAttributionToken(attributionHeader);
+    if (!attribution) {
+      return res.status(403).json({ ok: false, error: "invalid_site_attribution" });
+    }
+    if (originHeader !== void 0) {
+      const normalizedOrigin = canonicalOrigin(originHeader);
+      if (!normalizedOrigin || normalizedOrigin !== attribution.origin) {
+        return res.status(403).json({ ok: false, error: "origin_mismatch" });
+      }
+    }
+    try {
+      const result = await query(
+        `SELECT id, brand_key, origin, name
+         FROM public.white_label_sites
+         WHERE id = $1 AND enabled = true AND origin = $2
+         LIMIT 1`,
+        [attribution.siteId, attribution.origin]
+      );
+      const site = result.rows[0];
+      if (!site || !site.origin) {
+        return res.status(403).json({ ok: false, error: "site_not_active" });
+      }
+      req.vehicleRequestSite = {
+        id: String(site.id),
+        brandKey: site.brand_key,
+        name: site.name,
+        origin: site.origin
+      };
+      return next();
+    } catch {
+      return res.status(503).json({ ok: false, error: "site_unavailable" });
+    }
+  }
   if (!isAllowedLegacyRequestOrigin(originHeader)) {
     return res.status(403).json({ ok: false, error: "vehicle_requests_origin_forbidden" });
   }
+  req.vehicleRequestSite = null;
   return next();
 }
 
@@ -9084,8 +9306,23 @@ router14.get("/images", getAllPublicImages);
 router14.get("/vehicles/:id/images", getPublicVehicleImages);
 router14.get("/settings", getPublicSettings);
 router14.get("/options", getPublicOptionDefs);
-router14.get("/branding", requirePublicSite, (req, res) => res.json({ ok: true, data: { ...req.whiteLabelSite, branding: publicBranding(req.whiteLabelSite?.branding) } }));
-router14.post("/vehicle-requests", rejectPreviewCredentials, requireLegacyVehicleRequestOrigin, postPublicVehicleRequest);
+router14.get("/branding", requirePublicSite, (req, res) => {
+  const site = req.whiteLabelSite;
+  return res.json({
+    ok: true,
+    data: {
+      id: site.id,
+      brand_key: site.brand_key,
+      origin: site.origin,
+      name: site.name,
+      enabled: site.enabled,
+      branding: publicBranding(site.branding),
+      carRequestEnabled: true,
+      siteAttributionToken: signSiteAttributionToken(site)
+    }
+  });
+});
+router14.post("/vehicle-requests", rejectPreviewCredentials, resolveVehicleRequestSite, postPublicVehicleRequest);
 var public_routes_default = router14;
 
 // gara-bot-server/src/routes/vehicleRequests.routes.ts
@@ -9108,7 +9345,8 @@ var listQuerySchema = z5.object({
   model: z5.string().trim().max(60).optional(),
   budgetMin: z5.coerce.number().int().min(0).max(1e8).optional(),
   budgetMax: z5.coerce.number().int().min(0).max(1e8).optional(),
-  assignedTo: z5.string().trim().max(40).optional()
+  assignedTo: z5.string().trim().max(40).optional(),
+  siteId: z5.string().trim().max(30).optional()
 });
 var updateStatusSchema = z5.object({
   status: z5.enum(VEHICLE_REQUEST_STATUS_VALUES),
@@ -9163,6 +9401,9 @@ async function listRequests(req, res) {
     const parsed = listQuerySchema.parse(req.query);
     if (parsed.assignedTo && parsed.assignedTo !== "unassigned" && !uuidRegex.test(parsed.assignedTo)) {
       throw new ServiceHttpError(400, "invalid_assigned_to", "B\u1ED9 l\u1ECDc nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7.");
+    }
+    if (parsed.siteId && parsed.siteId !== "vt_auto" && !/^[1-9]\d{0,17}$/.test(parsed.siteId)) {
+      throw new ServiceHttpError(400, "invalid_site_id", "B\u1ED9 l\u1ECDc website kh\xF4ng h\u1EE3p l\u1EC7.");
     }
     const data = await listVehicleRequests(parsed);
     return res.status(200).json({ ok: true, data });
@@ -9714,6 +9955,189 @@ router16.post("/sites/:id/members/:memberId/restore", async (req, res, next) => 
       email: userRow.rows[0]?.email || ""
     });
     return res.json({ ok: true, data: { id: updated.rows[0].id, status: "active" } });
+  } catch (err) {
+    return next(err);
+  }
+});
+var telegramConfigSchema = z6.object({
+  telegram_chat_id: z6.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z6.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z6.boolean(),
+  telegram_copy_primary: z6.boolean().optional().default(false)
+}).strict();
+var telegramTestSchema = z6.object({
+  telegram_chat_id: z6.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z6.number().int().min(2).max(2147483647).nullable().optional()
+}).strict();
+router16.put("/sites/:id/telegram", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: "invalid_site", message: "M\xE3 website kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  const parsed = telegramConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_telegram_config",
+      message: "Telegram Chat ID ho\u1EB7c Topic ID kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng (vd: -1001234567890 ho\u1EB7c ID s\u1ED1)."
+    });
+  }
+  const { telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_copy_primary } = parsed.data;
+  const nextTopicId = telegram_chat_id ? telegram_topic_id ?? null : null;
+  try {
+    const existingRes = await query(
+      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_confirmed_at, telegram_last_status, telegram_last_error
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.id]
+    );
+    if (!existingRes.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y website." });
+    }
+    const current = existingRes.rows[0];
+    const destinationChanged = (current.telegram_chat_id || null) !== telegram_chat_id || (current.telegram_topic_id ?? null) !== nextTopicId;
+    const nextConfirmedAt = !telegram_chat_id || destinationChanged ? null : current.telegram_confirmed_at;
+    const nextLastStatus = !telegram_chat_id ? null : destinationChanged ? "untested" : current.telegram_last_status;
+    const nextLastError = !telegram_chat_id || destinationChanged ? null : current.telegram_last_error;
+    if (telegram_enabled && (!telegram_chat_id || !nextConfirmedAt)) {
+      return res.status(400).json({
+        ok: false,
+        error: "telegram_destination_unconfirmed",
+        message: "Vui l\xF2ng g\u1EEDi th\xF4ng b\xE1o th\u1EED th\xE0nh c\xF4ng tr\u01B0\u1EDBc khi b\u1EADt th\xF4ng b\xE1o kh\xE1ch h\xE0ng cho website n\xE0y."
+      });
+    }
+    const updatedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_enabled = $3,
+           telegram_copy_primary = $4,
+           telegram_confirmed_at = $5,
+           telegram_last_status = $6,
+           telegram_last_error = $7,
+           updated_at = now()
+       WHERE id = $8
+       RETURNING *`,
+      [
+        telegram_chat_id,
+        nextTopicId,
+        telegram_enabled,
+        telegram_copy_primary,
+        nextConfirmedAt,
+        nextLastStatus,
+        nextLastError,
+        req.params.id
+      ]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_config_updated", {
+      enabled: telegram_enabled,
+      copyPrimary: telegram_copy_primary,
+      hasChatId: Boolean(telegram_chat_id),
+      hasTopicId: Boolean(nextTopicId)
+    });
+    return res.json({ ok: true, data: updatedRes.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/telegram/test", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: "invalid_site", message: "M\xE3 website kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  const parsed = telegramTestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_telegram_config",
+      message: "Telegram Chat ID ho\u1EB7c Topic ID kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng."
+    });
+  }
+  try {
+    const siteRes = await query(
+      `SELECT id, name, telegram_chat_id, telegram_topic_id
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.id]
+    );
+    if (!siteRes.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y website." });
+    }
+    const site = siteRes.rows[0];
+    const targetChatId = parsed.data.telegram_chat_id !== void 0 ? parsed.data.telegram_chat_id : site.telegram_chat_id;
+    const targetTopicId = parsed.data.telegram_topic_id !== void 0 ? parsed.data.telegram_topic_id : site.telegram_topic_id;
+    if (!targetChatId || !/^-?[1-9]\d{4,18}$/.test(targetChatId)) {
+      return res.status(400).json({
+        ok: false,
+        error: "telegram_chat_id_missing",
+        message: "Vui l\xF2ng nh\u1EADp Telegram Chat ID h\u1EE3p l\u1EC7 tr\u01B0\u1EDBc khi g\u1EEDi th\u1EED."
+      });
+    }
+    const hubConfig = loadTelegramHubConfigFromEnv();
+    if (!hubConfig.botToken) {
+      return res.status(503).json({
+        ok: false,
+        error: "bot_token_missing",
+        message: "H\u1EC7 th\u1ED1ng ch\u01B0a c\u1EA5u h\xECnh TELEGRAM_HUB_BOT_TOKEN."
+      });
+    }
+    const transport = new FetchTelegramTransport();
+    const testResult = await transport.sendMessage({
+      botToken: hubConfig.botToken,
+      chatId: Number(targetChatId),
+      messageThreadId: targetTopicId ?? void 0,
+      text: [
+        "\u{1F9EA} <b>KI\u1EC2M TRA K\u1EBET N\u1ED0I TELEGRAM</b>",
+        `\u2022 <b>Website:</b> ${escapeTelegramHtml(site.name)}`,
+        "\u2022 <b>Tr\u1EA1ng th\xE1i:</b> K\u1EBFt n\u1ED1i th\xE0nh c\xF4ng",
+        "\u2022 <i>Th\xF4ng b\xE1o ki\u1EC3m tra kh\xF4ng ch\u1EE9a d\u1EEF li\u1EC7u kh\xE1ch h\xE0ng.</i>"
+      ].join("\n"),
+      parseMode: "HTML",
+      disableNotification: false
+    });
+    if (testResult.outcome === "sent") {
+      const updatedRes = await query(
+        `UPDATE public.white_label_sites
+         SET telegram_chat_id = $1,
+             telegram_topic_id = $2,
+             telegram_confirmed_at = now(),
+             telegram_last_status = 'confirmed',
+             telegram_last_error = NULL,
+             telegram_last_tested_at = now(),
+             updated_at = now()
+         WHERE id = $3
+         RETURNING *`,
+        [targetChatId, targetTopicId ?? null, req.params.id]
+      );
+      await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_test_succeeded", {
+        hasTopicId: Boolean(targetTopicId)
+      });
+      return res.json({ ok: true, data: { confirmed: true, site: updatedRes.rows[0] } });
+    }
+    const cleanErr = sanitizeTelegramError(testResult.errorCode, hubConfig.botToken);
+    const failedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_confirmed_at = NULL,
+           telegram_enabled = false,
+           telegram_last_status = 'failed',
+           telegram_last_error = $3,
+           telegram_last_tested_at = now(),
+           updated_at = now()
+       WHERE id = $4
+       RETURNING *`,
+      [targetChatId, targetTopicId ?? null, cleanErr, req.params.id]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_test_failed", {
+      errorCode: cleanErr
+    });
+    return res.status(400).json({
+      ok: false,
+      error: "telegram_test_failed",
+      message: `Kh\xF4ng th\u1EC3 g\u1EEDi th\xF4ng b\xE1o th\u1EED t\u1EDBi Telegram (${cleanErr}). Vui l\xF2ng ki\u1EC3m tra Chat ID v\xE0 \u0111\u1EA3m b\u1EA3o bot \u0111\xE3 \u0111\u01B0\u1EE3c th\xEAm v\xE0o nh\xF3m/cu\u1ED9c tr\xF2 chuy\u1EC7n.`,
+      data: { confirmed: false, errorCode: cleanErr, site: failedRes.rows[0] }
+    });
   } catch (err) {
     return next(err);
   }

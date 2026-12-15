@@ -10,6 +10,9 @@ import {
   isGmailOAuthConfigured,
   sendPartnerInvitationEmail,
 } from '../services/gmail.service.js';
+import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/telegramTransport.js';
+import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
+import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 
 const router = Router();
 const INVITE_TTL_HOURS = 72;
@@ -403,6 +406,225 @@ router.post('/sites/:id/members/:memberId/restore', async (req, res, next) => {
     });
 
     return res.json({ ok: true, data: { id: updated.rows[0].id, status: 'active' } });
+  } catch (err) { return next(err); }
+});
+
+const telegramConfigSchema = z.object({
+  telegram_chat_id: z.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z.boolean(),
+  telegram_copy_primary: z.boolean().optional().default(false),
+}).strict();
+
+const telegramTestSchema = z.object({
+  telegram_chat_id: z.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z.number().int().min(2).max(2147483647).nullable().optional(),
+}).strict();
+
+router.put('/sites/:id/telegram', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: 'invalid_site', message: 'Mã website không hợp lệ.' });
+  }
+  const parsed = telegramConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_telegram_config',
+      message: 'Telegram Chat ID hoặc Topic ID không đúng định dạng (vd: -1001234567890 hoặc ID số).',
+    });
+  }
+
+  const { telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_copy_primary } = parsed.data;
+  const nextTopicId = telegram_chat_id ? (telegram_topic_id ?? null) : null;
+
+  try {
+    const existingRes = await query<{
+      id: string;
+      telegram_chat_id: string | null;
+      telegram_topic_id: number | null;
+      telegram_confirmed_at: string | null;
+      telegram_last_status: string | null;
+      telegram_last_error: string | null;
+    }>(
+      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_confirmed_at, telegram_last_status, telegram_last_error
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.id],
+    );
+    if (!existingRes.rows.length) {
+      return res.status(404).json({ ok: false, error: 'not_found', message: 'Không tìm thấy website.' });
+    }
+
+    const current = existingRes.rows[0];
+    const destinationChanged =
+      (current.telegram_chat_id || null) !== telegram_chat_id ||
+      (current.telegram_topic_id ?? null) !== nextTopicId;
+
+    const nextConfirmedAt = !telegram_chat_id || destinationChanged ? null : current.telegram_confirmed_at;
+    const nextLastStatus = !telegram_chat_id
+      ? null
+      : destinationChanged
+        ? 'untested'
+        : current.telegram_last_status;
+    const nextLastError = !telegram_chat_id || destinationChanged ? null : current.telegram_last_error;
+
+    if (telegram_enabled && (!telegram_chat_id || !nextConfirmedAt)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'telegram_destination_unconfirmed',
+        message: 'Vui lòng gửi thông báo thử thành công trước khi bật thông báo khách hàng cho website này.',
+      });
+    }
+
+    const updatedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_enabled = $3,
+           telegram_copy_primary = $4,
+           telegram_confirmed_at = $5,
+           telegram_last_status = $6,
+           telegram_last_error = $7,
+           updated_at = now()
+       WHERE id = $8
+       RETURNING *`,
+      [
+        telegram_chat_id,
+        nextTopicId,
+        telegram_enabled,
+        telegram_copy_primary,
+        nextConfirmedAt,
+        nextLastStatus,
+        nextLastError,
+        req.params.id,
+      ],
+    );
+
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_config_updated', {
+      enabled: telegram_enabled,
+      copyPrimary: telegram_copy_primary,
+      hasChatId: Boolean(telegram_chat_id),
+      hasTopicId: Boolean(nextTopicId),
+    });
+
+    return res.json({ ok: true, data: updatedRes.rows[0] });
+  } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/telegram/test', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: 'invalid_site', message: 'Mã website không hợp lệ.' });
+  }
+  const parsed = telegramTestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_telegram_config',
+      message: 'Telegram Chat ID hoặc Topic ID không đúng định dạng.',
+    });
+  }
+
+  try {
+    const siteRes = await query<{
+      id: string;
+      name: string;
+      telegram_chat_id: string | null;
+      telegram_topic_id: number | null;
+    }>(
+      `SELECT id, name, telegram_chat_id, telegram_topic_id
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.id],
+    );
+    if (!siteRes.rows.length) {
+      return res.status(404).json({ ok: false, error: 'not_found', message: 'Không tìm thấy website.' });
+    }
+
+    const site = siteRes.rows[0];
+    const targetChatId =
+      parsed.data.telegram_chat_id !== undefined ? parsed.data.telegram_chat_id : site.telegram_chat_id;
+    const targetTopicId =
+      parsed.data.telegram_topic_id !== undefined ? parsed.data.telegram_topic_id : site.telegram_topic_id;
+
+    if (!targetChatId || !/^-?[1-9]\d{4,18}$/.test(targetChatId)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'telegram_chat_id_missing',
+        message: 'Vui lòng nhập Telegram Chat ID hợp lệ trước khi gửi thử.',
+      });
+    }
+
+    const hubConfig = loadTelegramHubConfigFromEnv();
+    if (!hubConfig.botToken) {
+      return res.status(503).json({
+        ok: false,
+        error: 'bot_token_missing',
+        message: 'Hệ thống chưa cấu hình TELEGRAM_HUB_BOT_TOKEN.',
+      });
+    }
+
+    const transport = new FetchTelegramTransport();
+    const testResult = await transport.sendMessage({
+      botToken: hubConfig.botToken,
+      chatId: Number(targetChatId),
+      messageThreadId: targetTopicId ?? undefined,
+      text: [
+        '🧪 <b>KIỂM TRA KẾT NỐI TELEGRAM</b>',
+        `• <b>Website:</b> ${escapeTelegramHtml(site.name)}`,
+        '• <b>Trạng thái:</b> Kết nối thành công',
+        '• <i>Thông báo kiểm tra không chứa dữ liệu khách hàng.</i>',
+      ].join('\n'),
+      parseMode: 'HTML',
+      disableNotification: false,
+    });
+
+    if (testResult.outcome === 'sent') {
+      const updatedRes = await query(
+        `UPDATE public.white_label_sites
+         SET telegram_chat_id = $1,
+             telegram_topic_id = $2,
+             telegram_confirmed_at = now(),
+             telegram_last_status = 'confirmed',
+             telegram_last_error = NULL,
+             telegram_last_tested_at = now(),
+             updated_at = now()
+         WHERE id = $3
+         RETURNING *`,
+        [targetChatId, targetTopicId ?? null, req.params.id],
+      );
+      await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_test_succeeded', {
+        hasTopicId: Boolean(targetTopicId),
+      });
+      return res.json({ ok: true, data: { confirmed: true, site: updatedRes.rows[0] } });
+    }
+
+    const cleanErr = sanitizeTelegramError(testResult.errorCode, hubConfig.botToken);
+    const failedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_confirmed_at = NULL,
+           telegram_enabled = false,
+           telegram_last_status = 'failed',
+           telegram_last_error = $3,
+           telegram_last_tested_at = now(),
+           updated_at = now()
+       WHERE id = $4
+       RETURNING *`,
+      [targetChatId, targetTopicId ?? null, cleanErr, req.params.id],
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_test_failed', {
+      errorCode: cleanErr,
+    });
+
+    return res.status(400).json({
+      ok: false,
+      error: 'telegram_test_failed',
+      message: `Không thể gửi thông báo thử tới Telegram (${cleanErr}). Vui lòng kiểm tra Chat ID và đảm bảo bot đã được thêm vào nhóm/cuộc trò chuyện.`,
+      data: { confirmed: false, errorCode: cleanErr, site: failedRes.rows[0] },
+    });
   } catch (err) { return next(err); }
 });
 

@@ -266,8 +266,15 @@ export async function postPublicVehicleRequest(req: Request, res: Response) {
 
     const validatedInput = validateAndNormalizeDomainPayload(parsedBody);
     const clientIp = extractPublicClientIp(req);
+    const siteContext = req.vehicleRequestSite
+      ? {
+          id: req.vehicleRequestSite.id,
+          brandKey: req.vehicleRequestSite.brandKey,
+          name: req.vehicleRequestSite.name,
+        }
+      : null;
 
-    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp);
+    const result = await createPublicVehicleRequest(validatedInput, rawKey, clientIp, siteContext);
 
     // Send customer_request.created notification immediately if Hub is enabled.
     // Never fail the customer request response if Telegram delivery fails; outbox keeps it for retry.

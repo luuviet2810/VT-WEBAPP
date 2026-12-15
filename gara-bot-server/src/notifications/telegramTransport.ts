@@ -32,7 +32,7 @@ export class FetchTelegramTransport implements TelegramTransport {
       };
     }
 
-    if (!Number.isSafeInteger(input.chatId) || input.chatId >= 0) {
+    if (!Number.isSafeInteger(input.chatId) || input.chatId === 0) {
       return {
         outcome: 'permanent_error',
         httpStatus: 400,
@@ -40,7 +40,10 @@ export class FetchTelegramTransport implements TelegramTransport {
       };
     }
 
-    if (!Number.isSafeInteger(input.messageThreadId) || input.messageThreadId <= 1) {
+    if (
+      input.messageThreadId !== undefined &&
+      (!Number.isSafeInteger(input.messageThreadId) || input.messageThreadId <= 1)
+    ) {
       return {
         outcome: 'permanent_error',
         httpStatus: 400,
@@ -54,12 +57,15 @@ export class FetchTelegramTransport implements TelegramTransport {
 
     const bodyPayload: Record<string, unknown> = {
       chat_id: input.chatId,
-      message_thread_id: input.messageThreadId,
       text: input.text,
       parse_mode: input.parseMode,
       disable_notification: input.disableNotification,
       disable_web_page_preview: true,
     };
+
+    if (input.messageThreadId !== undefined) {
+      bodyPayload.message_thread_id = input.messageThreadId;
+    }
 
     if (input.inlineButton) {
       bodyPayload.reply_markup = {

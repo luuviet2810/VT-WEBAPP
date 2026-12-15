@@ -17,6 +17,7 @@ export interface VehicleRequestListParams {
   budgetMin?: number
   budgetMax?: number
   assignedTo?: string
+  siteId?: string
 }
 
 export async function getVehicleRequestStats(): Promise<VehicleRequestStats> {
@@ -36,6 +37,7 @@ export async function getVehicleRequests(
   if (typeof params.budgetMin === 'number') qs.set('budgetMin', String(params.budgetMin))
   if (typeof params.budgetMax === 'number') qs.set('budgetMax', String(params.budgetMax))
   if (params.assignedTo) qs.set('assignedTo', params.assignedTo)
+  if (params.siteId) qs.set('siteId', params.siteId)
 
   const queryStr = qs.toString()
   return apiGet<VehicleRequestListResponse>(

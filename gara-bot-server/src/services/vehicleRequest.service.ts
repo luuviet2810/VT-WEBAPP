@@ -293,10 +293,17 @@ export function computeCanonicalPayloadHash(input: ValidatedPublicCarRequestInpu
   return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
+export interface PublicVehicleRequestSiteContext {
+  id: string;
+  brandKey: string;
+  name: string;
+}
+
 export async function createPublicVehicleRequest(
   input: ValidatedPublicCarRequestInput,
   idempotencyKey: string,
   clientIp: string,
+  siteContext: PublicVehicleRequestSiteContext | null = null,
 ): Promise<CreatePublicRequestResult> {
   const payloadHash = computeCanonicalPayloadHash(input);
 
@@ -370,12 +377,13 @@ export async function createPublicVehicleRequest(
         consent_given,
         consent_at,
         privacy_policy_version,
-        client_submitted_at
+        client_submitted_at,
+        site_id
       )
       VALUES (
         'new',
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-        $14, $15, $16, $17, $18, $19, $20, now(), $21, $22
+        $14, $15, $16, $17, $18, $19, $20, now(), $21, $22, $23
       )
       ON CONFLICT (idempotency_key) DO NOTHING
       RETURNING id, request_code, created_at`,
@@ -402,6 +410,7 @@ export async function createPublicVehicleRequest(
         input.consentAccepted,
         input.privacyNoticeVersion,
         input.submittedAt ? new Date(input.submittedAt).toISOString() : null,
+        siteContext ? Number(siteContext.id) : null,
       ],
     );
 
@@ -448,26 +457,59 @@ export async function createPublicVehicleRequest(
       [created.id],
     );
 
+    const baseNotificationPayload = {
+      requestCode: created.request_code,
+      seatsSummary: formatRequestSeatSummary(input.seats),
+      preferredBrands: input.brands.filter((b) => b === 'any' || b === 'other' || Object.hasOwn(BRAND_BY_ID, b)),
+      preferredModels: input.models.filter((m) => m === 'any' || m === 'other' || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
+      budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
+      fuelsSummary: formatRequestFuelsSummary(input.fuels),
+      paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
+      downPaymentKrw: input.downPaymentKrw,
+      occurredAt: new Date(created.created_at).toISOString(),
+      ...(siteContext
+        ? {
+            siteId: siteContext.id,
+            siteName: siteContext.name,
+            brandKey: siteContext.brandKey,
+          }
+        : {}),
+    };
+
     // Ghi outbox thông báo khách tìm xe mới trong cùng transaction (TUYỆT ĐỐI KHÔNG gửi SĐT/tên/visa/ghi chú)
     await enqueueNotificationSafely(
       {
         eventType: 'customer_request.created',
         entityId: created.id,
         idempotencyKey: `customer_request.created:${created.id}`,
-        payload: {
-          requestCode: created.request_code,
-          seatsSummary: formatRequestSeatSummary(input.seats),
-          preferredBrands: input.brands.filter((b) => b === 'any' || b === 'other' || Object.hasOwn(BRAND_BY_ID, b)),
-          preferredModels: input.models.filter((m) => m === 'any' || m === 'other' || CAR_BRAND_CATALOG.some((b) => b.models.some((model) => m === `${b.id}::${model}`))),
-          budgetSummary: formatRequestBudgetSummary(input.budgetMinKrw, input.budgetMaxKrw),
-          fuelsSummary: formatRequestFuelsSummary(input.fuels),
-          paymentSummary: formatRequestPaymentSummary(input.paymentMethod),
-          downPaymentKrw: input.downPaymentKrw,
-          occurredAt: new Date(created.created_at).toISOString(),
-        },
+        payload: baseNotificationPayload,
       },
       { tx: client },
     );
+
+    if (siteContext) {
+      const copyRes = await client.query<{ telegram_copy_primary: boolean }>(
+        `SELECT telegram_copy_primary
+         FROM public.white_label_sites
+         WHERE id = $1
+         LIMIT 1`,
+        [siteContext.id],
+      );
+      if (copyRes.rows[0]?.telegram_copy_primary === true) {
+        await enqueueNotificationSafely(
+          {
+            eventType: 'customer_request.created',
+            entityId: created.id,
+            idempotencyKey: `customer_request.created:${created.id}:primary_copy`,
+            payload: {
+              ...baseNotificationPayload,
+              routeTarget: 'primary_copy',
+            },
+          },
+          { tx: client },
+        );
+      }
+    }
 
     await client.query('COMMIT');
 
@@ -529,12 +571,17 @@ export interface ListVehicleRequestsFilter {
   budgetMin?: number;
   budgetMax?: number;
   assignedTo?: string; // UUID or 'unassigned'
+  siteId?: string; // 'vt_auto' or white_label_sites.id
 }
 
 function mapVehicleRequestRow(r: any) {
+  const siteId = r.site_id != null ? String(r.site_id) : null;
   return {
     id: r.id,
     requestCode: r.request_code,
+    siteId,
+    siteName: siteId ? (r.site_name || `Website #${siteId}`) : 'VT AUTO',
+    brandKey: siteId ? (r.site_brand_key || null) : 'vtauto',
     status: r.status as VehicleRequestStatus,
     assignedTo: r.assigned_to || null,
     assignedToName: r.assigned_to_name || null,
@@ -582,6 +629,14 @@ export async function listVehicleRequests(filters: ListVehicleRequestsFilter) {
   } else if (filters.assignedTo) {
     whereClauses.push(`vr.assigned_to = $${idx}::uuid`);
     params.push(filters.assignedTo);
+    idx += 1;
+  }
+
+  if (filters.siteId === 'vt_auto') {
+    whereClauses.push(`vr.site_id IS NULL`);
+  } else if (filters.siteId && /^[1-9]\d{0,17}$/.test(filters.siteId)) {
+    whereClauses.push(`vr.site_id = $${idx}::bigint`);
+    params.push(filters.siteId);
     idx += 1;
   }
 
@@ -666,9 +721,11 @@ export async function listVehicleRequests(filters: ListVehicleRequestsFilter) {
 
   const listParams = [...params, filters.limit, offset];
   const rowsRes = await query(
-    `SELECT vr.*, u.name AS assigned_to_name
+    `SELECT vr.*, u.name AS assigned_to_name,
+            wls.name AS site_name, wls.brand_key AS site_brand_key
      FROM public.vehicle_requests vr
      LEFT JOIN public.users u ON u.id = vr.assigned_to
+     LEFT JOIN public.white_label_sites wls ON wls.id = vr.site_id
      ${whereSql}
      ORDER BY vr.created_at DESC
      LIMIT $${idx} OFFSET $${idx + 1}`,
@@ -688,9 +745,11 @@ export async function listVehicleRequests(filters: ListVehicleRequestsFilter) {
 
 export async function getVehicleRequestById(id: string) {
   const reqRes = await query(
-    `SELECT vr.*, u.name AS assigned_to_name
+    `SELECT vr.*, u.name AS assigned_to_name,
+            wls.name AS site_name, wls.brand_key AS site_brand_key
      FROM public.vehicle_requests vr
      LEFT JOIN public.users u ON u.id = vr.assigned_to
+     LEFT JOIN public.white_label_sites wls ON wls.id = vr.site_id
      WHERE vr.id = $1
      LIMIT 1`,
     [id],

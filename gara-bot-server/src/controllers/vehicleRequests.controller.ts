@@ -31,6 +31,7 @@ const listQuerySchema = z.object({
   budgetMin: z.coerce.number().int().min(0).max(100_000_000).optional(),
   budgetMax: z.coerce.number().int().min(0).max(100_000_000).optional(),
   assignedTo: z.string().trim().max(40).optional(),
+  siteId: z.string().trim().max(30).optional(),
 });
 
 const updateStatusSchema = z.object({
@@ -92,6 +93,9 @@ export async function listRequests(req: Request, res: Response) {
     const parsed = listQuerySchema.parse(req.query);
     if (parsed.assignedTo && parsed.assignedTo !== 'unassigned' && !uuidRegex.test(parsed.assignedTo)) {
       throw new ServiceHttpError(400, 'invalid_assigned_to', 'Bộ lọc nhân viên không hợp lệ.');
+    }
+    if (parsed.siteId && parsed.siteId !== 'vt_auto' && !/^[1-9]\d{0,17}$/.test(parsed.siteId)) {
+      throw new ServiceHttpError(400, 'invalid_site_id', 'Bộ lọc website không hợp lệ.');
     }
     const data = await listVehicleRequests(parsed);
     return res.status(200).json({ ok: true, data });

@@ -5,6 +5,9 @@ export type { CarRequestStatus }
 export interface AdminVehicleRequestItem {
   id: string
   requestCode: string
+  siteId?: string | null
+  siteName?: string
+  brandKey?: string | null
   status: CarRequestStatus
   assignedTo: string | null
   assignedToName: string | null

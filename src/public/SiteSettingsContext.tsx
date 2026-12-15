@@ -3,7 +3,7 @@ import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import legacyLogo from '../assets/logo-vtauto.png'
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
@@ -68,13 +68,15 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           name: text(b.siteName) || text(site.name), tagline: text(b.tagline), slogan: text(b.slogan), logoUrl: webUrl(b.logoUrl ?? b.logo_url),
           faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url), primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
           socialTitle: text(b.socialTitle), socialDescription: text(b.socialDescription), socialImageUrl: webUrl(b.socialImageUrl),
+          siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
           settings: {
             address1: text(b.address1), address2: text(b.address2),
             phoneDisplay: text(b.phoneDisplay ?? b.phone_display),
             phoneRaw: /^\+?[0-9 ()-]+$/.test(phoneRaw) ? phoneRaw : '',
             kakaoUrl: webUrl(b.kakaoUrl ?? b.kakao_url), tiktokUrl: webUrl(b.tiktokUrl ?? b.tiktok_url),
             tiktokDisplay: text(b.tiktokDisplay ?? b.tiktok_display), facebookUrl: webUrl(b.facebookUrl ?? b.facebook_url),
-            messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url), zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url), carRequestEnabled: false,
+            messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url), zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url),
+            carRequestEnabled: !isPreview && site.enabled === true && site.carRequestEnabled !== false,
           },
         })
       } catch {

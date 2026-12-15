@@ -52,6 +52,7 @@ export async function submitCarRequest(
   options: {
     idempotencyKey: string
     simulateError?: boolean
+    siteAttributionToken?: string
   },
 ): Promise<CarRequestSubmitResult> {
   if (isCarRequestMockEnabled()) {
@@ -70,14 +71,19 @@ export async function submitCarRequest(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), 45000)
 
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Idempotency-Key': options.idempotencyKey,
+  }
+  if (options.siteAttributionToken) {
+    headers['X-Site-Attribution'] = options.siteAttributionToken
+  }
+
   let response: Response
   try {
     response = await fetch(`${baseUrl}/api/public/vehicle-requests`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Idempotency-Key': options.idempotencyKey,
-      },
+      headers,
       body: JSON.stringify({
         ...payload,
         _hp: '',

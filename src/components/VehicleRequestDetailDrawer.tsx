@@ -378,6 +378,15 @@ export default function VehicleRequestDetailDrawer({
                 </span>
               )}
               {item && (
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                    item.siteId ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {item.siteName || 'VT AUTO'}
+                </span>
+              )}
+              {item && (
                 <Badge tone={REQUEST_STATUS_META[item.status].tone}>
                   {REQUEST_STATUS_META[item.status].label}
                 </Badge>

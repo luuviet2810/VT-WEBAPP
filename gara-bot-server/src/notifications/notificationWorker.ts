@@ -238,28 +238,148 @@ export async function processOutboxOnce(
       continue;
     }
 
-    // 2. Định tuyến Topic chính xác (tuyệt đối không fallback về General)
-    let route;
-    try {
-      route = resolveTopicRoute(row.topic_key, hubConfig);
-    } catch (err: any) {
-      const code = err instanceof TopicRoutingError ? err.code : 'topic_routing_error';
-      await recordDeliveryAttempt({
-        db,
-        outbox: row,
-        telegramTopicId: 0,
-        deliveryStatus: 'failed',
-        silentMode: false,
-        sanitizedErrorCode: code,
-      });
-      await finalizeOutboxRow({
-        db,
-        outboxId: row.id,
-        status: 'failed',
-        errorCode: code,
-      });
-      summary.failed += 1;
-      continue;
+    // 2. Định tuyến đích gửi Telegram (VT AUTO hub topic hoặc Telegram riêng của website đối tác)
+    let route: {
+      botToken: string;
+      chatId: number;
+      messageThreadId?: number;
+      adminWebUrl: string;
+    };
+
+    const rowSiteId =
+      row.event_type === 'customer_request.created' &&
+      row.payload?.siteId != null &&
+      String(row.payload.siteId).trim() !== '' &&
+      row.payload?.routeTarget !== 'primary_copy'
+        ? String(row.payload.siteId).trim()
+        : null;
+
+    if (rowSiteId) {
+      if (!hubConfig.botToken) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: 'failed',
+          silentMode: false,
+          sanitizedErrorCode: 'bot_token_missing',
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: 'failed',
+          errorCode: 'bot_token_missing',
+        });
+        summary.failed += 1;
+        continue;
+      }
+
+      const siteRes = await db.query<{
+        id: string;
+        telegram_chat_id: string | null;
+        telegram_topic_id: number | null;
+        telegram_enabled: boolean;
+        telegram_confirmed_at: string | null;
+      }>(
+        `SELECT id, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at
+         FROM public.white_label_sites
+         WHERE id = $1
+         LIMIT 1`,
+        [rowSiteId],
+      );
+      const partnerSite = siteRes.rows[0];
+      if (!partnerSite) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: 'failed',
+          silentMode: false,
+          sanitizedErrorCode: 'partner_site_not_found',
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: 'failed',
+          errorCode: 'partner_site_not_found',
+        });
+        summary.failed += 1;
+        continue;
+      }
+
+      if (!partnerSite.telegram_enabled) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: 'skipped',
+          silentMode: false,
+          sanitizedErrorCode: 'partner_telegram_disabled',
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: 'skipped',
+          errorCode: 'partner_telegram_disabled',
+        });
+        summary.skipped += 1;
+        continue;
+      }
+
+      const rawChatId = (partnerSite.telegram_chat_id || '').trim();
+      const parsedChatId = /^-?[1-9]\d{4,18}$/.test(rawChatId) ? Number(rawChatId) : 0;
+      const parsedTopicId =
+        partnerSite.telegram_topic_id != null && Number.isSafeInteger(Number(partnerSite.telegram_topic_id)) && Number(partnerSite.telegram_topic_id) > 1
+          ? Number(partnerSite.telegram_topic_id)
+          : undefined;
+
+      if (!Number.isSafeInteger(parsedChatId) || parsedChatId === 0 || !partnerSite.telegram_confirmed_at) {
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: parsedTopicId ?? 0,
+          deliveryStatus: 'failed',
+          silentMode: false,
+          sanitizedErrorCode: 'partner_telegram_invalid_or_unconfirmed',
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: 'failed',
+          errorCode: 'partner_telegram_invalid_or_unconfirmed',
+        });
+        summary.failed += 1;
+        continue;
+      }
+
+      route = {
+        botToken: hubConfig.botToken,
+        chatId: parsedChatId,
+        messageThreadId: parsedTopicId,
+        adminWebUrl: hubConfig.adminWebUrl,
+      };
+    } else {
+      try {
+        route = resolveTopicRoute(row.topic_key, hubConfig);
+      } catch (err: any) {
+        const code = err instanceof TopicRoutingError ? err.code : 'topic_routing_error';
+        await recordDeliveryAttempt({
+          db,
+          outbox: row,
+          telegramTopicId: 0,
+          deliveryStatus: 'failed',
+          silentMode: false,
+          sanitizedErrorCode: code,
+        });
+        await finalizeOutboxRow({
+          db,
+          outboxId: row.id,
+          status: 'failed',
+          errorCode: code,
+        });
+        summary.failed += 1;
+        continue;
+      }
     }
 
     // 3. Render tin nhắn an toàn (HTML escape + check độ dài + nút Admin sạch JWT)
@@ -286,7 +406,7 @@ export async function processOutboxOnce(
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: 'sent',
         telegramMessageId: result.messageId,
         silentMode: disableNotification,
@@ -306,7 +426,7 @@ export async function processOutboxOnce(
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: 'uncertain',
         silentMode: disableNotification,
         httpStatus: result.httpStatus,
@@ -327,7 +447,7 @@ export async function processOutboxOnce(
       await recordDeliveryAttempt({
         db,
         outbox: row,
-        telegramTopicId: route.messageThreadId,
+        telegramTopicId: route.messageThreadId ?? 0,
         deliveryStatus: 'failed',
         silentMode: disableNotification,
         httpStatus: result.httpStatus,
@@ -351,7 +471,7 @@ export async function processOutboxOnce(
     await recordDeliveryAttempt({
       db,
       outbox: row,
-      telegramTopicId: route.messageThreadId,
+      telegramTopicId: route.messageThreadId ?? 0,
       deliveryStatus: 'retry_scheduled',
       silentMode: disableNotification,
       httpStatus: result.httpStatus,

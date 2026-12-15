@@ -24,6 +24,7 @@ import {
   RefreshCw,
   RotateCw,
   Save,
+  Send,
   Settings2,
   ShieldBan,
   Sparkles,
@@ -45,6 +46,14 @@ export type WhiteLabelSite = {
   name: string
   status: SiteStatus
   branding: Record<string, unknown>
+  telegram_chat_id?: string | null
+  telegram_topic_id?: number | null
+  telegram_enabled?: boolean
+  telegram_copy_primary?: boolean
+  telegram_confirmed_at?: string | null
+  telegram_last_status?: 'untested' | 'confirmed' | 'failed' | null
+  telegram_last_error?: string | null
+  telegram_last_tested_at?: string | null
 }
 
 export interface EditorForm {
@@ -385,6 +394,255 @@ export function ImageUploadCard({
   )
 }
 
+function SiteTelegramSettingsSection({
+  site,
+  onSiteUpdated,
+}: {
+  site: WhiteLabelSite
+  onSiteUpdated: (updated: WhiteLabelSite) => void
+}) {
+  const [chatIdInput, setChatIdInput] = useState(site.telegram_chat_id || '')
+  const [topicIdInput, setTopicIdInput] = useState(
+    site.telegram_topic_id != null ? String(site.telegram_topic_id) : '',
+  )
+  const [enabled, setEnabled] = useState(Boolean(site.telegram_enabled))
+  const [copyPrimary, setCopyPrimary] = useState(Boolean(site.telegram_copy_primary))
+  const [testing, setTesting] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    setChatIdInput(site.telegram_chat_id || '')
+    setTopicIdInput(site.telegram_topic_id != null ? String(site.telegram_topic_id) : '')
+    setEnabled(Boolean(site.telegram_enabled))
+    setCopyPrimary(Boolean(site.telegram_copy_primary))
+    setNotice(null)
+  }, [site.id, site.telegram_chat_id, site.telegram_topic_id, site.telegram_enabled, site.telegram_copy_primary])
+
+  const trimmedChatId = chatIdInput.trim()
+  const trimmedTopicId = topicIdInput.trim()
+  const parsedTopicId = trimmedTopicId === '' ? null : Number(trimmedTopicId)
+  const isDestinationMatchingSaved =
+    (site.telegram_chat_id || '') === trimmedChatId &&
+    (site.telegram_topic_id ?? null) === parsedTopicId
+  const isConfirmed = Boolean(site.telegram_confirmed_at) && isDestinationMatchingSaved && Boolean(trimmedChatId)
+
+  const handleTest = async () => {
+    setNotice(null)
+    if (!/^-?[1-9]\d{4,18}$/.test(trimmedChatId)) {
+      setNotice({ kind: 'error', text: 'Telegram Chat ID không hợp lệ (ví dụ: -1001234567890 hoặc ID số).' })
+      return
+    }
+    if (trimmedTopicId !== '' && (!Number.isInteger(parsedTopicId) || (parsedTopicId ?? 0) <= 1)) {
+      setNotice({ kind: 'error', text: 'Topic ID phải là số nguyên lớn hơn 1 (hoặc để trống).' })
+      return
+    }
+    setTesting(true)
+    try {
+      const res = await apiPost<{ confirmed: boolean; site: WhiteLabelSite }>(
+        `/api/branding/sites/${encodeURIComponent(String(site.id))}/telegram/test`,
+        {
+          telegram_chat_id: trimmedChatId,
+          telegram_topic_id: parsedTopicId,
+        },
+      )
+      if (res?.site) onSiteUpdated(res.site)
+      setNotice({
+        kind: 'success',
+        text: 'Đã gửi thông báo thử thành công. Bạn có thể bật nhận thông báo cho website này.',
+      })
+    } catch (err: any) {
+      setEnabled(false)
+      setNotice({
+        kind: 'error',
+        text: err?.message || 'Không thể gửi thông báo thử tới Telegram.',
+      })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const handleSave = async () => {
+    setNotice(null)
+    if (trimmedChatId !== '' && !/^-?[1-9]\d{4,18}$/.test(trimmedChatId)) {
+      setNotice({ kind: 'error', text: 'Telegram Chat ID không hợp lệ (ví dụ: -1001234567890 hoặc ID số).' })
+      return
+    }
+    if (trimmedTopicId !== '' && (!Number.isInteger(parsedTopicId) || (parsedTopicId ?? 0) <= 1)) {
+      setNotice({ kind: 'error', text: 'Topic ID phải là số nguyên lớn hơn 1 (hoặc để trống).' })
+      return
+    }
+    if (enabled && !isConfirmed) {
+      setNotice({
+        kind: 'error',
+        text: 'Vui lòng gửi thông báo thử thành công trước khi bật thông báo Telegram.',
+      })
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await apiPut<WhiteLabelSite>(
+        `/api/branding/sites/${encodeURIComponent(String(site.id))}/telegram`,
+        {
+          telegram_chat_id: trimmedChatId || null,
+          telegram_topic_id: trimmedChatId ? parsedTopicId : null,
+          telegram_enabled: enabled,
+          telegram_copy_primary: copyPrimary,
+        },
+      )
+      onSiteUpdated(updated)
+      setNotice({ kind: 'success', text: 'Đã lưu cấu hình thông báo Telegram.' })
+    } catch (err: any) {
+      setNotice({ kind: 'error', text: err?.message || 'Không thể lưu cấu hình Telegram.' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4" data-testid="site-telegram-settings">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+            <Send size={15} className="text-brand-600" />
+            Thông báo Telegram (Khách tìm xe)
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Chỉ Admin nhìn thấy và chỉnh sửa. Yêu cầu tìm xe từ website này sẽ gửi về Telegram riêng bên dưới.
+          </p>
+        </div>
+
+        {isConfirmed ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            <Check size={12} />
+            Đã xác nhận
+          </span>
+        ) : site.telegram_last_status === 'failed' && isDestinationMatchingSaved ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+            <AlertCircle size={12} />
+            Lỗi gửi thử
+          </span>
+        ) : trimmedChatId ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+            <Clock size={12} />
+            Chưa kiểm tra
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+            Chưa cấu hình
+          </span>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="label">Telegram Chat ID</label>
+          <input
+            data-testid="site-telegram-chat-id-input"
+            className="input font-mono text-sm"
+            placeholder="Ví dụ: -1001234567890"
+            value={chatIdInput}
+            onChange={(e) => {
+              setChatIdInput(e.target.value)
+              setEnabled(false)
+            }}
+          />
+        </div>
+        <div>
+          <label className="label">Topic ID (tùy chọn)</label>
+          <input
+            data-testid="site-telegram-topic-id-input"
+            className="input font-mono text-sm"
+            placeholder="Chỉ dùng cho nhóm Forum (> 1)"
+            value={topicIdInput}
+            onChange={(e) => {
+              setTopicIdInput(e.target.value)
+              setEnabled(false)
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2.5 pt-1">
+        <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            data-testid="site-telegram-enabled-toggle"
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            checked={enabled}
+            disabled={!isConfirmed}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium text-slate-900">Bật gửi thông báo khách tìm xe về Telegram này</span>
+            {!isConfirmed && (
+              <span className="block text-xs text-slate-500">
+                Cần gửi thông báo thử thành công trước khi bật.
+              </span>
+            )}
+          </span>
+        </label>
+
+        <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            data-testid="site-telegram-copy-primary-toggle"
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            checked={copyPrimary}
+            onChange={(e) => setCopyPrimary(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium text-slate-900">Gửi thêm bản sao về Telegram chính VT AUTO</span>
+            <span className="block text-xs text-slate-500">
+              Mặc định tắt — chỉ bật nếu Admin VT AUTO muốn theo dõi song song các yêu cầu từ website này.
+            </span>
+          </span>
+        </label>
+      </div>
+
+      {site.telegram_last_error && site.telegram_last_status === 'failed' && !notice && (
+        <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+          Lỗi lần thử gần nhất: {site.telegram_last_error}
+        </div>
+      )}
+
+      {notice && (
+        <div
+          className={`rounded-lg px-3 py-2 text-xs font-medium ${
+            notice.kind === 'success' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2.5 pt-1">
+        <button
+          type="button"
+          data-testid="site-telegram-test-btn"
+          disabled={testing || saving || !trimmedChatId}
+          onClick={() => void handleTest()}
+          className="btn-secondary text-xs"
+        >
+          {testing ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+          <span>Gửi thông báo thử</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="site-telegram-save-btn"
+          disabled={saving || testing}
+          onClick={() => void handleSave()}
+          className="btn-primary text-xs"
+        >
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+          <span>Lưu cấu hình Telegram</span>
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Approved 3-tab Website Branding CMS reused by both Admin (`/website-doi-tac`)
  * and restricted Partner self-service (`/partner`).
@@ -398,6 +656,8 @@ export function BrandingCmsEditor({
   previewing,
   isDirty,
   feedback,
+  site,
+  onSiteUpdated,
   onTabChange,
   onUpdateField,
   onUpload,
@@ -412,6 +672,8 @@ export function BrandingCmsEditor({
   previewing: boolean
   isDirty: boolean
   feedback: { kind: 'success' | 'error'; text: string; onRetry?: () => void } | null
+  site?: WhiteLabelSite | null
+  onSiteUpdated?: (updated: WhiteLabelSite) => void
   onTabChange: (t: TabKey) => void
   onUpdateField: <K extends keyof EditorForm>(key: K, value: EditorForm[K]) => void
   onUpload: (field: UploadField, file: File) => void
@@ -839,6 +1101,14 @@ export function BrandingCmsEditor({
                   Kích hoạt công khai đang tạm khóa cho đến khi tên miền đối tác và các yêu cầu bảo mật production được kiểm tra đầy đủ.
                 </p>
               </div>
+
+              {site && onSiteUpdated ? (
+                <SiteTelegramSettingsSection site={site} onSiteUpdated={onSiteUpdated} />
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+                  Lưu website trước để cấu hình thông báo Telegram riêng cho website này.
+                </div>
+              )}
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/50">
                 <button
@@ -1889,6 +2159,14 @@ function Editor() {
           previewing={previewing}
           isDirty={isDirty}
           feedback={feedback}
+          site={selected === 'new' ? null : sites.find((s) => String(s.id) === String(selected)) || null}
+          onSiteUpdated={(updated) =>
+            setSites((current) =>
+              [...current.filter((s) => String(s.id) !== String(updated.id)), updated].sort(
+                (a, b) => Number(a.id) - Number(b.id),
+              ),
+            )
+          }
           onTabChange={setTab}
           onUpdateField={updateField}
           onUpload={(field, file) => void handleUpload(field, file)}
