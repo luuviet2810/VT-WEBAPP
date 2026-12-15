@@ -9537,113 +9537,72 @@ import { Router as Router16 } from "npm:express@4.21.2";
 import { createHash, randomBytes } from "node:crypto";
 import { z as z6 } from "npm:zod@4.6.7";
 
-// gara-bot-server/src/services/gmail.service.ts
-function getGmailOAuthConfig() {
-  const clientId = (process.env.GMAIL_OAUTH_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.GMAIL_OAUTH_CLIENT_SECRET || "").trim();
-  const refreshToken = (process.env.GMAIL_OAUTH_REFRESH_TOKEN || "").trim();
-  const sender = (process.env.GMAIL_SENDER_EMAIL || "luuviet2810@gmail.com").trim();
-  if (!clientId || !clientSecret || !refreshToken) {
-    return null;
+// gara-bot-server/src/utils/siteActivityLog.ts
+var SITE_FIELD_LABELS = {
+  brand_key: "M\xE3 th\u01B0\u01A1ng hi\u1EC7u",
+  name: "T\xEAn website",
+  origin: "T\xEAn mi\u1EC1n website",
+  status: "Tr\u1EA1ng th\xE1i website",
+  siteName: "T\xEAn th\u01B0\u01A1ng hi\u1EC7u",
+  slogan: "Slogan",
+  logoUrl: "Logo",
+  faviconUrl: "Favicon",
+  primaryColor: "M\xE0u ch\u1EE7 \u0111\u1EA1o",
+  socialTitle: "Ti\xEAu \u0111\u1EC1 SEO",
+  socialDescription: "M\xF4 t\u1EA3 SEO",
+  socialImageUrl: "\u1EA2nh chia s\u1EBB (OG)",
+  phoneDisplay: "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i",
+  phoneRaw: "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i (g\u1ECDi)",
+  address1: "\u0110\u1ECBa ch\u1EC9 1",
+  address2: "\u0110\u1ECBa ch\u1EC9 2",
+  facebookUrl: "Facebook",
+  messengerUrl: "Messenger",
+  zaloUrl: "Zalo",
+  kakaoUrl: "KakaoTalk",
+  tiktokUrl: "TikTok",
+  tiktokDisplay: "TikTok hi\u1EC3n th\u1ECB",
+  telegram_chat_id: "Telegram Chat ID",
+  telegram_topic_id: "Telegram Topic ID",
+  telegram_enabled: "B\u1EADt th\xF4ng b\xE1o Telegram",
+  telegram_copy_primary: "G\u1EEDi b\u1EA3n sao v\u1EC1 VT AUTO"
+};
+function maskTelegramValue(value) {
+  if (value === null || value === void 0) return null;
+  const raw2 = String(value).trim();
+  if (!raw2) return null;
+  if (raw2.length <= 4) return "***";
+  if (raw2.startsWith("-100") && raw2.length > 8) {
+    return `-100***${raw2.slice(-4)}`;
   }
-  return { clientId, clientSecret, refreshToken, sender };
-}
-function isGmailOAuthConfigured() {
-  return getGmailOAuthConfig() !== null;
-}
-function toBase64Url(input) {
-  const bytes = new TextEncoder().encode(input);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  if (raw2.length <= 6) {
+    return `***${raw2.slice(-2)}`;
   }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${raw2.slice(0, 2)}***${raw2.slice(-3)}`;
 }
-function encodeMimeSubject(subject) {
-  const bytes = new TextEncoder().encode(subject);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return `=?UTF-8?B?${btoa(binary)}?=`;
+function normalizeComparable(value) {
+  if (value === null || value === void 0) return null;
+  if (typeof value === "boolean") return value;
+  const s = String(value).trim();
+  return s === "" ? null : s;
 }
-function escapeHtml(text2) {
-  return text2.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-function buildInvitationUrl(invitePath) {
-  const baseUrl = (process.env.ADMIN_WEB_URL || config.frontendUrl || "https://admin-vtauto.vercel.app").replace(/\/+$/, "");
-  return `${baseUrl}${invitePath}`;
-}
-async function sendPartnerInvitationEmail(input) {
-  const oauth = getGmailOAuthConfig();
-  if (!oauth) {
-    return { status: "manual", reason: "not_configured" };
-  }
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new Error("gmail_timeout")), 12e3);
-  try {
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: oauth.clientId,
-        client_secret: oauth.clientSecret,
-        refresh_token: oauth.refreshToken,
-        grant_type: "refresh_token"
-      }).toString(),
-      signal: ac.signal
+function buildSiteChangeEntries(previous, next, fields, options) {
+  const sensitive = options?.sensitiveFields;
+  const changes = [];
+  for (const field of fields) {
+    const prevVal = normalizeComparable(previous[field]);
+    const nextVal = normalizeComparable(next[field]);
+    if (prevVal === nextVal) continue;
+    const kind = prevVal === null ? "added" : nextVal === null ? "removed" : "changed";
+    const isSensitive = sensitive?.has(field) ?? false;
+    changes.push({
+      field,
+      label: SITE_FIELD_LABELS[field] || field,
+      kind,
+      previous: isSensitive ? maskTelegramValue(prevVal) : prevVal,
+      next: isSensitive ? maskTelegramValue(nextVal) : nextVal
     });
-    if (!tokenRes.ok) {
-      return { status: "failed", sender: oauth.sender, error: `oauth_token_http_${tokenRes.status}` };
-    }
-    const tokenJson = await tokenRes.json();
-    if (!tokenJson.access_token) {
-      return { status: "failed", sender: oauth.sender, error: "oauth_missing_access_token" };
-    }
-    const safeSite = escapeHtml(input.siteName);
-    const safeUrl = escapeHtml(input.inviteUrl);
-    const subject = `L\u1EDDi m\u1EDDi qu\u1EA3n l\xFD website \u0111\u1ED1i t\xE1c: ${input.siteName}`;
-    const htmlBody = [
-      '<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a">',
-      `<h2 style="margin-bottom:8px">L\u1EDDi m\u1EDDi qu\u1EA3n l\xFD website ${safeSite}</h2>`,
-      `<p>B\u1EA1n \u0111\u01B0\u1EE3c m\u1EDDi l\xE0m ng\u01B0\u1EDDi qu\u1EA3n l\xFD th\u01B0\u01A1ng hi\u1EC7u cho website <strong>${safeSite}</strong>.</p>`,
-      "<p>Nh\u1EA5n v\xE0o li\xEAn k\u1EBFt m\u1ED9t l\u1EA7n b\xEAn d\u01B0\u1EDBi \u0111\u1EC3 k\xEDch ho\u1EA1t t\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c v\xE0 truy c\u1EADp c\u1ED5ng qu\u1EA3n l\xFD:</p>",
-      `<p style="margin:20px 0"><a href="${safeUrl}" style="display:inline-block;background:#1f59a8;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">K\xEDch ho\u1EA1t t\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c</a></p>`,
-      `<p style="font-size:12px;color:#475569">Li\xEAn k\u1EBFt c\xF3 hi\u1EC7u l\u1EF1c trong ${input.expiresHours} gi\u1EDD. N\u1EBFu n\xFAt kh\xF4ng ho\u1EA1t \u0111\u1ED9ng, h\xE3y sao ch\xE9p \u0111\u01B0\u1EDDng d\u1EABn sau:<br/>${safeUrl}</p>`,
-      "</div>"
-    ].join("");
-    const rawMime = [
-      `From: ${oauth.sender}`,
-      `To: ${input.to}`,
-      `Subject: ${encodeMimeSubject(subject)}`,
-      "MIME-Version: 1.0",
-      "Content-Type: text/html; charset=UTF-8",
-      "",
-      htmlBody
-    ].join("\r\n");
-    const sendRes = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${tokenJson.access_token}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ raw: toBase64Url(rawMime) }),
-      signal: ac.signal
-    });
-    if (!sendRes.ok) {
-      return { status: "failed", sender: oauth.sender, error: `gmail_send_http_${sendRes.status}` };
-    }
-    const sendJson = await sendRes.json();
-    return { status: "sent", sender: oauth.sender, messageId: sendJson.id };
-  } catch (err) {
-    return {
-      status: "failed",
-      sender: oauth.sender,
-      error: err instanceof Error ? err.message : "gmail_send_failed"
-    };
-  } finally {
-    clearTimeout(timer);
   }
+  return changes;
 }
 
 // gara-bot-server/src/routes/branding.routes.ts
@@ -9702,11 +9661,24 @@ router16.put("/sites/:id", async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
+    const prevRes = await query(
+      "SELECT brand_key, origin, name, status, branding FROM white_label_sites WHERE id = $1 LIMIT 1",
+      [req.params.id]
+    );
+    if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const prev = prevRes.rows[0];
     const result = await query(
       "UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *",
       [brand_key, origin, name, status === "active", status, JSON.stringify(branding), req.params.id]
     );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const brandingFields2 = Array.from(/* @__PURE__ */ new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {})]));
+    const changes = buildSiteChangeEntries(
+      { brand_key: prev.brand_key, origin: prev.origin, name: prev.name, status: prev.status, ...prev.branding || {} },
+      { brand_key, origin, name, status, ...branding || {} },
+      ["brand_key", "origin", "name", "status", ...brandingFields2]
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "site_updated", { changes });
     return res.json({ ok: true, data: result.rows[0] });
   } catch (err) {
     if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
@@ -9757,8 +9729,7 @@ router16.get("/sites/:id/managers", async (req, res, next) => {
       data: {
         invitations: invitations.rows,
         members: members.rows,
-        activityLogs: activityLogs.rows,
-        emailConfigured: isGmailOAuthConfigured()
+        activityLogs: activityLogs.rows
       }
     });
   } catch (err) {
@@ -9801,20 +9772,12 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_created", { email });
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
-    const delivery = await sendPartnerInvitationEmail({
-      to: email,
-      siteName: siteCheck.rows[0].name,
-      inviteUrl: buildInvitationUrl(invitePath),
-      expiresHours: INVITE_TTL_HOURS
-    });
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        emailDelivery: delivery.status,
-        ...delivery.status === "failed" ? { emailError: delivery.error } : {}
+        invitePath
       }
     });
   } catch (err) {
@@ -9858,20 +9821,12 @@ router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, ne
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_resent", { email });
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
-    const delivery = await sendPartnerInvitationEmail({
-      to: email,
-      siteName: existing.rows[0].site_name,
-      inviteUrl: buildInvitationUrl(invitePath),
-      expiresHours: INVITE_TTL_HOURS
-    });
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        emailDelivery: delivery.status,
-        ...delivery.status === "failed" ? { emailError: delivery.error } : {}
+        invitePath
       }
     });
   } catch (err) {
@@ -10010,6 +9965,78 @@ router16.post("/sites/:id/members/:memberId/restore", async (req, res, next) => 
     return next(err);
   }
 });
+router16.delete("/sites/:id/members/:memberId", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: "invalid_request", message: "Y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const memberRes = await client.query(
+      `SELECT m.id, m.user_id, m.status, u.email
+       FROM public.white_label_site_members m
+       JOIN public.users u ON u.id = m.user_id
+       WHERE m.id = $1 AND m.site_id = $2
+       FOR UPDATE OF m`,
+      [req.params.memberId, req.params.id]
+    );
+    if (!memberRes.rows.length) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ ok: false, error: "member_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y \u0111\u1ED1i t\xE1c n\xE0y tr\xEAn website." });
+    }
+    const member = memberRes.rows[0];
+    if (member.status !== "revoked") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        ok: false,
+        error: "member_not_revoked",
+        message: "Ch\u1EC9 c\xF3 th\u1EC3 x\xF3a \u0111\u1ED1i t\xE1c \u0111\xE3 b\u1ECB thu h\u1ED3i quy\u1EC1n truy c\u1EADp."
+      });
+    }
+    await client.query(
+      `DELETE FROM public.white_label_site_members WHERE id = $1 AND site_id = $2`,
+      [member.id, req.params.id]
+    );
+    if (member.email) {
+      await client.query(
+        `UPDATE public.white_label_invitations
+         SET status = 'revoked', revoked_at = now()
+         WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+        [req.params.id, member.email.toLowerCase()]
+      );
+    }
+    const otherActive = await client.query(
+      `SELECT 1 FROM public.white_label_site_members WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+      [member.user_id]
+    );
+    if (!otherActive.rows.length) {
+      await client.query(
+        `UPDATE public.users SET disabled = true WHERE id = $1 AND role = 'partner'`,
+        [member.user_id]
+      );
+    }
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_deleted', $4::jsonb)`,
+      [
+        req.params.id,
+        req.user?.id || null,
+        req.user?.email || null,
+        JSON.stringify({ email: member.email || "", memberId: member.id })
+      ]
+    );
+    await client.query("COMMIT");
+    return res.json({ ok: true, data: { id: member.id, deleted: true, email: member.email } });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+    }
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
 var telegramConfigSchema = z6.object({
   telegram_chat_id: z6.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
   telegram_topic_id: z6.number().int().min(2).max(2147483647).nullable().optional().default(null),
@@ -10036,7 +10063,7 @@ router16.put("/sites/:id/telegram", async (req, res, next) => {
   const nextTopicId = telegram_chat_id ? telegram_topic_id ?? null : null;
   try {
     const existingRes = await query(
-      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_confirmed_at, telegram_last_status, telegram_last_error
+      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_copy_primary, telegram_confirmed_at, telegram_last_status, telegram_last_error
        FROM public.white_label_sites
        WHERE id = $1
        LIMIT 1`,
@@ -10080,11 +10107,24 @@ router16.put("/sites/:id/telegram", async (req, res, next) => {
         req.params.id
       ]
     );
+    const changes = buildSiteChangeEntries(
+      {
+        telegram_chat_id: current.telegram_chat_id,
+        telegram_topic_id: current.telegram_topic_id,
+        telegram_enabled: current.telegram_enabled,
+        telegram_copy_primary: current.telegram_copy_primary
+      },
+      {
+        telegram_chat_id,
+        telegram_topic_id: nextTopicId,
+        telegram_enabled,
+        telegram_copy_primary
+      },
+      ["telegram_chat_id", "telegram_topic_id", "telegram_enabled", "telegram_copy_primary"],
+      { sensitiveFields: /* @__PURE__ */ new Set(["telegram_chat_id", "telegram_topic_id"]) }
+    );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_config_updated", {
-      enabled: telegram_enabled,
-      copyPrimary: telegram_copy_primary,
-      hasChatId: Boolean(telegram_chat_id),
-      hasTopicId: Boolean(nextTopicId)
+      changes
     });
     return res.json({ ok: true, data: updatedRes.rows[0] });
   } catch (err) {
@@ -10161,7 +10201,8 @@ router16.post("/sites/:id/telegram/test", async (req, res, next) => {
         [targetChatId, targetTopicId ?? null, req.params.id]
       );
       await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_test_succeeded", {
-        hasTopicId: Boolean(targetTopicId)
+        chatId: maskTelegramValue(targetChatId),
+        topicId: maskTelegramValue(targetTopicId ?? null)
       });
       return res.json({ ok: true, data: { confirmed: true, site: updatedRes.rows[0] } });
     }
@@ -10181,7 +10222,9 @@ router16.post("/sites/:id/telegram/test", async (req, res, next) => {
       [targetChatId, targetTopicId ?? null, cleanErr, req.params.id]
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "telegram_test_failed", {
-      errorCode: cleanErr
+      errorCode: cleanErr,
+      chatId: maskTelegramValue(targetChatId),
+      topicId: maskTelegramValue(targetTopicId ?? null)
     });
     return res.status(400).json({
       ok: false,
@@ -10546,9 +10589,21 @@ var partnerPresignedSchema = z8.object({
 var partnerConfirmSchema = z8.object({
   key: z8.string().min(10).max(200)
 }).strict();
+var PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
+var PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
 var partnerBrandingUpdateSchema = z8.object({
   siteName: z8.string().trim().min(1).max(120),
+  origin: z8.string().max(500).nullable().optional(),
   branding: brandingSchema
+}).strict();
+var partnerTelegramConfigSchema = z8.object({
+  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z8.boolean()
+}).strict();
+var partnerTelegramTestSchema = z8.object({
+  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional()
 }).strict();
 var acceptInviteSchema = z8.object({
   token: z8.string().trim().min(32).max(200),
@@ -10755,7 +10810,7 @@ router18.get("/sites", authenticateJwt, async (req, res, next) => {
   }
   try {
     const result = await query(
-      `SELECT s.id, s.brand_key, s.origin, s.name, s.status, s.branding
+      `SELECT ${PARTNER_SITE_COLUMNS_ALIASED}
        FROM public.white_label_sites s
        JOIN public.white_label_site_members m ON m.site_id = s.id
        WHERE m.user_id = $1 AND m.status = 'active'
@@ -10770,15 +10825,39 @@ router18.get("/sites", authenticateJwt, async (req, res, next) => {
 router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
   const parsed = partnerBrandingUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ ok: false, error: "invalid_branding" });
+    return res.status(400).json({ ok: false, error: "invalid_branding", message: "D\u1EEF li\u1EC7u th\u01B0\u01A1ng hi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7." });
   }
   try {
     const currentRes = await query(
-      "SELECT id, branding FROM public.white_label_sites WHERE id = $1 LIMIT 1",
+      "SELECT id, name, origin, status, branding FROM public.white_label_sites WHERE id = $1 LIMIT 1",
       [req.params.siteId]
     );
     if (!currentRes.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
-    const existingBranding = currentRes.rows[0].branding || {};
+    const current = currentRes.rows[0];
+    let nextOrigin = current.origin;
+    if (parsed.data.origin !== void 0) {
+      if (parsed.data.origin === null || parsed.data.origin.trim() === "") {
+        if (current.status === "active") {
+          return res.status(400).json({
+            ok: false,
+            error: "origin_required_for_active_site",
+            message: "Website \u0111ang ho\u1EA1t \u0111\u1ED9ng c\xF4ng khai c\u1EA7n c\xF3 t\xEAn mi\u1EC1n h\u1EE3p l\u1EC7."
+          });
+        }
+        nextOrigin = null;
+      } else {
+        const normalizedOrigin = canonicalOrigin(parsed.data.origin);
+        if (!normalizedOrigin) {
+          return res.status(400).json({
+            ok: false,
+            error: "invalid_origin",
+            message: "T\xEAn mi\u1EC1n kh\xF4ng h\u1EE3p l\u1EC7. Vui l\xF2ng nh\u1EADp d\u1EA1ng https://ten-mien.com."
+          });
+        }
+        nextOrigin = normalizedOrigin;
+      }
+    }
+    const existingBranding = current.branding || {};
     const mergedBranding = { ...existingBranding };
     for (const key of ALLOWED_PARTNER_BRANDING_KEYS) {
       if (key in parsed.data.branding) {
@@ -10789,15 +10868,209 @@ router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAcces
     mergedBranding.tagline = "";
     const updated = await query(
       `UPDATE public.white_label_sites
-       SET name = $1, branding = $2::jsonb, updated_at = now()
-       WHERE id = $3
-       RETURNING id, brand_key, origin, name, status, branding`,
-      [parsed.data.siteName, JSON.stringify(mergedBranding), req.params.siteId]
+       SET name = $1, origin = $2, branding = $3::jsonb, updated_at = now()
+       WHERE id = $4
+       RETURNING ${PARTNER_SITE_COLUMNS}`,
+      [parsed.data.siteName, nextOrigin, JSON.stringify(mergedBranding), req.params.siteId]
+    );
+    const changes = buildSiteChangeEntries(
+      { name: current.name, origin: current.origin, ...existingBranding },
+      { name: parsed.data.siteName, origin: nextOrigin, ...mergedBranding },
+      ["name", "origin", ...ALLOWED_PARTNER_BRANDING_KEYS]
     );
     await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "branding_updated", {
-      siteName: parsed.data.siteName
+      siteName: parsed.data.siteName,
+      changes
     });
     return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) {
+    if (err?.code === "23505") {
+      return res.status(409).json({
+        ok: false,
+        error: "origin_exists",
+        message: "T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng cho m\u1ED9t website kh\xE1c."
+      });
+    }
+    return next(err);
+  }
+});
+router18.put("/sites/:siteId/telegram", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const parsed = partnerTelegramConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_telegram_config",
+      message: "Telegram Chat ID ho\u1EB7c Topic ID kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng (vd: -1001234567890 ho\u1EB7c ID s\u1ED1)."
+    });
+  }
+  const { telegram_chat_id, telegram_topic_id, telegram_enabled } = parsed.data;
+  const nextTopicId = telegram_chat_id ? telegram_topic_id ?? null : null;
+  try {
+    const existingRes = await query(
+      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.siteId]
+    );
+    if (!existingRes.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y website." });
+    }
+    const current = existingRes.rows[0];
+    const destinationChanged = (current.telegram_chat_id || null) !== telegram_chat_id || (current.telegram_topic_id ?? null) !== nextTopicId;
+    const nextConfirmedAt = !telegram_chat_id || destinationChanged ? null : current.telegram_confirmed_at;
+    const nextLastStatus = !telegram_chat_id ? null : destinationChanged ? "untested" : current.telegram_last_status;
+    const nextLastError = !telegram_chat_id || destinationChanged ? null : current.telegram_last_error;
+    if (telegram_enabled && (!telegram_chat_id || !nextConfirmedAt)) {
+      return res.status(400).json({
+        ok: false,
+        error: "telegram_destination_unconfirmed",
+        message: "Vui l\xF2ng g\u1EEDi th\xF4ng b\xE1o th\u1EED th\xE0nh c\xF4ng tr\u01B0\u1EDBc khi b\u1EADt th\xF4ng b\xE1o kh\xE1ch h\xE0ng cho website n\xE0y."
+      });
+    }
+    const updatedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_enabled = $3,
+           telegram_confirmed_at = $4,
+           telegram_last_status = $5,
+           telegram_last_error = $6,
+           updated_at = now()
+       WHERE id = $7
+       RETURNING ${PARTNER_SITE_COLUMNS}`,
+      [
+        telegram_chat_id,
+        nextTopicId,
+        telegram_enabled,
+        nextConfirmedAt,
+        nextLastStatus,
+        nextLastError,
+        req.params.siteId
+      ]
+    );
+    const changes = buildSiteChangeEntries(
+      {
+        telegram_chat_id: current.telegram_chat_id,
+        telegram_topic_id: current.telegram_topic_id,
+        telegram_enabled: current.telegram_enabled
+      },
+      {
+        telegram_chat_id,
+        telegram_topic_id: nextTopicId,
+        telegram_enabled
+      },
+      ["telegram_chat_id", "telegram_topic_id", "telegram_enabled"],
+      { sensitiveFields: /* @__PURE__ */ new Set(["telegram_chat_id", "telegram_topic_id"]) }
+    );
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "telegram_config_updated", {
+      changes
+    });
+    return res.json({ ok: true, data: updatedRes.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+router18.post("/sites/:siteId/telegram/test", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const parsed = partnerTelegramTestSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_telegram_config",
+      message: "Telegram Chat ID ho\u1EB7c Topic ID kh\xF4ng \u0111\xFAng \u0111\u1ECBnh d\u1EA1ng."
+    });
+  }
+  try {
+    const siteRes = await query(
+      `SELECT id, name, telegram_chat_id, telegram_topic_id
+       FROM public.white_label_sites
+       WHERE id = $1
+       LIMIT 1`,
+      [req.params.siteId]
+    );
+    if (!siteRes.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y website." });
+    }
+    const site = siteRes.rows[0];
+    const targetChatId = parsed.data.telegram_chat_id !== void 0 ? parsed.data.telegram_chat_id : site.telegram_chat_id;
+    const targetTopicId = parsed.data.telegram_topic_id !== void 0 ? parsed.data.telegram_topic_id : site.telegram_topic_id;
+    if (!targetChatId || !/^-?[1-9]\d{4,18}$/.test(targetChatId)) {
+      return res.status(400).json({
+        ok: false,
+        error: "telegram_chat_id_missing",
+        message: "Vui l\xF2ng nh\u1EADp Telegram Chat ID h\u1EE3p l\u1EC7 tr\u01B0\u1EDBc khi g\u1EEDi th\u1EED."
+      });
+    }
+    const hubConfig = loadTelegramHubConfigFromEnv();
+    if (!hubConfig.botToken) {
+      return res.status(503).json({
+        ok: false,
+        error: "bot_token_missing",
+        message: "H\u1EC7 th\u1ED1ng ch\u01B0a c\u1EA5u h\xECnh TELEGRAM_HUB_BOT_TOKEN."
+      });
+    }
+    const transport = new FetchTelegramTransport();
+    const testResult = await transport.sendMessage({
+      botToken: hubConfig.botToken,
+      chatId: Number(targetChatId),
+      messageThreadId: targetTopicId ?? void 0,
+      text: [
+        "\u{1F9EA} <b>KI\u1EC2M TRA K\u1EBET N\u1ED0I TELEGRAM</b>",
+        `\u2022 <b>Website:</b> ${escapeTelegramHtml(site.name)}`,
+        "\u2022 <b>Tr\u1EA1ng th\xE1i:</b> K\u1EBFt n\u1ED1i th\xE0nh c\xF4ng",
+        "\u2022 <i>Th\xF4ng b\xE1o ki\u1EC3m tra kh\xF4ng ch\u1EE9a d\u1EEF li\u1EC7u kh\xE1ch h\xE0ng.</i>"
+      ].join("\n"),
+      parseMode: "HTML",
+      disableNotification: false
+    });
+    const maskedChat = maskTelegramValue(targetChatId);
+    const maskedTopic = maskTelegramValue(targetTopicId ?? null);
+    if (testResult.outcome === "sent") {
+      const updatedRes = await query(
+        `UPDATE public.white_label_sites
+         SET telegram_chat_id = $1,
+             telegram_topic_id = $2,
+             telegram_confirmed_at = now(),
+             telegram_last_status = 'confirmed',
+             telegram_last_error = NULL,
+             telegram_last_tested_at = now(),
+             updated_at = now()
+         WHERE id = $3
+         RETURNING ${PARTNER_SITE_COLUMNS}`,
+        [targetChatId, targetTopicId ?? null, req.params.siteId]
+      );
+      await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "telegram_test_succeeded", {
+        chatId: maskedChat,
+        topicId: maskedTopic
+      });
+      return res.json({ ok: true, data: { confirmed: true, site: updatedRes.rows[0] } });
+    }
+    const cleanErr = sanitizeTelegramError(testResult.errorCode, hubConfig.botToken);
+    const failedRes = await query(
+      `UPDATE public.white_label_sites
+       SET telegram_chat_id = $1,
+           telegram_topic_id = $2,
+           telegram_confirmed_at = NULL,
+           telegram_enabled = false,
+           telegram_last_status = 'failed',
+           telegram_last_error = $3,
+           telegram_last_tested_at = now(),
+           updated_at = now()
+       WHERE id = $4
+       RETURNING ${PARTNER_SITE_COLUMNS}`,
+      [targetChatId, targetTopicId ?? null, cleanErr, req.params.siteId]
+    );
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "telegram_test_failed", {
+      errorCode: cleanErr,
+      chatId: maskedChat,
+      topicId: maskedTopic
+    });
+    return res.status(400).json({
+      ok: false,
+      error: "telegram_test_failed",
+      message: `Kh\xF4ng th\u1EC3 g\u1EEDi th\xF4ng b\xE1o th\u1EED t\u1EDBi Telegram (${cleanErr}). Vui l\xF2ng ki\u1EC3m tra Chat ID v\xE0 \u0111\u1EA3m b\u1EA3o bot \u0111\xE3 \u0111\u01B0\u1EE3c th\xEAm v\xE0o nh\xF3m/cu\u1ED9c tr\xF2 chuy\u1EC7n.`,
+      data: { confirmed: false, errorCode: cleanErr, site: failedRes.rows[0] }
+    });
   } catch (err) {
     return next(err);
   }
@@ -11170,16 +11443,16 @@ import { Router as Router21 } from "npm:express@4.21.2";
 import { timingSafeEqual } from "node:crypto";
 var router20 = Router21();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
-var escapeHtml2 = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function displayDate(v) {
   const m = String(v ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "Ch\u01B0a c\u1EADp nh\u1EADt";
 }
 function carName(v) {
-  return escapeHtml2(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
+  return escapeHtml(([v.brand, v.model].filter(Boolean).join(" ") || "Xe").slice(0, 100));
 }
 function plate(v) {
-  return escapeHtml2(String(v.plate || "Ch\u01B0a c\xF3 bi\u1EC3n s\u1ED1").slice(0, 40));
+  return escapeHtml(String(v.plate || "Ch\u01B0a c\xF3 bi\u1EC3n s\u1ED1").slice(0, 40));
 }
 function adminLink(id) {
   return { text: "M\u1EDF h\u1ED3 s\u01A1 xe", url: `${(env("ADMIN_WEB_URL") || "https://admin-vtauto.vercel.app").replace(/\/$/, "")}/xe/${encodeURIComponent(id)}` };
@@ -11215,7 +11488,7 @@ async function answerQuery(text2, db = query, callback) {
 \uC131\uB2A5: ${displayDate(v.song_nung_expiry_date)}`, buttons: [[adminLink(String(v.id))]] } : { text: "Kh\xF4ng t\xECm th\u1EA5y h\u1ED3 s\u01A1 xe \u0111ang qu\u1EA3n l\xFD." };
   }
   if (callback && !pageMatch) return { text: "L\u1EF1a ch\u1ECDn kh\xF4ng h\u1EE3p l\u1EC7." };
-  if (intent.type === "help") return { text: escapeHtml2(help) };
+  if (intent.type === "help") return { text: escapeHtml(help) };
   if (intent.type === "count") {
     const result2 = await db("SELECT count(*)::int AS count FROM vehicles WHERE status <> 'sold'");
     return { text: `<b>\u{1F698} XE \u0110ANG QU\u1EA2N L\xDD</b>
@@ -11262,13 +11535,13 @@ ${result2.rows.slice(0, 10).map((v, i) => `${i + 1}. <b>${carName(v)} \xB7 ${pla
   const label = column === "registration_expiry_date" ? "\u0110\u0102NG KI\u1EC2M" : "\uC131\uB2A5";
   const title = intent.period === "expired" ? "\u0110\xC3 H\u1EBET H\u1EA0N" : "S\u1EAEP H\u1EBET H\u1EA0N";
   const rows = result.rows.map((v, i) => `${(current - 1) * 10 + i + 1}. <b>${carName(v)} \xB7 ${plate(v)}</b>
-H\u1EA1n ${escapeHtml2(label)}: ${displayDate(v.expiry)}
+H\u1EA1n ${escapeHtml(label)}: ${displayDate(v.expiry)}
 ${Number(v.days_overdue) > 0 ? `Qu\xE1 h\u1EA1n ${Number(v.days_overdue)} ng\xE0y` : Number(v.days_overdue) === 0 ? "H\u1EBFt h\u1EA1n h\xF4m nay" : `C\xF2n ${-Number(v.days_overdue)} ng\xE0y`}`);
   const code = `exp:${column === "registration_expiry_date" ? "r" : "s"}:${intent.period === "expired" ? "e" : "u"}:${intent.all ? "1" : "0"}`;
   const nav = [];
   if (current > 1) nav.push({ text: "\u2039 Tr\u01B0\u1EDBc", callback_data: `${code}:${current - 1}` });
   if (current < maxPage) nav.push({ text: "Sau \u203A", callback_data: `${code}:${current + 1}` });
-  return { text: `<b>\u{1F4CB} ${escapeHtml2(label)} ${title}</b>
+  return { text: `<b>\u{1F4CB} ${escapeHtml(label)} ${title}</b>
 T\u1ED5ng: ${total} xe \xB7 Trang ${current}/${maxPage}${intent.all ? " \xB7 M\u1ECDi tr\u1EA1ng th\xE1i" : " \xB7 \u0110ang qu\u1EA3n l\xFD"}${rows.length ? `
 
 ${rows.join("\n\n")}` : "\n\nKh\xF4ng c\xF3 xe ph\xF9 h\u1EE3p."}`, buttons: [...result.rows.map((v, i) => [{ ...adminLink(String(v.id)), text: `M\u1EDF xe ${(current - 1) * 10 + i + 1}` }]), ...nav.length ? [nav] : []] };

@@ -14,6 +14,7 @@ import {
   directPutToPresignedR2,
   fromSite,
   isValidWebUrl,
+  normalizeDomainToOrigin,
   normalizePhoneRaw,
   serializeForm,
 } from '../components/WhiteLabelSitesEditor'
@@ -79,6 +80,15 @@ export default function PartnerPortal() {
     }
   }, [])
 
+  const selectedSite = useMemo(
+    () => sites.find((s) => String(s.id) === selectedId) || null,
+    [sites, selectedId],
+  )
+
+  function handleSiteUpdated(updated: WhiteLabelSite) {
+    setSites((current) => current.map((s) => (String(s.id) === String(updated.id) ? updated : s)))
+  }
+
   const isDirty = useMemo(() => serializeForm(form) !== savedSnapshot, [form, savedSnapshot])
 
   function selectSite(id: string) {
@@ -125,6 +135,14 @@ export default function PartnerPortal() {
       }
     }
 
+    let normalizedOrigin: string | null = null
+    try {
+      normalizedOrigin = normalizeDomainToOrigin(form.domainInput)
+    } catch {
+      setFeedback({ kind: 'error', text: 'Tên miền không hợp lệ. Vui lòng nhập dạng https://ten-mien.com.' })
+      return null
+    }
+
     const phoneDisplay = form.phone.trim()
     const phoneRaw = normalizePhoneRaw(phoneDisplay)
     const tiktokUrl = form.tiktokUrl.trim()
@@ -140,6 +158,7 @@ export default function PartnerPortal() {
         `/api/partner/sites/${encodeURIComponent(selectedId)}/branding`,
         {
           siteName,
+          origin: normalizedOrigin,
           branding: {
             siteName,
             tagline: '',
@@ -354,6 +373,8 @@ export default function PartnerPortal() {
             previewing={previewing}
             isDirty={isDirty}
             feedback={feedback}
+            site={selectedSite}
+            onSiteUpdated={handleSiteUpdated}
             onTabChange={setTab}
             onUpdateField={updateField}
             onUpload={(field, file) => void handleUpload(field, file)}

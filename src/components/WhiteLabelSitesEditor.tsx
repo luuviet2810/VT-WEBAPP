@@ -32,7 +32,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react'
-import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
+import { apiDelete, apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { useIsAdminMode } from '../hooks/useAuthRole'
 
 export type SiteStatus = 'draft' | 'active' | 'disabled'
@@ -131,14 +131,19 @@ const INVITE_STATUS_META: Record<InvitationRow['status'], { label: string; badge
 }
 
 const ACTION_LABELS: Record<string, string> = {
-  invitation_created: 'Đã tạo lời mời đối tác',
-  invitation_resent: 'Đã gửi lại lời mời đối tác',
+  invitation_created: 'Đã tạo liên kết mời đối tác',
+  invitation_resent: 'Đã tạo lại liên kết mời đối tác',
   invitation_accepted: 'Đối tác đã chấp nhận lời mời',
   invitation_revoked: 'Đã thu hồi lời mời',
   invitation_archived: 'Đã lưu trữ lời mời',
   access_revoked: 'Đã thu hồi quyền truy cập đối tác',
   access_restored: 'Đã khôi phục quyền truy cập đối tác',
+  partner_deleted: 'Đã xóa đối tác',
+  site_updated: 'Đã cập nhật thông tin website',
   branding_updated: 'Đã cập nhật thương hiệu website',
+  telegram_config_updated: 'Đã cập nhật thông báo Telegram',
+  telegram_test_succeeded: 'Kiểm tra Telegram thành công',
+  telegram_test_failed: 'Kiểm tra Telegram thất bại',
   asset_uploaded: 'Đã tải lên hình ảnh thương hiệu',
   preview_opened: 'Đã mở xem trước website',
 }
@@ -151,6 +156,7 @@ function formatManagerApiError(err: unknown, fallback: string): string {
     invitation_already_accepted: 'Lời mời này đã được đối tác chấp nhận.',
     invitation_not_archivable: 'Chỉ có thể lưu trữ lời mời đã hết hạn hoặc đã thu hồi.',
     member_not_found: 'Không tìm thấy thành viên hoặc quyền truy cập này.',
+    member_not_revoked: 'Chỉ có thể xóa đối tác đã bị thu hồi quyền truy cập.',
     email_belongs_to_staff_or_admin: 'Email này đang thuộc tài khoản Admin/Staff nội bộ. Vui lòng dùng email riêng cho đối tác.',
     invalid_email: 'Địa chỉ email không hợp lệ.',
     invalid_request: 'Yêu cầu không hợp lệ. Vui lòng tải lại trang và thử lại.',
@@ -242,7 +248,7 @@ export function deriveTiktokDisplay(url: string): string {
   return match ? match[1] : ''
 }
 
-function normalizeDomainToOrigin(raw: string): string | null {
+export function normalizeDomainToOrigin(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed) return null
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
@@ -395,12 +401,15 @@ export function ImageUploadCard({
 }
 
 function SiteTelegramSettingsSection({
+  mode = 'admin',
   site,
   onSiteUpdated,
 }: {
+  mode?: 'admin' | 'partner'
   site: WhiteLabelSite
   onSiteUpdated: (updated: WhiteLabelSite) => void
 }) {
+  const apiPrefix = mode === 'partner' ? '/api/partner/sites' : '/api/branding/sites'
   const [chatIdInput, setChatIdInput] = useState(site.telegram_chat_id || '')
   const [topicIdInput, setTopicIdInput] = useState(
     site.telegram_topic_id != null ? String(site.telegram_topic_id) : '',
@@ -440,7 +449,7 @@ function SiteTelegramSettingsSection({
     setTesting(true)
     try {
       const res = await apiPost<{ confirmed: boolean; site: WhiteLabelSite }>(
-        `/api/branding/sites/${encodeURIComponent(String(site.id))}/telegram/test`,
+        `${apiPrefix}/${encodeURIComponent(String(site.id))}/telegram/test`,
         {
           telegram_chat_id: trimmedChatId,
           telegram_topic_id: parsedTopicId,
@@ -481,14 +490,22 @@ function SiteTelegramSettingsSection({
     }
     setSaving(true)
     try {
+      const payload =
+        mode === 'partner'
+          ? {
+              telegram_chat_id: trimmedChatId || null,
+              telegram_topic_id: trimmedChatId ? parsedTopicId : null,
+              telegram_enabled: enabled,
+            }
+          : {
+              telegram_chat_id: trimmedChatId || null,
+              telegram_topic_id: trimmedChatId ? parsedTopicId : null,
+              telegram_enabled: enabled,
+              telegram_copy_primary: copyPrimary,
+            }
       const updated = await apiPut<WhiteLabelSite>(
-        `/api/branding/sites/${encodeURIComponent(String(site.id))}/telegram`,
-        {
-          telegram_chat_id: trimmedChatId || null,
-          telegram_topic_id: trimmedChatId ? parsedTopicId : null,
-          telegram_enabled: enabled,
-          telegram_copy_primary: copyPrimary,
-        },
+        `${apiPrefix}/${encodeURIComponent(String(site.id))}/telegram`,
+        payload,
       )
       onSiteUpdated(updated)
       setNotice({ kind: 'success', text: 'Đã lưu cấu hình thông báo Telegram.' })
@@ -508,7 +525,9 @@ function SiteTelegramSettingsSection({
             Thông báo Telegram (Khách tìm xe)
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            Chỉ Admin nhìn thấy và chỉnh sửa. Yêu cầu tìm xe từ website này sẽ gửi về Telegram riêng bên dưới.
+            {mode === 'admin'
+              ? 'Chỉ Admin nhìn thấy và chỉnh sửa. Yêu cầu tìm xe từ website này sẽ gửi về Telegram riêng bên dưới.'
+              : 'Yêu cầu tìm xe từ website này sẽ gửi về Telegram riêng bên dưới sau khi gửi thử thành công.'}
           </p>
         </div>
 
@@ -583,21 +602,23 @@ function SiteTelegramSettingsSection({
           </span>
         </label>
 
-        <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            data-testid="site-telegram-copy-primary-toggle"
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-            checked={copyPrimary}
-            onChange={(e) => setCopyPrimary(e.target.checked)}
-          />
-          <span>
-            <span className="font-medium text-slate-900">Gửi thêm bản sao về Telegram chính VT AUTO</span>
-            <span className="block text-xs text-slate-500">
-              Mặc định tắt — chỉ bật nếu Admin VT AUTO muốn theo dõi song song các yêu cầu từ website này.
+        {mode === 'admin' && (
+          <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="site-telegram-copy-primary-toggle"
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+              checked={copyPrimary}
+              onChange={(e) => setCopyPrimary(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-slate-900">Gửi thêm bản sao về Telegram chính VT AUTO</span>
+              <span className="block text-xs text-slate-500">
+                Mặc định tắt — chỉ bật nếu Admin VT AUTO muốn theo dõi song song các yêu cầu từ website này.
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        )}
       </div>
 
       {site.telegram_last_error && site.telegram_last_status === 'failed' && !notice && (
@@ -684,17 +705,11 @@ export function BrandingCmsEditor({
   const autoSeoTitle = [form.siteName.trim(), form.slogan.trim()].filter(Boolean).join(' — ') || 'Tên thương hiệu — Slogan'
   const autoSeoDesc = form.slogan.trim() || 'Mô tả tự động theo slogan của thương hiệu'
 
-  const tabs: ReadonlyArray<readonly [TabKey, string, typeof Sparkles]> =
-    mode === 'admin'
-      ? [
-          ['branding', 'Thương hiệu', Sparkles],
-          ['contact', 'Liên hệ', Phone],
-          ['settings', 'Cài đặt', Settings2],
-        ]
-      : [
-          ['branding', 'Thương hiệu', Sparkles],
-          ['contact', 'Liên hệ', Phone],
-        ]
+  const tabs: ReadonlyArray<readonly [TabKey, string, typeof Sparkles]> = [
+    ['branding', 'Thương hiệu', Sparkles],
+    ['contact', 'Liên hệ', Phone],
+    ['settings', 'Cài đặt', Settings2],
+  ]
 
   return (
     <>
@@ -1033,7 +1048,7 @@ export function BrandingCmsEditor({
             </div>
           )}
 
-          {mode === 'admin' && tab === 'settings' && (
+          {tab === 'settings' && (
             <div className="max-w-3xl space-y-6">
               <div>
                 <label className="label flex items-center gap-1.5">
@@ -1047,12 +1062,15 @@ export function BrandingCmsEditor({
                   onChange={(e) => onUpdateField('domainInput', e.target.value)}
                 />
                 <p className="mt-1.5 text-xs text-slate-500">
-                  Không cần tên miền để lưu hoặc xem trước website đối tác. Chỉ gắn tên miền sau khi đã mua và trỏ DNS thành công.
+                  {mode === 'admin'
+                    ? 'Không cần tên miền để lưu hoặc xem trước website đối tác. Chỉ gắn tên miền sau khi đã mua và trỏ DNS thành công.'
+                    : 'Nhập tên miền website của bạn (ví dụ: https://ten-mien.com). Việc xác minh tên miền và kích hoạt công khai do Admin chính thực hiện.'}
                 </p>
               </div>
 
-              <div>
-                <label className="label">Trạng thái website</label>
+              {mode === 'admin' && (
+                <div>
+                  <label className="label">Trạng thái website</label>
                 <div className="grid gap-3 sm:grid-cols-3">
                   {(
                     [
@@ -1101,15 +1119,17 @@ export function BrandingCmsEditor({
                   Kích hoạt công khai đang tạm khóa cho đến khi tên miền đối tác và các yêu cầu bảo mật production được kiểm tra đầy đủ.
                 </p>
               </div>
+              )}
 
               {site && onSiteUpdated ? (
-                <SiteTelegramSettingsSection site={site} onSiteUpdated={onSiteUpdated} />
+                <SiteTelegramSettingsSection mode={mode} site={site} onSiteUpdated={onSiteUpdated} />
               ) : (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
                   Lưu website trước để cấu hình thông báo Telegram riêng cho website này.
                 </div>
               )}
 
+              {mode === 'admin' && (
               <div className="rounded-xl border border-slate-200 bg-slate-50/50">
                 <button
                   type="button"
@@ -1174,6 +1194,7 @@ export function BrandingCmsEditor({
                   </div>
                 )}
               </div>
+              )}
             </div>
           )}
         </div>
@@ -1244,8 +1265,7 @@ export function BrandingCmsEditor({
 function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [inviteEmail, setInviteEmail] = useState('')
   const [latestInviteLink, setLatestInviteLink] = useState('')
-  const [deliveryNotice, setDeliveryNotice] = useState<{ kind: 'success' | 'info' | 'warning'; text: string } | null>(null)
-  const [emailConfigured, setEmailConfigured] = useState(false)
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -1270,12 +1290,10 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
         invitations: InvitationRow[]
         members: MemberRow[]
         activityLogs: ActivityRow[]
-        emailConfigured?: boolean
       }>(`/api/branding/sites/${encodeURIComponent(siteId)}/managers`)
       setInvitations(data.invitations || [])
       setMembers(data.members || [])
       setActivityLogs(data.activityLogs || [])
-      setEmailConfigured(Boolean(data.emailConfigured))
     } catch (err) {
       setError(formatManagerApiError(err, 'Không thể tải danh sách người quản lý website.'))
     } finally {
@@ -1285,7 +1303,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
 
   useEffect(() => {
     setLatestInviteLink('')
-    setDeliveryNotice(null)
+    setInviteNotice(null)
     setConfirmAction(null)
     setInvitations([])
     setMembers([])
@@ -1299,24 +1317,18 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     if (!email) return
     setBusy(true)
     setError(null)
-    setDeliveryNotice(null)
+    setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string; emailDelivery?: string }>(
+      const res = await apiPost<{ invitePath: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
         { email },
       )
       setInviteEmail('')
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      if (res.emailDelivery === 'sent') {
-        setDeliveryNotice({ kind: 'success', text: `Đã gửi email mời tự động tới ${email}.` })
-      } else if (res.emailDelivery === 'failed') {
-        setDeliveryNotice({ kind: 'warning', text: `Gửi email tự động thất bại. Vui lòng sao chép liên kết bên dưới gửi trực tiếp cho ${email}.` })
-      } else {
-        setDeliveryNotice({ kind: 'info', text: `Đã tạo liên kết mời một lần cho ${email}.` })
-      }
+      setInviteNotice(`Đã tạo liên kết mời một lần (hiệu lực 72 giờ) cho ${email}. Vui lòng sao chép và gửi cho đối tác.`)
       await loadManagers()
     } catch (err) {
-      setError(formatManagerApiError(err, 'Không thể tạo lời mời đối tác.'))
+      setError(formatManagerApiError(err, 'Không thể tạo liên kết mời đối tác.'))
     } finally {
       setBusy(false)
     }
@@ -1325,20 +1337,16 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
   async function handleResendInvitation(invitationId: string, email: string) {
     setBusy(true)
     setError(null)
-    setDeliveryNotice(null)
+    setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string; emailDelivery?: string }>(
+      const res = await apiPost<{ invitePath: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
       )
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      if (res.emailDelivery === 'sent') {
-        setDeliveryNotice({ kind: 'success', text: `Đã gửi lại email mời tới ${email}. Liên kết cũ đã bị vô hiệu hóa.` })
-      } else {
-        setDeliveryNotice({ kind: 'info', text: `Đã tạo liên kết mời mới cho ${email}. Liên kết cũ đã bị vô hiệu hóa.` })
-      }
+      setInviteNotice(`Đã tạo lại liên kết mời mới (hiệu lực 72 giờ) cho ${email}. Liên kết cũ đã bị vô hiệu hóa.`)
       await loadManagers()
     } catch (err) {
-      setError(formatManagerApiError(err, 'Không thể gửi lại lời mời.'))
+      setError(formatManagerApiError(err, 'Không thể tạo lại liên kết mời.'))
       await loadManagers()
     } finally {
       setBusy(false)
@@ -1420,6 +1428,22 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     }
   }
 
+  async function runDeleteMember(memberId: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      await apiDelete(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/members/${encodeURIComponent(memberId)}`,
+      )
+      await loadManagers()
+    } catch (err) {
+      setError(formatManagerApiError(err, 'Không thể xóa đối tác.'))
+      await loadManagers()
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <section className="card space-y-5 p-4 sm:p-6">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
@@ -1441,18 +1465,10 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
         </div>
       )}
 
-      {deliveryNotice && (
-        <div
-          className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-            deliveryNotice.kind === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : deliveryNotice.kind === 'warning'
-                ? 'border-amber-200 bg-amber-50 text-amber-800'
-                : 'border-sky-200 bg-sky-50 text-sky-800'
-          }`}
-        >
+      {inviteNotice && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
           <Check size={15} className="shrink-0" />
-          {deliveryNotice.text}
+          {inviteNotice}
         </div>
       )}
 
@@ -1473,13 +1489,11 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           />
           <button type="submit" disabled={busy} className="btn-primary !min-h-[42px] shrink-0">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <MailPlus size={15} />}
-            Tạo lời mời
+            Tạo liên kết mời
           </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          {emailConfigured
-            ? 'Email mời tự động qua Gmail OAuth 2.0 (luuviet2810@gmail.com) đang được kích hoạt. Liên kết mời có hiệu lực 72 giờ.'
-            : 'Chưa cấu hình Gmail OAuth 2.0 trên máy chủ; hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) để bạn sao chép và gửi trực tiếp cho đối tác.'}
+          Hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) gắn với email đối tác để bạn sao chép và gửi trực tiếp.
         </p>
 
         {latestInviteLink && (
@@ -1578,7 +1592,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                               title="Tạo liên kết mới và thu hồi liên kết cũ"
                             >
                               <RotateCw size={11} />
-                              Gửi lại
+                              Tạo lại liên kết
                             </button>
                             <button
                               type="button"
@@ -1648,23 +1662,42 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                                 Thu hồi quyền
                               </button>
                             ) : (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  setConfirmAction({
-                                    title: 'Cấp lại quyền truy cập website?',
-                                    description: `Cấp lại quyền quản lý website này cho đối tác ${m.user_email}.`,
-                                    confirmLabel: 'Xác nhận cấp lại quyền',
-                                    tone: 'primary',
-                                    run: () => runRestoreMember(m.id),
-                                  })
-                                }
-                                className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
-                              >
-                                <RotateCw size={12} />
-                                Cấp lại quyền
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      title: 'Cấp lại quyền truy cập website?',
+                                      description: `Cấp lại quyền quản lý website này cho đối tác ${m.user_email}.`,
+                                      confirmLabel: 'Xác nhận cấp lại quyền',
+                                      tone: 'primary',
+                                      run: () => runRestoreMember(m.id),
+                                    })
+                                  }
+                                  className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                                >
+                                  <RotateCw size={12} />
+                                  Cấp lại quyền
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      title: 'Xóa đối tác khỏi website?',
+                                      description: `Xóa quyền thành viên của ${m.user_email} khỏi website này và vô hiệu hóa mọi quyền truy cập liên quan. Dữ liệu website, nhật ký hoạt động và quyền truy cập các website khác (nếu có) vẫn được giữ nguyên. Nếu cần cấp quyền lại sau này, bạn sẽ phải gửi lời mời mới.`,
+                                      confirmLabel: 'Xác nhận xóa đối tác',
+                                      tone: 'danger',
+                                      run: () => runDeleteMember(m.id),
+                                    })
+                                  }
+                                  className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                                >
+                                  <Trash2 size={12} />
+                                  Xóa đối tác
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -1722,7 +1755,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                                     className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
                                   >
                                     <RotateCw size={11} />
-                                    Gửi lại
+                                    Tạo lại liên kết
                                   </button>
                                   <button
                                     type="button"
@@ -1756,18 +1789,54 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           {activityLogs.length === 0 ? (
             <div className="text-xs text-slate-400">Chưa ghi nhận hoạt động nào.</div>
           ) : (
-            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-              {activityLogs.map((log) => (
-                <div key={log.id} className="flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0 truncate text-slate-700">
-                    <span className="font-semibold">{ACTION_LABELS[log.action] || log.action}</span>
-                    {log.actor_email && <span className="text-slate-500"> · {log.actor_email}</span>}
+            <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+              {activityLogs.map((log) => {
+                const changes = Array.isArray((log.details as Record<string, unknown>)?.changes)
+                  ? ((log.details as Record<string, unknown>).changes as Array<{
+                      field?: string
+                      label?: string
+                      kind?: 'added' | 'removed' | 'changed'
+                      previous?: unknown
+                      next?: unknown
+                    }>)
+                  : []
+                return (
+                  <div key={log.id} className="space-y-1 border-b border-slate-200/60 pb-2 last:border-b-0 last:pb-0 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 truncate text-slate-700">
+                        <span className="font-semibold">{ACTION_LABELS[log.action] || log.action}</span>
+                        {log.actor_email && <span className="text-slate-500"> · {log.actor_email}</span>}
+                      </div>
+                      <span className="shrink-0 text-[11px] text-slate-400">
+                        {new Date(log.created_at).toLocaleString('vi-VN')}
+                      </span>
+                    </div>
+                    {changes.length > 0 && (
+                      <ul className="space-y-0.5 pl-2 text-[11px] text-slate-600">
+                        {changes.map((c, idx) => {
+                          const prevStr = c.previous === true ? 'Bật' : c.previous === false ? 'Tắt' : String(c.previous ?? '')
+                          const nextStr = c.next === true ? 'Bật' : c.next === false ? 'Tắt' : String(c.next ?? '')
+                          return (
+                            <li key={`${c.field || idx}-${idx}`} className="break-all">
+                              <span className="font-medium text-slate-700">{c.label || c.field}:</span>{' '}
+                              {c.kind === 'added' ? (
+                                <span className="text-emerald-700">+ {nextStr}</span>
+                              ) : c.kind === 'removed' ? (
+                                <span className="text-rose-700">- {prevStr}</span>
+                              ) : (
+                                <span>
+                                  <span className="text-slate-400 line-through">{prevStr}</span> →{' '}
+                                  <span className="text-slate-800">{nextStr}</span>
+                                </span>
+                              )}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
                   </div>
-                  <span className="shrink-0 text-[11px] text-slate-400">
-                    {new Date(log.created_at).toLocaleString('vi-VN')}
-                  </span>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

@@ -1,18 +1,14 @@
 import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { query } from '../database/index.js';
+import { getDatabasePool, query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
 import { brandingSchema, canonicalOrigin } from '../middleware/white-label.middleware.js';
-import {
-  buildInvitationUrl,
-  isGmailOAuthConfigured,
-  sendPartnerInvitationEmail,
-} from '../services/gmail.service.js';
 import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/telegramTransport.js';
 import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
+import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
 
 const router = Router();
 const INVITE_TTL_HOURS = 72;
@@ -84,11 +80,27 @@ router.put('/sites/:id', async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
+    const prevRes = await query<{ brand_key: string; origin: string | null; name: string; status: string; branding: Record<string, unknown> }>(
+      'SELECT brand_key, origin, name, status, branding FROM white_label_sites WHERE id = $1 LIMIT 1',
+      [req.params.id],
+    );
+    if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+    const prev = prevRes.rows[0];
+
     const result = await query(
       'UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *',
       [brand_key, origin, name, status === 'active', status, JSON.stringify(branding), req.params.id],
     );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+
+    const brandingFields = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {})]));
+    const changes = buildSiteChangeEntries(
+      { brand_key: prev.brand_key, origin: prev.origin, name: prev.name, status: prev.status, ...(prev.branding || {}) },
+      { brand_key, origin, name, status, ...(branding || {}) },
+      ['brand_key', 'origin', 'name', 'status', ...brandingFields],
+    );
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'site_updated', { changes });
+
     return res.json({ ok: true, data: result.rows[0] });
   } catch (err: any) {
     if (err.code === '23505') return res.status(409).json({ ok: false, error: err.constraint === 'white_label_sites_brand_key_key' ? 'brand_key_exists' : 'origin_exists' });
@@ -145,7 +157,6 @@ router.get('/sites/:id/managers', async (req, res, next) => {
         invitations: invitations.rows,
         members: members.rows,
         activityLogs: activityLogs.rows,
-        emailConfigured: isGmailOAuthConfigured(),
       },
     });
   } catch (err) { return next(err); }
@@ -195,20 +206,12 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', { email });
 
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
-    const delivery = await sendPartnerInvitationEmail({
-      to: email,
-      siteName: siteCheck.rows[0].name,
-      inviteUrl: buildInvitationUrl(invitePath),
-      expiresHours: INVITE_TTL_HOURS,
-    });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: delivery.status,
-        ...(delivery.status === 'failed' ? { emailError: delivery.error } : {}),
       },
     });
   } catch (err) { return next(err); }
@@ -256,20 +259,12 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_resent', { email });
 
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
-    const delivery = await sendPartnerInvitationEmail({
-      to: email,
-      siteName: existing.rows[0].site_name,
-      inviteUrl: buildInvitationUrl(invitePath),
-      expiresHours: INVITE_TTL_HOURS,
-    });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
         invitePath,
-        emailDelivery: delivery.status,
-        ...(delivery.status === 'failed' ? { emailError: delivery.error } : {}),
       },
     });
   } catch (err) { return next(err); }
@@ -409,6 +404,81 @@ router.post('/sites/:id/members/:memberId/restore', async (req, res, next) => {
   } catch (err) { return next(err); }
 });
 
+router.delete('/sites/:id/members/:memberId', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id) || !/^[0-9a-f-]{36}$/i.test(req.params.memberId)) {
+    return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
+  }
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query('BEGIN');
+    const memberRes = await client.query<{ id: string; user_id: string; status: string; email: string }>(
+      `SELECT m.id, m.user_id, m.status, u.email
+       FROM public.white_label_site_members m
+       JOIN public.users u ON u.id = m.user_id
+       WHERE m.id = $1 AND m.site_id = $2
+       FOR UPDATE OF m`,
+      [req.params.memberId, req.params.id],
+    );
+    if (!memberRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'member_not_found', message: 'Không tìm thấy đối tác này trên website.' });
+    }
+    const member = memberRes.rows[0];
+    if (member.status !== 'revoked') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        ok: false,
+        error: 'member_not_revoked',
+        message: 'Chỉ có thể xóa đối tác đã bị thu hồi quyền truy cập.',
+      });
+    }
+
+    await client.query(
+      `DELETE FROM public.white_label_site_members WHERE id = $1 AND site_id = $2`,
+      [member.id, req.params.id],
+    );
+
+    if (member.email) {
+      await client.query(
+        `UPDATE public.white_label_invitations
+         SET status = 'revoked', revoked_at = now()
+         WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
+        [req.params.id, member.email.toLowerCase()],
+      );
+    }
+
+    const otherActive = await client.query(
+      `SELECT 1 FROM public.white_label_site_members WHERE user_id = $1 AND status = 'active' LIMIT 1`,
+      [member.user_id],
+    );
+    if (!otherActive.rows.length) {
+      await client.query(
+        `UPDATE public.users SET disabled = true WHERE id = $1 AND role = 'partner'`,
+        [member.user_id],
+      );
+    }
+
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_deleted', $4::jsonb)`,
+      [
+        req.params.id,
+        req.user?.id || null,
+        req.user?.email || null,
+        JSON.stringify({ email: member.email || '', memberId: member.id }),
+      ],
+    );
+
+    await client.query('COMMIT');
+    return res.json({ ok: true, data: { id: member.id, deleted: true, email: member.email } });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+
 const telegramConfigSchema = z.object({
   telegram_chat_id: z.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
   telegram_topic_id: z.number().int().min(2).max(2147483647).nullable().optional().default(null),
@@ -442,11 +512,13 @@ router.put('/sites/:id/telegram', async (req, res, next) => {
       id: string;
       telegram_chat_id: string | null;
       telegram_topic_id: number | null;
+      telegram_enabled: boolean;
+      telegram_copy_primary: boolean;
       telegram_confirmed_at: string | null;
       telegram_last_status: string | null;
       telegram_last_error: string | null;
     }>(
-      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_confirmed_at, telegram_last_status, telegram_last_error
+      `SELECT id, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_copy_primary, telegram_confirmed_at, telegram_last_status, telegram_last_error
        FROM public.white_label_sites
        WHERE id = $1
        LIMIT 1`,
@@ -501,11 +573,25 @@ router.put('/sites/:id/telegram', async (req, res, next) => {
       ],
     );
 
+    const changes = buildSiteChangeEntries(
+      {
+        telegram_chat_id: current.telegram_chat_id,
+        telegram_topic_id: current.telegram_topic_id,
+        telegram_enabled: current.telegram_enabled,
+        telegram_copy_primary: current.telegram_copy_primary,
+      },
+      {
+        telegram_chat_id,
+        telegram_topic_id: nextTopicId,
+        telegram_enabled,
+        telegram_copy_primary,
+      },
+      ['telegram_chat_id', 'telegram_topic_id', 'telegram_enabled', 'telegram_copy_primary'],
+      { sensitiveFields: new Set(['telegram_chat_id', 'telegram_topic_id']) },
+    );
+
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_config_updated', {
-      enabled: telegram_enabled,
-      copyPrimary: telegram_copy_primary,
-      hasChatId: Boolean(telegram_chat_id),
-      hasTopicId: Boolean(nextTopicId),
+      changes,
     });
 
     return res.json({ ok: true, data: updatedRes.rows[0] });
@@ -595,7 +681,8 @@ router.post('/sites/:id/telegram/test', async (req, res, next) => {
         [targetChatId, targetTopicId ?? null, req.params.id],
       );
       await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_test_succeeded', {
-        hasTopicId: Boolean(targetTopicId),
+        chatId: maskTelegramValue(targetChatId),
+        topicId: maskTelegramValue(targetTopicId ?? null),
       });
       return res.json({ ok: true, data: { confirmed: true, site: updatedRes.rows[0] } });
     }
@@ -617,6 +704,8 @@ router.post('/sites/:id/telegram/test', async (req, res, next) => {
     );
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'telegram_test_failed', {
       errorCode: cleanErr,
+      chatId: maskTelegramValue(targetChatId),
+      topicId: maskTelegramValue(targetTopicId ?? null),
     });
 
     return res.status(400).json({
