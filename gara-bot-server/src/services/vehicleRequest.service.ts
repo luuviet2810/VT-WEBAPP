@@ -124,7 +124,7 @@ const fallbackMemoryBuckets = new Map<string, { count: number; expiresAtMs: numb
 
 /**
  * Xác định IP client cho endpoint công khai:
- * - Trên Render (hoặc khi bật PUBLIC_TRUST_PROXY_HOPS > 0), Render edge proxy luôn
+ * - Trên production (hoặc khi bật PUBLIC_TRUST_PROXY_HOPS > 0), edge proxy (Supabase Edge) luôn
  *   nối IP TCP thực vào CUỐI header X-Forwarded-For. Lấy từ cuối chuỗi (rightmost untrusted hop)
  *   giúp client KHÔNG thể giả mạo X-Forwarded-For để vượt rate limit.
  * - Trên localhost / kết nối trực tiếp không qua proxy (hops = 0), bỏ qua hoàn toàn
@@ -150,7 +150,7 @@ export function extractPublicClientIp(req: Request): string {
         .filter(Boolean);
 
       if (parts.length > 0) {
-        // Với 1 trusted proxy ở edge (Render), IP ngay trước proxy là phần tử cuối cùng
+        // Với 1 trusted proxy ở edge, IP ngay trước proxy là phần tử cuối cùng
         const idx = Math.max(0, parts.length - hops);
         return parts[idx] || socketIp;
       }

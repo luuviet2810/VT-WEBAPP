@@ -9,7 +9,7 @@ export default defineConfig(function (_a) {
     var apiUrl = process.env.VITE_API_URL || env.VITE_API_URL || '';
     if (isProdTarget) {
         // Trong mọi bản build production (kể cả build:public), nếu thiếu URL hoặc trỏ nhầm localhost
-        // thì ép buộc dùng URL Render chính thức (trừ khi DEV test build ép VITE_ALLOW_LOCAL_BUILD=true)
+        // thì ép buộc dùng URL Supabase Edge Function chính thức (trừ khi DEV test build ép VITE_ALLOW_LOCAL_BUILD=true)
         var allowLocalBuild = process.env.VITE_ALLOW_LOCAL_BUILD === 'true';
         if (!allowLocalBuild && (!apiUrl || apiUrl.includes('localhost') || apiUrl.includes('127.0.0.1'))) {
             apiUrl = PRODUCTION_API_URL;

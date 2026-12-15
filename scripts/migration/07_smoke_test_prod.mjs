@@ -1,17 +1,17 @@
 /**
  * VT AUTO — Stage 5 Production Smoke Test (Read-Only)
  *
- * Verifies production Render backend + Supabase PostgreSQL + Cloudflare R2 + Public Web
+ * Verifies production Supabase Edge Function (vtauto-api) + Supabase PostgreSQL + Cloudflare R2 + Public Web
  * after cutover, without creating, modifying, or deleting any production data or R2 object.
  *
  * Usage:
- *   BACKEND_URL="https://vt-webapp.onrender.com" \
+ *   BACKEND_URL="https://yagemqvxkgowmjemzxzo.supabase.co/functions/v1/vtauto-api" \
  *   ADMIN_EMAIL="..." ADMIN_PASSWORD="..." \
  *   STAFF_EMAIL="..." STAFF_PASSWORD="..." \
  *   node scripts/migration/07_smoke_test_prod.mjs
  */
 
-const BASE = (process.env.BACKEND_URL || 'https://vt-webapp.onrender.com').replace(/\/+$/, '');
+const BASE = (process.env.BACKEND_URL || 'https://yagemqvxkgowmjemzxzo.supabase.co/functions/v1/vtauto-api').replace(/\/+$/, '');
 
 async function req(path, opts = {}) {
   const res = await fetch(`${BASE}${path}`, opts);
