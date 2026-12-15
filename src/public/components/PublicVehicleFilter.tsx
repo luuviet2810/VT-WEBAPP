@@ -34,10 +34,13 @@ interface PublicVehicleFilterProps {
   totalCount: number
   selectedFuel?: QuickFuel
   onFuelChange?: (fuel: QuickFuel) => void
+  searchValue?: string
+  onSearchChange?: (value: string) => void
+  mobileSearchInHeader?: boolean
 }
 
 export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehicleFilterProps>(
-  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange }, ref) {
+  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, mobileSearchInHeader = false }, ref) {
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
@@ -75,7 +78,9 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     const totalSteps = steps.length - 1
 
     // State bộ lọc
-    const [searchInput, setSearchInput] = useState('')
+    const [localSearch, setLocalSearch] = useState('')
+    const searchInput = searchValue ?? localSearch
+    const setSearchInput = onSearchChange ?? setLocalSearch
     const [debouncedQuery, setDebouncedQuery] = useState('')
     const [selectedBrand, setSelectedBrand] = useState<string>('')
     const [selectedModel, setSelectedModel] = useState<string>('')
@@ -251,9 +256,9 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     return (
       <div className="mb-5 space-y-2.5">
         {/* THANH TÌM KIẾM CHÍNH + NÚT BẬT/TẮT BỘ LỌC */}
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${mobileSearchInHeader ? "justify-end md:justify-start" : ""}`}>
           {/* Ô TÌM KIẾM */}
-          <div className="relative flex-1">
+          <div className={`relative flex-1 ${mobileSearchInHeader ? "hidden md:block" : ""}`}>
             <Search
               size={18}
               className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
@@ -292,7 +297,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
             title="Bộ lọc nâng cao"
           >
             <SlidersHorizontal size={16} />
-            <span className="hidden sm:inline">Bộ lọc</span>
+            <span className={mobileSearchInHeader ? "inline" : "hidden sm:inline"}>Bộ lọc</span>
             {activeFilterCount > 0 && (
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#14243e] text-[10px] font-bold text-white">
                 {activeFilterCount}

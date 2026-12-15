@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { Car, RotateCcw } from 'lucide-react'
 import { getAllPublicImages, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
+import PublicHeader from '../components/PublicHeader'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatDay, formatKRW, fuelLabel } from '../format'
@@ -84,6 +85,7 @@ export default function Home() {
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
   const [hasActiveFilters, setHasActiveFilters] = useState(false)
   const [selectedFuel, setSelectedFuel] = useState<QuickFuel>('')
+  const [searchInput, setSearchInput] = useState('')
   const [images, setImages] = useState<PublicVehicleImage[]>([])
   const [loadError, setLoadError] = useState(false)
   const filterRef = useRef<PublicVehicleFilterRef>(null)
@@ -153,7 +155,10 @@ export default function Home() {
   const displayList = filteredVehicles ?? availableVehicles ?? []
 
   return (
-    <main id="top" className="bg-[#f5f7f9]">
+    <>
+    <div id="top" />
+    <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} />
+    <main className="bg-[#f5f7f9]">
       {/* BANNER */}
       {bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 
@@ -161,7 +166,7 @@ export default function Home() {
         {/* ======================================================== */}
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
-        <section id="available-vehicles" className="scroll-mt-28 md:scroll-mt-24">
+        <section id="available-vehicles" className="scroll-mt-36 md:scroll-mt-24">
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
           <PublicVehicleFilter
@@ -171,6 +176,9 @@ export default function Home() {
             totalCount={availableVehicles.length}
             selectedFuel={selectedFuel}
             onFuelChange={setSelectedFuel}
+            searchValue={searchInput}
+            onSearchChange={setSearchInput}
+            mobileSearchInHeader
           />
         )}
 
@@ -297,5 +305,6 @@ export default function Home() {
         )}
       </div>
     </main>
+    </>
   )
 }
