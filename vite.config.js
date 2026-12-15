@@ -3,8 +3,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(function (_a) {
     var command = _a.command, mode = _a.mode;
     var env = loadEnv(mode, process.cwd(), '');
-    // URL Backend Production chính thức trên Render
-    var PRODUCTION_API_URL = 'https://vt-webapp.onrender.com';
+    // Official production Supabase Edge Function API URL
+    var PRODUCTION_API_URL = 'https://yagemqvxkgowmjemzxzo.supabase.co/functions/v1/vtauto-api';
     var isProdTarget = command === 'build' || mode === 'production';
     var apiUrl = process.env.VITE_API_URL || env.VITE_API_URL || '';
     if (isProdTarget) {

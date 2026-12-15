@@ -1,5 +1,13 @@
 # CODING_RULES.md
 
+## Permanent invariant: one shared Customer application
+
+VT AUTO and every partner must use the same Customer deployment, routes, layouts, components, styles, vehicle cards, filters, detail pages, galleries, responsive behavior and business logic. Never create partner-specific frontend copies, templates or duplicated UI. Changes to the shared Customer application must reach all brands through the same deployment.
+
+Only brand name, logo, slogan, favicon, contacts, social links, domain, SEO metadata and optional brand colors may vary by configuration. Feature restrictions may vary only when needed for security. Inventory, prices, specifications, options, visibility, status, image URLs and galleries must remain shared; never duplicate vehicle records or images. Signed URLs may change between requests while referring to the same underlying image.
+
+Keep T-auto a private draft without a domain until separately approved. An Origin header is not authentication; do not describe origin filtering as tenant isolation. Preserve saved branding data during routine rollback. See `docs/PROJECT_CONTEXT.md` and `docs/white-label-rollout.md`.
+
 ## 1. Naming conventions
 
 - **Components**: PascalCase file and component names. Example: `VehicleList.tsx`, `CheckSheetForm.tsx`

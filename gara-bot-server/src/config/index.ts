@@ -33,7 +33,7 @@ export const config = {
   database: {
     url: process.env.VT_DB_URL || process.env.DATABASE_URL || '',
     urlUnpooled: process.env.DATABASE_URL_UNPOOLED || '',
-    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (process.env.EDGE_RUNTIME === 'true' ? 3 : 10)),
+    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (isEdgeRuntime ? 3 : 10)),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
     sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',

@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { SITE_CONFIG } from './contactConfig'
 import { createInitialCarRequestState } from './config/carCatalog'
 import {
   DEFAULT_WELCOME_POPUP_CONFIG,
@@ -9,7 +8,7 @@ import {
   trackCarRequestFunnelEvent,
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
-import { SiteSettingsProvider, useSiteSettings } from './SiteSettingsContext'
+import { SiteSettingsProvider, useBranding, useSiteSettings } from './SiteSettingsContext'
 import PublicFooter from './components/PublicFooter'
 import ContactBubble from './components/ContactBubble'
 import WelcomePopup from './components/WelcomePopup'
@@ -21,6 +20,18 @@ const CarRequestModal = lazy(() => import('./components/CarRequestModal'))
 
 function ScrollToTop() {
   const { pathname } = useLocation()
+  useLayoutEffect(() => {
+    // React Router links may drop the query; keep preview in public mode on reload.
+    try {
+      if (sessionStorage.getItem('whiteLabelPreviewToken') !== null) {
+        const url = new URL(window.location.href)
+        if (url.searchParams.get('mode') !== 'public') {
+          url.searchParams.set('mode', 'public')
+          history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+        }
+      }
+    } catch { /* storage unavailable */ }
+  }, [pathname])
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
@@ -42,6 +53,7 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
+  const { name, tagline, slogan, faviconUrl, primaryColor, socialTitle, socialDescription, socialImageUrl } = useBranding()
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -57,8 +69,43 @@ function PublicAppShell() {
   requestModalOpenRef.current = requestModalOpen
 
   useEffect(() => {
-    document.title = `${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`
-  }, [])
+    const effectiveTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')
+    const effectiveDescription = socialDescription || slogan
+    document.title = effectiveTitle
+    const nodes: HTMLElement[] = []
+    if (effectiveDescription) {
+      const description = document.createElement('meta')
+      description.name = 'description'
+      description.content = effectiveDescription
+      document.head.appendChild(description)
+      nodes.push(description)
+    }
+    const meta = (property: string, content: string) => {
+      if (!content) return
+      const node = document.createElement('meta')
+      node.setAttribute('property', property)
+      node.content = content
+      document.head.appendChild(node)
+      nodes.push(node)
+    }
+    meta('og:title', effectiveTitle)
+    meta('og:description', effectiveDescription)
+    meta('og:image', socialImageUrl)
+    if (faviconUrl) {
+      const icon = document.createElement('link')
+      icon.rel = 'icon'
+      icon.href = faviconUrl
+      document.head.appendChild(icon)
+      nodes.push(icon)
+    }
+    if (primaryColor) {
+      const style = document.createElement('style')
+      style.textContent = `.text-brand-600 { color: ${primaryColor} } .bg-brand-600 { background-color: ${primaryColor} } .border-brand-600 { border-color: ${primaryColor} }`
+      document.head.appendChild(style)
+      nodes.push(style)
+    }
+    return () => nodes.forEach(node => node.remove())
+  }, [name, tagline, slogan, faviconUrl, primaryColor, socialTitle, socialDescription, socialImageUrl])
 
   useEffect(() => {
     if (!carRequestFeatureOn) {

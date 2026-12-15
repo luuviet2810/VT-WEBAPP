@@ -29,8 +29,6 @@ app.use(
   })
 );
 
-app.use(express.json());
-
 // Strip `/vtauto-api` prefix added by Supabase Edge Functions gateway
 app.use((req, _res, next) => {
   if (req.url === '/vtauto-api' || req.url.startsWith('/vtauto-api/')) {
@@ -38,6 +36,9 @@ app.use((req, _res, next) => {
   }
   next();
 });
+
+app.use('/api/public/vehicle-requests', express.json({ limit: '16kb' }));
+app.use(express.json());
 
 // Read-only Telegram queries use their own secret and sender checks.
 app.use(telegramQueryWebhook);

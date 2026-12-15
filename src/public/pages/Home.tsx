@@ -292,7 +292,7 @@ export default function Home() {
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-                Những mẫu xe đang chuẩn bị về VT AUTO. Liên hệ với chúng tôi để được tư vấn và cập nhật lịch xe về.
+                Những mẫu xe đang chuẩn bị về. Liên hệ với chúng tôi để được tư vấn và cập nhật lịch xe về.
               </p>
             </div>
 

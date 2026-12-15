@@ -1,5 +1,23 @@
 # PROJECT_CONTEXT.md
 
+## Customer architecture invariant
+
+VT AUTO and all partners use one shared Customer application and deployment: identical routes, layouts, components, styles, cards, filters, vehicle details, galleries, responsive design and business logic. Do not fork frontend code, create partner templates or duplicate UI. Changes to the main Customer application must propagate to all brands through that deployment.
+
+Only brand name, logo, slogan, favicon, contact information, social links, domain, SEO metadata and optional brand colors may differ via configuration. Security-driven feature restrictions are permitted. All brands share inventory, selling prices, specifications, options, visibility, status and underlying image URLs and galleries; do not duplicate vehicles or images. Short-lived signed image URLs can differ between requests for the same underlying image.
+
+T-auto remains a private draft with no domain until separately approved. An Origin header is not authentication and does not establish tenant isolation. Preserve branding data during routine rollback. Operational verification and deployment gates are in `docs/white-label-rollout.md`.
+
+## Active runtime architecture (verified)
+
+- **Frontend (2 existing Vercel projects, single codebase):** Both Admin (`admin-vtauto.vercel.app`) and Customer (`vtautocustomer.vercel.app`, built with `VITE_APP_MODE=public`) are served from the same Vite React SPA (`src/main.tsx` switches `App.tsx` vs `PublicApp.tsx`), calling `VITE_API_URL` REST endpoints via `src/services/api.client.ts`.
+- **Backend (Supabase Edge Runtime):** `gara-bot-server/src/edge.ts` is bundled by `scripts/build-edge-function.mjs` into `supabase/functions/vtauto-api/index.ts` (Deno 2 + Express 4 + `pg` + `@aws-sdk/client-s3`) and deployed to Supabase Edge Functions (`vtauto-api`, `--no-verify-jwt`).
+- **Authentication:** Custom JWT (`vtauto_auth_token` in `localStorage`) issued by `/api/auth/login` and verified by `authenticateJwt`. `@supabase/supabase-js` is decoupled (`src/lib/supabase.ts` is a no-op stub) and Supabase Auth is not used.
+- **Database & Storage:** Supabase PostgreSQL (`VT_DB_URL` / `DATABASE_URL` in Edge Function secrets, Data API OFF, RLS enabled) and Cloudflare R2 (`vehicle-images`, `vehicle-documents`, `checksheet-photos`, plus `branding/<uuid>.<ext>` in `vehicle-images`).
+- **Legacy Render / Neon files:** `render.yaml`, `neon.ts`, and `gara-bot-server/src/index.ts` remain in the repo as historical/local-dev artifacts; production traffic runs on Supabase Edge Functions, not Render or Neon.
+
+> Historical note: much of the remainder of this document (Sections 1–11) describes an earlier client-only Supabase prototype; verify current implementation and deployment settings before relying on it.
+
 ## 1. Project overview
 
 **Project name**: gara-manager  

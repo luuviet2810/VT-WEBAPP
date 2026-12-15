@@ -13,6 +13,8 @@ interface AuthState {
   currentUser: AuthProfile | null
   isAuthenticated: boolean
   authLoading: boolean
+  authError: string | null
+  sessionExpired: boolean
 
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
   logout: () => Promise<void>
@@ -25,10 +27,13 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   currentUser: null,
   isAuthenticated: false,
   authLoading: true,
+  authError: null,
+  sessionExpired: false,
 
   initializeAuth: async () => {
     if (authInitialized) return
     authInitialized = true
+    set({ authLoading: true, authError: null })
 
     console.log('[AuthStore] initializeAuth — kiểm tra phiên làm việc từ Express Backend API...')
 
@@ -63,11 +68,12 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         }
       } else {
         console.log('[AuthStore] initializeAuth — Token không hợp lệ hoặc đã hết hạn, kết thúc session')
-        set({ currentUser: null, isAuthenticated: false, authLoading: false })
+        set({ currentUser: null, isAuthenticated: false, authLoading: false, authError: null, sessionExpired: true })
       }
     } catch (err) {
       console.error('[AuthStore] initializeAuth — Lỗi khi kết nối xác thực:', err)
-      set({ currentUser: null, isAuthenticated: false, authLoading: false })
+      authInitialized = false
+      set({ currentUser: null, isAuthenticated: false, authLoading: false, authError: err instanceof Error ? err.message : 'Không thể xác minh phiên làm việc. Vui lòng thử lại.' })
     }
   },
 
@@ -77,7 +83,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
     if (result.ok) {
       console.log('[AuthStore] Đăng nhập thành công:', result.user.email, 'Role:', result.user.role)
-      set({ currentUser: result.user, isAuthenticated: true, authLoading: false })
+      set({ currentUser: result.user, isAuthenticated: true, authLoading: false, authError: null })
 
       // Đồng bộ thông tin người dùng hiện tại vào useStore
       useStore.getState().setCurrentEmployee(result.user.id)
@@ -91,11 +97,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       } catch {}
 
       // Tải dữ liệu nghiệp vụ ngay khi đăng nhập thành công
-      try {
-        await initializeStore()
-      } catch (dataErr) {
+      void initializeStore().catch((dataErr) => {
         console.error('[AuthStore] Lỗi khi nạp dữ liệu sau đăng nhập:', dataErr)
-      }
+      })
 
       return { success: true }
     }

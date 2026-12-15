@@ -23,7 +23,7 @@ export default defineConfig({
     // Unauthenticated — runs auth and smoke tests
     {
       name: 'unauthenticated',
-      testMatch: /auth\.spec\.ts|smoke\.spec\.ts/,
+      testMatch: /auth\.spec\.ts|smoke\.spec\.ts|stability\.auth\.spec\.ts/,
     },
     // Auth setup — generates shared storageState
     {

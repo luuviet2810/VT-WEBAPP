@@ -4,8 +4,8 @@ import react from '@vitejs/plugin-react'
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
-  // URL Backend Production chính thức trên Render
-  const PRODUCTION_API_URL = 'https://vt-webapp.onrender.com'
+  // Official production Supabase Edge Function API URL
+  const PRODUCTION_API_URL = 'https://yagemqvxkgowmjemzxzo.supabase.co/functions/v1/vtauto-api'
   const isProdTarget = command === 'build' || mode === 'production'
 
   let apiUrl = process.env.VITE_API_URL || env.VITE_API_URL || ''

@@ -1,8 +1,27 @@
 import { useEffect, useState } from 'react'
-import { VTLogo } from '../../components/VTLogo'
 import { Menu, Phone, Search, X } from 'lucide-react'
-import { SITE_CONFIG, PUBLIC_FINANCING_ENABLED } from '../contactConfig'
-import { useSiteSettings } from '../SiteSettingsContext'
+import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
+import { useBranding, useSiteSettings } from '../SiteSettingsContext'
+
+export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }) {
+  const { name, tagline, slogan, logoUrl } = useBranding()
+  const subtitle = tagline || slogan
+  if (logoUrl) {
+    return (
+      <img
+        src={logoUrl}
+        alt={subtitle ? `${name} — ${subtitle}` : name}
+        className={`${className} max-w-full object-contain`}
+      />
+    )
+  }
+  return (
+    <div className="text-center">
+      <div className="text-xl font-bold text-[#14243e]">{name}</div>
+      {subtitle && <div className="text-xs text-slate-500">{subtitle}</div>}
+    </div>
+  )
+}
 
 interface Props {
   searchInput: string
@@ -11,6 +30,7 @@ interface Props {
 
 export default function PublicHeader({ searchInput, onSearchChange }: Props) {
   const s = useSiteSettings()
+  const { name } = useBranding()
   const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
@@ -32,45 +52,101 @@ export default function PublicHeader({ searchInput, onSearchChange }: Props) {
       {/* Mobile: logo ở giữa, thanh công cụ navy giống mẫu. */}
       <div className="md:hidden">
         <div className="flex min-h-[58px] items-center justify-center px-4 py-2">
-          <a href="#top" aria-label="VT AUTO — Trang chủ" onClick={() => setMenuOpen(false)}>
-            <VTLogo size="custom" className="h-10 w-auto" priority alt={`${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`} />
+          <a href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
+            <PublicLogo className="h-10 w-auto" />
           </a>
         </div>
         <div className="relative flex items-center gap-3 bg-[#14243e] px-3 py-2">
-          <button type="button" aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'} aria-expanded={menuOpen} aria-controls="vt-mobile-menu"
-            onClick={() => setMenuOpen(v => !v)}
-            className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-lg border border-white/30 text-white">
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}
+            aria-expanded={menuOpen}
+            aria-controls="vt-mobile-menu"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-lg border border-white/30 text-white"
+          >
             {menuOpen ? <X size={23} /> : <Menu size={23} />}
           </button>
-          <form role="search" className="flex h-11 min-w-0 flex-1 items-center rounded-full bg-white pl-4 pr-1"
-            onSubmit={e => { e.preventDefault(); showResults() }}>
-            <input type="search" aria-label="Tìm kiếm xe" placeholder="Tìm tên xe, hãng xe, dòng xe..." value={searchInput}
-              onChange={e => onSearchChange(e.target.value)}
-              className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[#14243e] placeholder:text-sm placeholder:text-slate-500 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none" />
-            {searchInput && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => onSearchChange('')} className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500"><X size={17} /></button>}
-            <button type="submit" aria-label="Tìm xe" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#14243e]"><Search size={20} /></button>
+          <form
+            role="search"
+            className="flex h-11 min-w-0 flex-1 items-center rounded-full bg-white pl-4 pr-1"
+            onSubmit={(e) => {
+              e.preventDefault()
+              showResults()
+            }}
+          >
+            <input
+              type="search"
+              aria-label="Tìm kiếm xe"
+              placeholder="Tìm tên xe, hãng xe, dòng xe..."
+              value={searchInput}
+              onChange={(e) => onSearchChange(e.target.value)}
+              className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[#14243e] placeholder:text-sm placeholder:text-slate-500 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="Xóa tìm kiếm"
+                onClick={() => onSearchChange('')}
+                className="flex h-10 w-8 shrink-0 items-center justify-center text-slate-500"
+              >
+                <X size={17} />
+              </button>
+            )}
+            <button
+              type="submit"
+              aria-label="Tìm xe"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#14243e]"
+            >
+              <Search size={20} />
+            </button>
           </form>
           {menuOpen && (
-            <nav id="vt-mobile-menu" aria-label="Menu mobile" className="absolute inset-x-0 top-full z-50 divide-y divide-slate-100 border-b border-slate-200 bg-white px-4 text-sm font-semibold shadow-lg">
-              <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">Danh sách xe</a>
-              {PUBLIC_FINANCING_ENABLED && (<span aria-disabled="true" className="flex min-h-12 items-center justify-between gap-2 text-slate-500">Kiểm tra trả góp <span className="text-xs font-normal">Sắp ra mắt</span></span>)}
-              <a href="#vt-footer" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">Thông tin liên hệ</a>
-              {s.phoneRaw && s.phoneDisplay && <a href={`tel:${s.phoneRaw}`} className="flex min-h-12 items-center gap-2"><Phone size={17} /> {s.phoneDisplay}</a>}
+            <nav
+              id="vt-mobile-menu"
+              aria-label="Menu mobile"
+              className="absolute inset-x-0 top-full z-50 divide-y divide-slate-100 border-b border-slate-200 bg-white px-4 text-sm font-semibold shadow-lg"
+            >
+              <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
+                Danh sách xe
+              </a>
+              {PUBLIC_FINANCING_ENABLED && (
+                <span aria-disabled="true" className="flex min-h-12 items-center justify-between gap-2 text-slate-500">
+                  Kiểm tra trả góp <span className="text-xs font-normal">Sắp ra mắt</span>
+                </span>
+              )}
+              <a href="#vt-footer" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
+                Thông tin liên hệ
+              </a>
+              {s.phoneRaw && s.phoneDisplay && (
+                <a href={`tel:${s.phoneRaw}`} className="flex min-h-12 items-center gap-2">
+                  <Phone size={17} /> {s.phoneDisplay}
+                </a>
+              )}
             </nav>
           )}
         </div>
       </div>
       {/* Desktop giữ nguyên điều hướng đã duyệt. */}
       <div className="mx-auto hidden max-w-7xl items-center justify-between gap-4 px-6 py-3 md:flex">
-        <a href="#top" aria-label="VT AUTO — Trang chủ" className="shrink-0">
-          <VTLogo size="custom" align="left" className="h-14 w-auto" priority alt={`${SITE_CONFIG.name} — ${SITE_CONFIG.tagline}`} />
+        <a href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
+          <PublicLogo className="h-14 w-auto" />
         </a>
         <nav aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-          <a href="#available-vehicles" className="flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">Danh sách xe</a>
-          {PUBLIC_FINANCING_ENABLED && (<span aria-disabled="true" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-slate-500">Kiểm tra trả góp <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium">Sắp ra mắt</span></span>)}
+          <a href="#available-vehicles" className="flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">
+            Danh sách xe
+          </a>
+          {PUBLIC_FINANCING_ENABLED && (
+            <span aria-disabled="true" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-slate-500">
+              Kiểm tra trả góp <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium">Sắp ra mắt</span>
+            </span>
+          )}
         </nav>
         {s.phoneRaw && s.phoneDisplay && (
-          <a href={`tel:${s.phoneRaw}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14243e] px-4 py-2 text-sm font-semibold text-white">
+          <a
+            href={`tel:${s.phoneRaw}`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14243e] px-4 py-2 text-sm font-semibold text-white"
+          >
             <Phone size={15} className="shrink-0" /> {s.phoneDisplay}
           </a>
         )}

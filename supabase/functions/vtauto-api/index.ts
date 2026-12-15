@@ -21,18 +21,18 @@ async function sendTaskNotification(chatId, title, body, _buttons) {
   if (!token) {
     return { ok: false, error: "telegram_bot_token_not_configured" };
   }
-  const text = `${title}
+  const text2 = `${title}
 
 ${body}`;
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text })
+    body: JSON.stringify({ chat_id: chatId, text: text2 })
   });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, messageId: data?.result?.message_id };
 }
-async function sendCallbackAnswer(callbackQueryId, text) {
+async function sendCallbackAnswer(callbackQueryId, text2) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
     return { ok: false, error: "telegram_bot_token_not_configured" };
@@ -40,7 +40,7 @@ async function sendCallbackAnswer(callbackQueryId, text) {
   const res = await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ callback_query_id: callbackQueryId, text })
+    body: JSON.stringify({ callback_query_id: callbackQueryId, text: text2 })
   });
   return { ok: res.ok };
 }
@@ -54,7 +54,7 @@ import express from "npm:express@4.21.2";
 import cors from "npm:cors@2.8.5";
 
 // gara-bot-server/src/routes/index.ts
-import { Router as Router16 } from "npm:express@4.21.2";
+import { Router as Router19 } from "npm:express@4.21.2";
 
 // gara-bot-server/src/routes/health.routes.ts
 import { Router } from "npm:express@4.21.2";
@@ -98,7 +98,7 @@ var config = {
   database: {
     url: process.env.VT_DB_URL || process.env.DATABASE_URL || "",
     urlUnpooled: process.env.DATABASE_URL_UNPOOLED || "",
-    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (process.env.EDGE_RUNTIME === "true" ? 3 : 10)),
+    maxConnections: Number(process.env.DB_MAX_CONNECTIONS || (isEdgeRuntime ? 3 : 10)),
     idleTimeoutMillis: 3e4,
     connectionTimeoutMillis: 5e3,
     sslRejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== "false",
@@ -192,9 +192,9 @@ function getDatabasePool() {
   }
   return pool;
 }
-async function query(text, params) {
+async function query(text2, params) {
   const p = getDatabasePool();
-  return p.query(text, params);
+  return p.query(text2, params);
 }
 async function checkDatabaseHealth() {
   const startTime = Date.now();
@@ -433,37 +433,37 @@ async function checkR2Health() {
 async function generatePresignedUploadUrl(bucketType, key, contentType, customMetadata, expiresInSeconds) {
   const client = getR2Client();
   const bucket = resolveBucketName(bucketType);
-  const expiresIn = expiresInSeconds || config.r2.presignedUrlExpiresIn;
+  const expiresIn2 = expiresInSeconds || config.r2.presignedUrlExpiresIn;
   const command = new PutObjectCommand({
     Bucket: bucket,
     Key: key,
     ContentType: contentType || "application/octet-stream",
     Metadata: customMetadata
   });
-  const url = await getSignedUrl(client, command, { expiresIn });
+  const url = await getSignedUrl(client, command, { expiresIn: expiresIn2 });
   return {
     url,
     key,
     bucket,
     bucketType,
-    expiresInSeconds: expiresIn
+    expiresInSeconds: expiresIn2
   };
 }
 async function generatePresignedDownloadUrl(bucketType, key, expiresInSeconds) {
   const client = getR2Client();
   const bucket = resolveBucketName(bucketType);
-  const expiresIn = expiresInSeconds || config.r2.presignedUrlExpiresIn;
+  const expiresIn2 = expiresInSeconds || config.r2.presignedUrlExpiresIn;
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: key
   });
-  const url = await getSignedUrl(client, command, { expiresIn });
+  const url = await getSignedUrl(client, command, { expiresIn: expiresIn2 });
   return {
     url,
     key,
     bucket,
     bucketType,
-    expiresInSeconds: expiresIn
+    expiresInSeconds: expiresIn2
   };
 }
 async function headObject(bucketType, key) {
@@ -2221,8 +2221,8 @@ function resolveSilentDelivery(eventType, settings, now = /* @__PURE__ */ new Da
 }
 
 // gara-bot-server/src/notifications/telegramTransport.ts
-function sanitizeTelegramError(raw, secretToken) {
-  let msg = String(raw ?? "unknown_error").trim();
+function sanitizeTelegramError(raw2, secretToken) {
+  let msg = String(raw2 ?? "unknown_error").trim();
   if (secretToken && secretToken.length >= 6) {
     msg = msg.split(secretToken).join("[REDACTED]");
   }
@@ -6311,9 +6311,9 @@ async function getLinked() {
   }));
   return linked;
 }
-async function testMessage(chatId, text = "\u{1F9EA} Tin nh\u1EAFn test t\u1EEB gara-bot-server") {
+async function testMessage(chatId, text2 = "\u{1F9EA} Tin nh\u1EAFn test t\u1EEB gara-bot-server") {
   const { bot } = await Promise.resolve().then(() => (init_bot_edge(), bot_edge_exports));
-  await bot.telegram.sendMessage(chatId, text);
+  await bot.telegram.sendMessage(chatId, text2);
   return { ok: true };
 }
 
@@ -6388,11 +6388,11 @@ router13.post("/notify", async (req, res) => {
 });
 router13.post("/answer", async (req, res) => {
   try {
-    const { callbackQueryId, text } = req.body ?? {};
+    const { callbackQueryId, text: text2 } = req.body ?? {};
     if (!callbackQueryId) {
       return res.status(400).json({ ok: false, error: "missing_callback_query_id" });
     }
-    await sendCallbackAnswer(callbackQueryId, text);
+    await sendCallbackAnswer(callbackQueryId, text2);
     res.json({ ok: true });
   } catch (err) {
     console.error("[api] answer failed", err);
@@ -7982,11 +7982,11 @@ function escapeTelegramHtml(value) {
   return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 function extractPlateLast4(plate2) {
-  const raw = String(plate2 ?? "").trim();
-  if (!raw) return "";
-  const digits = raw.replace(/\D/g, "");
+  const raw2 = String(plate2 ?? "").trim();
+  if (!raw2) return "";
+  const digits = raw2.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
-  return raw.slice(-4);
+  return raw2.slice(-4);
 }
 function formatVehicleShortName(model, plate2, fallbackLabel) {
   const m = String(model ?? "").trim();
@@ -8345,15 +8345,15 @@ var TopicRoutingError = class extends Error {
     this.code = code;
   }
 };
-function parseStrictPositiveTopicId(raw) {
-  if (!raw || !/^\d+$/.test(raw.trim())) return 0;
-  const parsed = Number(raw.trim());
+function parseStrictPositiveTopicId(raw2) {
+  if (!raw2 || !/^\d+$/.test(raw2.trim())) return 0;
+  const parsed = Number(raw2.trim());
   if (!Number.isSafeInteger(parsed) || parsed <= 1) return 0;
   return parsed;
 }
-function parseStrictGroupChatId(raw) {
-  if (!raw || !/^-\d+$/.test(raw.trim())) return 0;
-  const parsed = Number(raw.trim());
+function parseStrictGroupChatId(raw2) {
+  if (!raw2 || !/^-\d+$/.test(raw2.trim())) return 0;
+  const parsed = Number(raw2.trim());
   if (!Number.isSafeInteger(parsed) || parsed >= 0) return 0;
   return parsed;
 }
@@ -8957,6 +8957,125 @@ async function postPublicVehicleRequest(req, res) {
   }
 }
 
+// gara-bot-server/src/middleware/white-label.middleware.ts
+import { z as z4 } from "npm:zod@4.6.7";
+import jwt3 from "npm:jsonwebtoken@9.0.2";
+var text = (max) => z4.string().max(max);
+var webUrl = z4.string().max(2048).refine((value) => {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+});
+var brandingFields = {
+  siteName: text(120),
+  tagline: text(250),
+  slogan: text(250),
+  logoUrl: webUrl,
+  faviconUrl: webUrl,
+  primaryColor: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/),
+  socialTitle: text(200),
+  socialDescription: text(500),
+  socialImageUrl: webUrl,
+  address1: text(300),
+  address2: text(300),
+  phoneDisplay: text(80),
+  phoneRaw: z4.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
+  kakaoUrl: webUrl,
+  zaloUrl: webUrl,
+  tiktokUrl: webUrl,
+  tiktokDisplay: text(120),
+  facebookUrl: webUrl,
+  messengerUrl: webUrl
+};
+var brandingSchema = z4.object(brandingFields).partial().strict();
+function publicBranding(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const source = value;
+  const result = {};
+  for (const [key, schema] of Object.entries(brandingFields)) {
+    const parsed = schema.safeParse(source[key]);
+    if (parsed.success) result[key] = parsed.data;
+  }
+  return result;
+}
+function canonicalOrigin(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.hostname.includes("*") && url.origin === value ? value : null;
+  } catch {
+    return null;
+  }
+}
+async function findEnabledSite(origin) {
+  const result = await query(
+    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = $1 AND enabled = true LIMIT 1",
+    [origin]
+  );
+  return result.rows[0] || null;
+}
+async function requirePublicSite(req, res, next) {
+  res.vary("Origin");
+  res.setHeader("Cache-Control", "no-store");
+  const origin = canonicalOrigin(req.get("Origin") ?? req.query?.origin);
+  if (!origin) return res.status(403).json({ ok: false, error: "unknown_origin" });
+  try {
+    const site = await findEnabledSite(origin);
+    if (!site) return res.status(403).json({ ok: false, error: "unknown_origin" });
+    req.whiteLabelSite = site;
+    return next();
+  } catch {
+    return res.status(503).json({ ok: false, error: "site_unavailable" });
+  }
+}
+function rejectPreviewCredentials(req, res, next) {
+  const match = /^\s*Bearer\s+(\S+)\s*$/i.exec(req.get("Authorization") || "");
+  const payload = match && jwt3.decode(match[1]);
+  if (payload && typeof payload !== "string" && payload.scope === "white-label-preview") {
+    return res.status(403).json({ ok: false, error: "preview_write_forbidden" });
+  }
+  return next();
+}
+var DEFAULT_LEGACY_ORIGINS = [
+  "https://vtautocustomer.vercel.app",
+  "https://admin-vtauto.vercel.app"
+];
+function isAllowedLegacyRequestOrigin(originHeader) {
+  if (!originHeader) return true;
+  const normalized = canonicalOrigin(originHeader);
+  if (!normalized) return false;
+  const allowed = new Set(DEFAULT_LEGACY_ORIGINS);
+  for (const candidate of [
+    config.cors.frontendUrl,
+    process.env.VT_LEGACY_PUBLIC_ORIGIN,
+    process.env.VITE_LEGACY_PUBLIC_ORIGIN
+  ]) {
+    const c = canonicalOrigin(candidate);
+    if (c) allowed.add(c);
+  }
+  if (allowed.has(normalized)) return true;
+  if (config.env !== "production") {
+    try {
+      const u = new URL(normalized);
+      if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function requireLegacyVehicleRequestOrigin(req, res, next) {
+  const originHeader = req.get("Origin");
+  if (!isAllowedLegacyRequestOrigin(originHeader)) {
+    return res.status(403).json({ ok: false, error: "vehicle_requests_origin_forbidden" });
+  }
+  return next();
+}
+
 // gara-bot-server/src/routes/public.routes.ts
 var router14 = Router14();
 router14.get("/vehicles", getPublicVehicles);
@@ -8965,40 +9084,41 @@ router14.get("/images", getAllPublicImages);
 router14.get("/vehicles/:id/images", getPublicVehicleImages);
 router14.get("/settings", getPublicSettings);
 router14.get("/options", getPublicOptionDefs);
-router14.post("/vehicle-requests", postPublicVehicleRequest);
+router14.get("/branding", requirePublicSite, (req, res) => res.json({ ok: true, data: { ...req.whiteLabelSite, branding: publicBranding(req.whiteLabelSite?.branding) } }));
+router14.post("/vehicle-requests", rejectPreviewCredentials, requireLegacyVehicleRequestOrigin, postPublicVehicleRequest);
 var public_routes_default = router14;
 
 // gara-bot-server/src/routes/vehicleRequests.routes.ts
 import { Router as Router15 } from "npm:express@4.21.2";
 
 // gara-bot-server/src/controllers/vehicleRequests.controller.ts
-import { z as z4, ZodError as ZodError3 } from "npm:zod@4.6.7";
+import { z as z5, ZodError as ZodError3 } from "npm:zod@4.6.7";
 var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function assertValidUuid(id) {
   if (!uuidRegex.test(id)) {
     throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
   }
 }
-var listQuerySchema = z4.object({
-  page: z4.coerce.number().int().min(1).max(1e3).optional().default(1),
-  limit: z4.coerce.number().int().min(1).max(50).optional().default(20),
-  search: z4.string().trim().max(100).optional(),
-  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
-  brand: z4.string().trim().max(40).optional(),
-  model: z4.string().trim().max(60).optional(),
-  budgetMin: z4.coerce.number().int().min(0).max(1e8).optional(),
-  budgetMax: z4.coerce.number().int().min(0).max(1e8).optional(),
-  assignedTo: z4.string().trim().max(40).optional()
+var listQuerySchema = z5.object({
+  page: z5.coerce.number().int().min(1).max(1e3).optional().default(1),
+  limit: z5.coerce.number().int().min(1).max(50).optional().default(20),
+  search: z5.string().trim().max(100).optional(),
+  status: z5.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
+  brand: z5.string().trim().max(40).optional(),
+  model: z5.string().trim().max(60).optional(),
+  budgetMin: z5.coerce.number().int().min(0).max(1e8).optional(),
+  budgetMax: z5.coerce.number().int().min(0).max(1e8).optional(),
+  assignedTo: z5.string().trim().max(40).optional()
 });
-var updateStatusSchema = z4.object({
-  status: z4.enum(VEHICLE_REQUEST_STATUS_VALUES),
-  note: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
+var updateStatusSchema = z5.object({
+  status: z5.enum(VEHICLE_REQUEST_STATUS_VALUES),
+  note: z5.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
 });
-var assignSchema = z4.object({
-  assignedTo: z4.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
+var assignSchema = z5.object({
+  assignedTo: z5.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
 });
-var addNoteSchema = z4.object({
-  note: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
+var addNoteSchema = z5.object({
+  note: z5.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
 });
 function handleError(res, err, context) {
   if (err instanceof ZodError3) {
@@ -9120,24 +9240,180 @@ router15.patch("/:id/assign", patchRequestAssign);
 router15.post("/:id/notes", postRequestNote);
 var vehicleRequests_routes_default = router15;
 
-// gara-bot-server/src/routes/index.ts
+// gara-bot-server/src/routes/branding.routes.ts
+import { Router as Router16 } from "npm:express@4.21.2";
+import { z as z6 } from "npm:zod@4.6.7";
 var router16 = Router16();
-router16.use("/health", health_routes_default);
-router16.use("/api/public", public_routes_default);
-router16.use("/api/auth", auth_routes_default);
-router16.use("/api/storage", storage_routes_default);
-router16.use("/api/positions", positions_routes_default);
-router16.use("/api/vehicles", vehicles_routes_default);
-router16.use("/api/vehicle-options", vehicleOptions_routes_default);
-router16.use("/api/website-settings", websiteSettings_routes_default);
-router16.use("/api/checksheets", checksheets_routes_default);
-router16.use("/api/tasks", tasks_routes_default);
-router16.use("/api/employees", employees_routes_default);
-router16.use("/api/move-logs", move_logs_routes_default);
-router16.use("/api/attendance", attendance_routes_default);
-router16.use("/api/vehicle-requests", vehicleRequests_routes_default);
-router16.use("/api/telegram", telegram_routes_default);
-var routes_default = router16;
+var siteSchema = z6.object({
+  brand_key: z6.string().trim().min(1).max(120),
+  origin: z6.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
+  name: z6.string().trim().min(1).max(120),
+  enabled: z6.boolean().optional(),
+  status: z6.enum(["draft", "active", "disabled"]).optional(),
+  branding: brandingSchema
+}).strict().refine((site) => (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active")));
+router16.use(authenticateJwt, requireAdmin);
+router16.get("/sites", async (_req, res, next) => {
+  try {
+    const result = await query("SELECT * FROM white_label_sites ORDER BY id");
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ ok: true, data: result.rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites", async (req, res, next) => {
+  const parsed = siteSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: "invalid_site" });
+  const { brand_key, origin, name, branding } = parsed.data;
+  const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
+  try {
+    const result = await query("INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *", [brand_key, origin, name, status === "active", status, JSON.stringify(branding)]);
+    return res.status(201).json({ ok: true, data: result.rows[0] });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
+    return next(err);
+  }
+});
+router16.put("/sites/:id", async (req, res, next) => {
+  const parsed = siteSchema.safeParse(req.body);
+  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: "invalid_site" });
+  const { brand_key, origin, name, branding } = parsed.data;
+  const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
+  try {
+    const result = await query("UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *", [brand_key, origin, name, status === "active", status, JSON.stringify(branding), req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    return res.json({ ok: true, data: result.rows[0] });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
+    return next(err);
+  }
+});
+var branding_routes_default = router16;
+
+// gara-bot-server/src/routes/branding-assets.routes.ts
+import { Router as Router17, raw } from "npm:express@4.21.2";
+import { GetObjectCommand as GetObjectCommand2, PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
+import { randomUUID as randomUUID2 } from "node:crypto";
+var types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
+function detectBrandingImage(data) {
+  if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
+  if (data.length >= 3 && data[0] === 255 && data[1] === 216 && data[2] === 255) return "jpg";
+  if (data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+function createBrandingAssetsRouter(deps) {
+  const router20 = Router17();
+  router20.post("/", deps.authenticate, requireAdmin, raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "2mb" }), async (req, res, next) => {
+    if (!deps.configured()) return res.status(503).json({ ok: false, error: "storage_not_configured" });
+    if (!Buffer.isBuffer(req.body)) return res.status(400).json({ ok: false, error: "invalid_image" });
+    const ext = detectBrandingImage(req.body);
+    if (!ext || req.get("content-type") !== types[ext]) return res.status(400).json({ ok: false, error: "invalid_image" });
+    const key = `${randomUUID2()}.${ext}`;
+    try {
+      await deps.put(key, req.body, types[ext]);
+      return res.status(201).json({ ok: true, data: { path: `/api/branding-assets/${key}` } });
+    } catch (err) {
+      return next(err);
+    }
+  });
+  router20.get("/:key", async (req, res, next) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/.test(req.params.key)) return res.sendStatus(404);
+    try {
+      const bytes = await deps.get(req.params.key);
+      res.set({ "Content-Type": types[req.params.key.split(".").pop()], "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable", "Content-Security-Policy": "default-src 'none'; sandbox" });
+      if (!bytes) return res.sendStatus(404);
+      return res.send(Buffer.from(bytes));
+    } catch (err) {
+      if (err.name === "NoSuchKey" || err.$metadata?.httpStatusCode === 404) return res.sendStatus(404);
+      return next(err);
+    }
+  });
+  return router20;
+}
+var branding_assets_routes_default = createBrandingAssetsRouter({
+  authenticate: authenticateJwt,
+  configured: isR2Configured,
+  async put(key, body, type) {
+    await getR2Client().send(new PutObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}`, Body: body, ContentType: type }));
+  },
+  async get(key) {
+    const object = await getR2Client().send(new GetObjectCommand2({ Bucket: resolveBucketName("images"), Key: `branding/${key}` }));
+    return object.Body?.transformToByteArray();
+  }
+});
+
+// gara-bot-server/src/routes/preview.routes.ts
+import { Router as Router18 } from "npm:express@4.21.2";
+import { createHmac } from "node:crypto";
+import jwt4 from "npm:jsonwebtoken@9.0.2";
+var router17 = Router18();
+var expiresIn = 900;
+function previewSecret() {
+  const secret = config.jwt.secret;
+  return secret ? createHmac("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+}
+router17.use((_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+router17.post("/sites/:id/token", authenticateJwt, requireAdmin, async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: "invalid_site" });
+  const secret = previewSecret();
+  if (!secret) return res.status(503).json({ ok: false, error: "preview_unavailable" });
+  try {
+    const result = await query("SELECT id FROM white_label_sites WHERE id=$1", [req.params.id]);
+    if (!result.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const token = jwt4.sign({ siteId: req.params.id, scope: "white-label-preview" }, secret, { algorithm: "HS256", expiresIn, audience: "white-label-preview" });
+    return res.json({ ok: true, data: { token, expiresIn } });
+  } catch (err) {
+    return next(err);
+  }
+});
+router17.get("/branding", async (req, res, next) => {
+  const secret = previewSecret();
+  if (!secret) return res.status(503).json({ ok: false, error: "preview_unavailable" });
+  const match = /^Bearer ([^\s]+)$/.exec(req.get("Authorization") || "");
+  let siteId;
+  try {
+    const payload = jwt4.verify(match?.[1] || "", secret, { algorithms: ["HS256"], audience: "white-label-preview" });
+    if (typeof payload === "string" || payload.scope !== "white-label-preview" || typeof payload.siteId !== "string" || !/^[1-9]\d{0,17}$/.test(payload.siteId)) throw new Error("invalid");
+    siteId = payload.siteId;
+  } catch {
+    return res.status(401).json({ ok: false, error: "invalid_preview_token" });
+  }
+  try {
+    const result = await query("SELECT id, name, branding FROM white_label_sites WHERE id=$1", [siteId]);
+    const site = result.rows[0];
+    if (!site) return res.status(404).json({ ok: false, error: "not_found" });
+    return res.json({ ok: true, data: { id: site.id, name: site.name, branding: publicBranding(site.branding), preview: true } });
+  } catch (err) {
+    return next(err);
+  }
+});
+var preview_routes_default = router17;
+
+// gara-bot-server/src/routes/index.ts
+var router18 = Router19();
+router18.use("/health", health_routes_default);
+router18.use("/api/public", public_routes_default);
+router18.use("/api/branding", branding_routes_default);
+router18.use("/api/branding-assets", branding_assets_routes_default);
+router18.use("/api/preview", preview_routes_default);
+router18.use("/api/auth", auth_routes_default);
+router18.use("/api/storage", storage_routes_default);
+router18.use("/api/positions", positions_routes_default);
+router18.use("/api/vehicles", vehicles_routes_default);
+router18.use("/api/vehicle-options", vehicleOptions_routes_default);
+router18.use("/api/website-settings", websiteSettings_routes_default);
+router18.use("/api/checksheets", checksheets_routes_default);
+router18.use("/api/tasks", tasks_routes_default);
+router18.use("/api/employees", employees_routes_default);
+router18.use("/api/move-logs", move_logs_routes_default);
+router18.use("/api/attendance", attendance_routes_default);
+router18.use("/api/vehicle-requests", vehicleRequests_routes_default);
+router18.use("/api/telegram", telegram_routes_default);
+var routes_default = router18;
 
 // gara-bot-server/src/middleware/error.middleware.ts
 function errorHandler(err, req, res, next) {
@@ -9377,9 +9653,9 @@ async function runScheduledNotificationProducers(options = {}) {
 }
 
 // gara-bot-server/src/telegram/queryWebhook.ts
-import { Router as Router17 } from "npm:express@4.21.2";
+import { Router as Router20 } from "npm:express@4.21.2";
 import { timingSafeEqual } from "node:crypto";
-var router17 = Router17();
+var router19 = Router20();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
 var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function displayDate(v) {
@@ -9395,13 +9671,13 @@ function plate(v) {
 function adminLink(id) {
   return { text: "M\u1EDF h\u1ED3 s\u01A1 xe", url: `${(env("ADMIN_WEB_URL") || "https://admin-vtauto.vercel.app").replace(/\/$/, "")}/xe/${encodeURIComponent(id)}` };
 }
-function parseIntent(text) {
-  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
-  const plateMatch = text.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
+function parseIntent(text2) {
+  const normalized = text2.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase();
+  const plateMatch = text2.toUpperCase().match(/(?:^|\s)(\d{2,3}[A-Z가-힣]{1,3}[- .]?\d{2,5}(?:[. -]\d{2,3})?)(?=$|\s|[?!,])/u)?.[1];
   if (plateMatch) return { type: "vehicle", plate: plateMatch.replace(/[^A-Z0-9가-힣]/gu, "") };
   const suffix = normalized.match(/(?:^|\D)(\d{4})(?!\d)/)?.[1];
   const explicitList = /\b(?:xe nao|danh sach|nhung xe|cac xe|xe sap het|xe qua han|xe het han|xe da het han)\b/.test(normalized);
-  const afterXe = text.match(/\bxe\s+([^?!,.]+)/i)?.[1]?.trim();
+  const afterXe = text2.match(/\bxe\s+([^?!,.]+)/i)?.[1]?.trim();
   const vehicleName = afterXe?.replace(/\b\d{4}\b/g, "").replace(/\s+/g, " ").trim();
   const usableName = vehicleName && !/^(?:nào|nao|đã|da|đang|dang|sắp|sap|hết|het|quá|qua|có|co)\b/i.test(vehicleName) ? vehicleName : void 0;
   if (suffix) return { type: "vehicle_suffix", suffix, ...usableName ? { name: usableName } : {} };
@@ -9409,14 +9685,14 @@ function parseIntent(text) {
   const period = /qua han|het han|da het|expired/.test(normalized) && !/sap het han/.test(normalized) ? "expired" : "upcoming";
   const all = /tat ca trang thai|bao gom xe da ban|ca xe da ban/.test(normalized);
   if (explicitList && /dang kiem|dang ky/.test(normalized)) return { type: "expiry", column: "registration_expiry_date", period, all };
-  if (explicitList && (/song nung/.test(normalized) || text.includes("\uC131\uB2A5"))) return { type: "expiry", column: "song_nung_expiry_date", period, all };
+  if (explicitList && (/song nung/.test(normalized) || text2.includes("\uC131\uB2A5"))) return { type: "expiry", column: "song_nung_expiry_date", period, all };
   if (/bao nhieu|so luong|tong so/.test(normalized) && /xe/.test(normalized)) return { type: "count" };
   return { type: "help" };
 }
-async function answerQuery(text, db = query, callback) {
+async function answerQuery(text2, db = query, callback) {
   const pageMatch = callback?.match(/^exp:([rs]):([eu]):([01]):(\d{1,5})$/);
   const vehicleMatch = callback?.match(/^car:([0-9a-f-]{36})$/i);
-  const intent = pageMatch ? { type: "expiry", column: pageMatch[1] === "r" ? "registration_expiry_date" : "song_nung_expiry_date", period: pageMatch[2] === "e" ? "expired" : "upcoming", all: pageMatch[3] === "1" } : parseIntent(text);
+  const intent = pageMatch ? { type: "expiry", column: pageMatch[1] === "r" ? "registration_expiry_date" : "song_nung_expiry_date", period: pageMatch[2] === "e" ? "expired" : "upcoming", all: pageMatch[3] === "1" } : parseIntent(text2);
   const page = pageMatch ? Math.max(1, Number(pageMatch[4])) : 1;
   if (vehicleMatch) {
     const result2 = await db("SELECT id, plate, brand, model, registration_expiry_date::text, song_nung_expiry_date::text FROM vehicles WHERE id::text = $1 AND status <> $2", [vehicleMatch[1], "sold"]);
@@ -9491,7 +9767,7 @@ function env(name) {
     return process.env[name] ?? "";
   }
 }
-router17.post("/api/telegram/webhook", async (req, res) => {
+router19.post("/api/telegram/webhook", async (req, res) => {
   const secret = env("TELEGRAM_WEBHOOK_SECRET");
   const chatId = env("TELEGRAM_HUB_CHAT_ID").trim();
   const token = env("TELEGRAM_HUB_BOT_TOKEN").trim();
@@ -9527,7 +9803,7 @@ router17.post("/api/telegram/webhook", async (req, res) => {
     return res.status(500).json({ ok: false });
   }
 });
-var queryWebhook_default = router17;
+var queryWebhook_default = router19;
 
 // gara-bot-server/src/edge.ts
 var app = express();
@@ -9537,13 +9813,14 @@ app.use(
     credentials: true
   })
 );
-app.use(express.json());
 app.use((req, _res, next) => {
   if (req.url === "/vtauto-api" || req.url.startsWith("/vtauto-api/")) {
     req.url = req.url.slice("/vtauto-api".length) || "/";
   }
   next();
 });
+app.use("/api/public/vehicle-requests", express.json({ limit: "16kb" }));
+app.use(express.json());
 app.use(queryWebhook_default);
 app.use((req, res, next) => {
   if (process.env.MAINTENANCE_WRITE_LOCK === "true" && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {

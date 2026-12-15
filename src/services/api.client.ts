@@ -46,14 +46,14 @@ export function getApiBaseUrl(): string {
 
   if (!envUrl) {
     const errorMsg =
-      '[CRITICAL CONFIG ERROR] VITE_API_URL chưa được cấu hình cho môi trường Production! Vui lòng thiết lập VITE_API_URL=https://vt-webapp.onrender.com trên Vercel.'
+      '[CRITICAL CONFIG ERROR] VITE_API_URL chưa được cấu hình cho môi trường Production! Vui lòng thiết lập VITE_API_URL trên Vercel trỏ tới Supabase Edge Function vtauto-api.'
     console.error(errorMsg)
     throw new Error(errorMsg)
   }
 
   if (envUrl.includes('localhost') || envUrl.includes('127.0.0.1')) {
     const errorMsg =
-      `[CRITICAL CONFIG ERROR] Phát hiện cấu hình URL localhost trong môi trường Production (${envUrl})! Production bắt buộc phải kết nối Backend Render: https://vt-webapp.onrender.com.`
+      `[CRITICAL CONFIG ERROR] Phát hiện cấu hình URL localhost trong môi trường Production (${envUrl})! Production bắt buộc phải kết nối Supabase Edge Function vtauto-api.`
     console.error(errorMsg)
     throw new Error(errorMsg)
   }

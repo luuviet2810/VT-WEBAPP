@@ -6,7 +6,7 @@ import { VTLogo } from '../components/VTLogo'
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const { login, currentUser, isAuthenticated, authLoading } = useAuthStore()
+  const { login, currentUser, isAuthenticated, authLoading, authError, sessionExpired, initializeAuth } = useAuthStore()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -47,9 +47,9 @@ export default function LoginPage() {
       } else {
         setError('Đã xảy ra lỗi. Vui lòng thử lại.')
       }
+    } finally {
+      setIsLoading(false)
     }
-
-    setIsLoading(false)
   }
 
   return (
@@ -61,6 +61,13 @@ export default function LoginPage() {
         </div>
 
         <div className="rounded-2xl bg-white p-6 shadow-xl">
+          {sessionExpired && <p role="alert" className="mb-4 text-sm text-amber-800">Phiên đăng nhập đã hết hạn hoặc không còn hợp lệ. Vui lòng đăng nhập lại.</p>}
+          {authError && (
+            <div role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p>{authError} Phiên đăng nhập đã lưu chưa bị xóa.</p>
+              <button type="button" className="mt-2 font-semibold underline" onClick={() => void initializeAuth()}>Thử khôi phục phiên</button>
+            </div>
+          )}
           {error && (
             <div className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />

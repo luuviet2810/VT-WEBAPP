@@ -1,0 +1,4 @@
+-- Routine application rollback deliberately preserves public.white_label_sites,
+-- its trigger, and all branding data. Roll back application deployments instead.
+-- Any future destructive schema removal requires a verified backup, separate
+-- review, and explicit approval; this script intentionally performs no changes.
