@@ -11,6 +11,29 @@ export interface BannerSlide {
 
 const AUTOPLAY_MS = 4000
 
+function vehicleTitle(v: PublicVehicle): string {
+  const model = v.model.trim()
+  const brand = v.brand?.trim() ?? ''
+  if (!brand || model.toLowerCase() === brand.toLowerCase() || model.toLowerCase().startsWith(brand.toLowerCase() + ' ')) return model
+  return [brand, model].filter(Boolean).join(' ')
+}
+
+function PreviewTile({ slide, direction, onClick }: { slide: BannerSlide; direction: 'prev' | 'next'; onClick: () => void }) {
+  const { vehicle, image } = slide
+  return (
+    <button type="button" data-testid="banner-neighbor" aria-label={direction === 'prev' ? 'Xem trước: ' + vehicleTitle(vehicle) : 'Xem tiếp: ' + vehicleTitle(vehicle)}
+      onClick={onClick} className="group relative min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors hover:border-[#14243e] focus-visible:outline-[#14243e]">
+      <div className="flex aspect-[4/3] max-h-[208px] w-full items-center justify-center overflow-hidden bg-[#f5f7f9]">
+        {image && <img src={image.thumbnail || image.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />}
+      </div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <span className="min-w-0 truncate text-xs font-semibold text-slate-600">{vehicleTitle(vehicle)}</span>
+        <span className="shrink-0 text-[#14243e]">{direction === 'prev' ? <ChevronLeft size={17} /> : <ChevronRight size={17} />}</span>
+      </div>
+    </button>
+  )
+}
+
 /**
  * Carousel đầu trang — scroll-snap native (vuốt mượt trên mobile),
  * tự chuyển slide, indicator "n / N" + dots. Chỉ nhận xe public
@@ -70,59 +93,65 @@ export default function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
 
   if (n === 0) return null
 
+  const showNeighbors = n >= 3
+  const previous = (idx + n - 1) % n
+  const following = (idx + 1) % n
+
   return (
-    <div data-testid="public-banner" className="relative overflow-hidden rounded-xl bg-[#14243e] md:rounded-2xl">
-      <div
-        ref={ref}
-        onScroll={handleScroll}
-        className="flex snap-x snap-mandatory overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {slides.map(({ vehicle: v, image }) => (
-          <Link key={v.id} to={`/xe/${v.id}`} className="relative w-full min-w-0 flex-none snap-center">
-            <div data-testid="banner-slide" className="grid aspect-[16/9] min-h-[156px] max-h-[220px] w-full grid-cols-[minmax(0,44fr)_minmax(0,56fr)] overflow-hidden bg-[#14243e] md:aspect-[3/1] md:min-h-[228px] md:max-h-[360px] md:grid-cols-[minmax(0,40fr)_minmax(0,60fr)]">
-              <div className="flex min-h-0 min-w-0 flex-col justify-center gap-1 px-3 py-2 sm:px-5 md:gap-3 md:px-10 lg:px-14">
-                <div className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-white/70 md:block">Xe tại VT AUTO</div>
-                <div className="line-clamp-2 break-words text-[clamp(14px,4vw,19px)] font-extrabold leading-tight text-white md:text-3xl lg:text-4xl">{[v.brand, v.model].filter(Boolean).join(" ")}</div>
-                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-white/90 sm:text-xs md:text-sm">
-                  {v.year != null && <span>{v.year}</span>}
-                  {fuelLabel(v.fuelType) && <span>{v.year != null ? '· ' : ''}{fuelLabel(v.fuelType)}</span>}
-                  {mileageLabel(v.mileage) && <span className="w-full md:w-auto">{mileageLabel(v.mileage)}</span>}
-                </div>
-                <div className="whitespace-nowrap text-[clamp(12px,3.6vw,18px)] font-extrabold leading-tight tracking-tight text-white md:text-2xl lg:text-3xl">{formatKRW(v.sellPrice)}</div>
-                <span className="mt-1 w-fit text-[11px] font-medium text-white/85 md:rounded-lg md:bg-white md:px-4 md:py-2 md:text-sm md:font-semibold md:text-[#14243e]">Xem chi tiết ›</span>
-              </div>
-              {/* Preserve every source pixel. Fill only the unused background with a blurred copy. */}
-              <div data-testid="banner-photo-frame" className="relative min-h-0 min-w-0 overflow-hidden bg-slate-200">
+    <section aria-label="Xe nổi bật" data-testid="public-banner" className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+      <div className={`items-center gap-3 md:px-4 md:pt-4 ${showNeighbors ? 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)]' : 'md:mx-auto md:max-w-2xl'}`}>
+        {showNeighbors && (
+          <div className="hidden md:block">
+            <PreviewTile slide={slides[previous]} direction="prev" onClick={() => goTo(previous)} />
+          </div>
+        )}
+        <div ref={ref} onScroll={handleScroll} className="flex min-w-0 snap-x snap-mandatory overflow-x-auto rounded-xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {slides.map(({ vehicle: v, image }) => (
+            <Link key={v.id} to={`/xe/${v.id}`} className="block w-full min-w-0 flex-none snap-center" data-testid="banner-slide">
+              <div data-testid="banner-photo-frame" className="relative flex aspect-[16/10] max-h-[220px] w-full items-center justify-center overflow-hidden bg-[#f5f7f9] md:max-h-[250px] md:rounded-xl">
                 {image ? (
-                  <>
-                    <img src={image.url} alt="" aria-hidden="true" loading="lazy" decoding="async" className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-xl" />
-                    <img data-testid="banner-photo" src={image.url} alt={v.model} className="relative h-full w-full object-contain" loading={v.id === slides[0]?.vehicle.id ? 'eager' : 'lazy'} decoding="async" />
-                  </>
+                  <img data-testid="banner-photo" src={image.url} alt={vehicleTitle(v)} className="h-full w-full object-contain" loading={v.id === slides[0]?.vehicle.id ? 'eager' : 'lazy'} decoding="async" />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-xs text-slate-500">Chưa có ảnh</div>
+                  <span className="text-xs text-slate-500">Chưa có ảnh</span>
                 )}
               </div>
-            </div>
-          </Link>
-        ))}
+              <div data-testid="banner-metadata" className="flex min-h-[76px] items-center justify-between gap-2 px-3 py-2.5 md:px-2 md:py-3">
+                <div className="min-w-0">
+                  <div className="truncate text-base font-extrabold leading-tight text-[#14243e] md:text-xl" title={vehicleTitle(v)}>{vehicleTitle(v)}</div>
+                  <div className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-slate-600 md:text-xs">
+                    {[v.year, fuelLabel(v.fuelType), mileageLabel(v.mileage)].filter(x => x != null && x !== '').map((value, i) => <span key={i}>{i > 0 ? '· ' : ''}{value}</span>)}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="whitespace-nowrap text-[clamp(13px,3.7vw,17px)] font-extrabold tracking-tight text-[#14243e] md:text-lg">{formatKRW(v.sellPrice)}</div>
+                  <span className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-600">Chi tiết <ChevronRight size={13} /></span>
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+        {showNeighbors && (
+          <div className="hidden md:block">
+            <PreviewTile slide={slides[following]} direction="next" onClick={() => goTo(following)} />
+          </div>
+        )}
       </div>
 
-      {/* Controls in their own compact strip: no overlap with photos or metadata. */}
       {n > 1 && (
-        <div className="relative flex h-10 items-center justify-center border-t border-white/10 bg-[#14243e] md:h-11">
-          <span className="absolute left-3 text-[10px] font-semibold tabular-nums text-white/75 md:left-5 md:text-xs">{idx + 1} / {n}</span>
-          <button type="button" aria-label="Xe trước" onClick={() => goTo(idxRef.current - 1)} className="absolute left-20 hidden h-10 w-10 items-center justify-center rounded-md text-white hover:bg-white/10 md:flex"><ChevronLeft size={20} /></button>
-          <button type="button" aria-label="Xe tiếp theo" onClick={() => goTo(idxRef.current + 1)} className="absolute right-16 hidden h-10 w-10 items-center justify-center rounded-md text-white hover:bg-white/10 md:flex"><ChevronRight size={20} /></button>
+        <div className="relative flex h-10 items-center justify-center border-t border-slate-100 bg-white">
+          <span className="absolute left-3 text-[11px] font-semibold tabular-nums text-slate-500 md:left-5">{idx + 1} / {n}</span>
+          <button type="button" aria-label="Xe trước" onClick={() => goTo(idxRef.current - 1)} className="absolute left-20 hidden h-10 w-10 items-center justify-center rounded-md text-[#14243e] hover:bg-slate-100 md:flex"><ChevronLeft size={19} /></button>
+          <button type="button" aria-label="Xe tiếp theo" onClick={() => goTo(idxRef.current + 1)} className="absolute right-16 hidden h-10 w-10 items-center justify-center rounded-md text-[#14243e] hover:bg-slate-100 md:flex"><ChevronRight size={19} /></button>
           <div className="flex items-center">
             {slides.map((s, i) => (
               <button key={s.vehicle.id} type="button" aria-label={`Slide ${i + 1}`} aria-current={i === idx ? 'true' : undefined} onClick={() => goTo(i)} className="flex h-10 w-5 items-center justify-center rounded-md md:w-7">
-                <span className={`h-1.5 rounded-full transition-all ${i === idx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/50'}`} />
+                <span className={`h-1.5 rounded-full transition-all ${i === idx ? 'w-3.5 bg-[#14243e]' : 'w-1.5 bg-slate-300'}`} />
               </button>
             ))}
           </div>
-          <button type="button" aria-label={paused ? 'Chạy slideshow' : 'Tạm dừng slideshow'} onClick={() => setPaused(p => !p)} className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-md text-white hover:bg-white/10 md:right-3">{paused ? <Play size={15} /> : <Pause size={15} />}</button>
+          <button type="button" aria-label={paused ? 'Chạy slideshow' : 'Tạm dừng slideshow'} onClick={() => setPaused(p => !p)} className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-md text-[#14243e] hover:bg-slate-100 md:right-3">{paused ? <Play size={15} /> : <Pause size={15} />}</button>
         </div>
       )}
-    </div>
+    </section>
   )
 }

@@ -62,8 +62,17 @@ try {
     const banner = page.getByTestId('public-banner')
     const bannerBox = await banner.boundingBox()
     const slideFrames = await page.getByTestId('banner-slide').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { w:r.width,h:r.height } }))
-    if (!bannerBox || bannerBox.height > (width < 768 ? 262 : 406)) throw new Error('Banner too tall at ' + width)
+    if (!bannerBox || bannerBox.height > (width < 768 ? 350 : 390)) throw new Error('Banner too tall at ' + width)
     if (slideFrames.some(r => Math.abs(r.h - slideFrames[0].h) > 1 || Math.abs(r.w - slideFrames[0].w) > 1)) throw new Error('Inconsistent banner size at ' + width)
+    const neighbors = page.locator('[data-testid="banner-neighbor"]:visible')
+    await expect(neighbors).toHaveCount(width >= 768 ? 2 : 0)
+    if (width >= 768) {
+      const before = await activeSlide.getAttribute('aria-label')
+      await neighbors.last().click()
+      await expect(activeSlide).not.toHaveAttribute('aria-label', before)
+    }
+    const metadata = await page.getByTestId('banner-metadata').evaluateAll(els => els.map(e => ({ width: e.clientWidth, content: e.scrollWidth })))
+    if (metadata.some(m => m.content > m.width + 1)) throw new Error('Banner metadata overflow at ' + width)
     const fits = await page.getByTestId('banner-photo').evaluateAll(els => els.map(el => getComputedStyle(el).objectFit))
     if (fits.length !== 3 || fits.some(f => f !== 'contain')) throw new Error('Banner must preserve source image aspect ratio')
     const search = page.locator('input[placeholder="Tìm tên xe, hãng xe, dòng xe..."]:visible')
