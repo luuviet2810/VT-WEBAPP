@@ -38,6 +38,12 @@ export default function VehicleDetailPage() {
     if (!id) return
     let cancelled = false
     setLoading(true)
+    setNotFound(false)
+    setVehicle(null)
+    setImages([])
+    setDefs(null)
+    setGalleryIdx(0)
+    setLightboxIndex(null)
     async function load() {
       try {
         const [v, imgs] = await Promise.all([
@@ -92,14 +98,14 @@ export default function VehicleDetailPage() {
   }, [vehicle, defs])
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex min-h-screen flex-col bg-[#f5f7f9]">
       {/* HEADER */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-3 py-2.5">
           <button
             type="button"
             onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
-            className="flex items-center gap-0.5 rounded-lg px-1.5 py-1 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            className="flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-[#14243e] hover:bg-slate-50"
           >
             <ChevronLeft size={18} /> Danh sách
           </button>
@@ -111,20 +117,20 @@ export default function VehicleDetailPage() {
 
       {loading && (
         <div className="flex flex-1 items-center justify-center py-24">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-brand-600 border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#14243e] border-t-transparent" />
         </div>
       )}
 
       {notFound && !loading && (
         <div className="mx-auto max-w-3xl flex-1 px-4 py-20 text-center">
           <div className="text-base font-semibold text-slate-700">Xe không tồn tại hoặc đã được bán</div>
-          <Link to="/" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-600">
+          <Link to="/" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-[#14243e]">
             <ChevronLeft size={16} /> Xem danh sách xe
           </Link>
         </div>
       )}
 
-      {vehicle && !loading && (
+      {vehicle && !loading && !notFound && (
         <main className="mx-auto w-full max-w-3xl flex-1">
           {/* ===== GALLERY ĐẦU TRANG — ảnh lớn + thumbnail ngang + xem tất cả ===== */}
           <VehiclePhotoGallery
@@ -136,27 +142,27 @@ export default function VehicleDetailPage() {
           />
 
           {/* ===== THÔNG TIN XE ===== */}
-          <section className="px-4 py-5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
+          <section className="mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-4 sm:mx-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-2xl font-extrabold leading-tight text-slate-900">{vehicle.model}</h1>
+                  <h1 className="break-words text-xl font-extrabold leading-tight text-[#14243e] sm:text-2xl">{vehicle.model}</h1>
                   {vehicle.isComingSoon && (
-                    <span className="rounded-lg border border-amber-200 bg-amber-100 px-2 py-0.5 text-xs font-extrabold uppercase tracking-wide text-amber-700">
+                    <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-[#14243e]">
                       Sắp về
                     </span>
                   )}
                 </div>
               </div>
-              <div className={`shrink-0 text-right text-xl font-extrabold ${vehicle.isComingSoon ? 'text-amber-600' : 'text-brand-600'}`}>
+              <div className="text-xl font-extrabold tabular-nums text-[#14243e] sm:text-2xl">
                 {vehicle.isComingSoon ? 'Liên hệ' : formatKRW(vehicle.sellPrice)}
               </div>
             </div>
 
             {vehicle.isComingSoon && (
-              <div className="mt-3.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-amber-900">
-                <div className="text-xs font-bold uppercase tracking-wide text-amber-800">Xe đang chuẩn bị về</div>
-                <div className="mt-0.5 text-xs text-amber-700">
+              <div className="mt-3.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[#14243e]">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#14243e]">Xe đang chuẩn bị về</div>
+                <div className="mt-0.5 text-xs text-slate-600">
                   Mẫu xe này đang trên đường về VT AUTO. Quý khách vui lòng liên hệ trực tiếp với chúng tôi để được tư vấn và cập nhật lịch xe về sớm nhất.
                 </div>
               </div>
@@ -180,8 +186,8 @@ export default function VehicleDetailPage() {
 
           {/* ===== OPTION XE (chỉ option đã tick, label từ DB) ===== */}
           {selectedOptions.length > 0 && (
-            <section className="px-4 pb-5">
-              <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-400">Trang bị</h2>
+            <section className="mx-3 mt-3 rounded-xl border border-slate-200 bg-white p-4 sm:mx-4 sm:p-5">
+              <h2 className="mb-3 text-sm font-bold uppercase tracking-wide text-[#14243e]">Trang bị</h2>
               <div className="space-y-3">
                 {selectedOptions.map((g) => (
                   <div key={g.label}>
@@ -190,9 +196,9 @@ export default function VehicleDetailPage() {
                       {g.items.map((opt) => (
                         <span
                           key={opt.key}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#d2dbe6] bg-[#f3f5f8] px-3 py-1.5 text-xs font-medium text-[#14243e]"
                         >
-                          <span className="text-brand-500">✓</span> {opt.label}
+                          <span className="text-[#14243e]">✓</span> {opt.label}
                         </span>
                       ))}
                     </div>

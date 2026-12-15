@@ -6,6 +6,7 @@ import PublicHeader from '../components/PublicHeader'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatDay, formatKRW, fuelLabel } from '../format'
+import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
 
 const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
   { value: '', label: 'Tất cả' },
@@ -136,7 +137,7 @@ export default function Home() {
   }, [images])
 
   const bannerSlides: BannerSlide[] = useMemo(() => {
-    if (!availableVehicles) return []
+    if (!PUBLIC_BANNER_ENABLED || !availableVehicles) return []
     const candidates = availableVehicles.filter((v) => coverByVehicle.has(v.id))
     // Chọn ngẫu nhiên tối đa 8 xe, không thay đổi thứ tự danh sách chính.
     for (let i = candidates.length - 1; i > 0; i--) {
@@ -160,28 +161,13 @@ export default function Home() {
     <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} />
     <main className="bg-[#f5f7f9]">
       {/* BANNER */}
-      {bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
+      {PUBLIC_BANNER_ENABLED && bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 
       <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8">
         {/* ======================================================== */}
         {/* SECTION 1: XE ĐANG CÓ (AVAILABLE VEHICLES) */}
         {/* ======================================================== */}
         <section id="available-vehicles" className="scroll-mt-36 md:scroll-mt-24">
-        {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
-        {availableVehicles !== null && !loadError && (
-          <PublicVehicleFilter
-            ref={filterRef}
-            vehicles={availableVehicles}
-            onFilteredChange={handleFilteredChange}
-            totalCount={availableVehicles.length}
-            selectedFuel={selectedFuel}
-            onFuelChange={setSelectedFuel}
-            searchValue={searchInput}
-            onSearchChange={setSearchInput}
-            mobileSearchInHeader
-          />
-        )}
-
         {/* TIÊU ĐỀ & SỐ LƯỢNG XE ĐANG CÓ */}
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 sm:mb-4">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -198,6 +184,21 @@ export default function Home() {
             <span className="hidden text-xs text-slate-500 sm:inline">Cập nhật: {formatDay(lastUpdated)}</span>
           )}
         </div>
+
+        {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
+        {availableVehicles !== null && !loadError && (
+          <PublicVehicleFilter
+            ref={filterRef}
+            vehicles={availableVehicles}
+            onFilteredChange={handleFilteredChange}
+            totalCount={availableVehicles.length}
+            selectedFuel={selectedFuel}
+            onFuelChange={setSelectedFuel}
+            searchValue={searchInput}
+            onSearchChange={setSearchInput}
+            mobileSearchInHeader
+          />
+        )}
 
         {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
         {availableVehicles !== null && !loadError && (
