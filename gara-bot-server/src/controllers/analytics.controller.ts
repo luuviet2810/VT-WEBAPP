@@ -1,9 +1,13 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { config } from '../config/index.js';
 import { query } from '../database/index.js';
-import { canonicalOrigin, isReservedPrimaryOrigin } from '../middleware/white-label.middleware.js';
+import {
+  canonicalOrigin,
+  findEnabledSite,
+  isReservedPrimaryOrigin,
+  originCandidates,
+  verifySiteAttributionToken,
+} from '../middleware/white-label.middleware.js';
 
 const BOT_UA_RE =
   /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegrambot|headless|playwright|puppeteer|lighthouse|curl|wget|python-requests|axios|node-fetch|postman/i;
@@ -56,24 +60,6 @@ function checkSessionRateLimit(sessionId: string): boolean {
   return true;
 }
 
-function verifyAttributionToken(token: string): { siteId: string; origin: string } | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [payloadB64, sigB64] = parts;
-    const secret = process.env.WHITE_LABEL_ATTRIBUTION_SECRET || config.jwt.secret || 'vt-attribution-secret';
-    const expected = createHmac('sha256', secret).update(payloadB64).digest('base64url');
-    const a = Buffer.from(sigB64);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    if (!payload || !payload.siteId || !payload.origin) return null;
-    return { siteId: String(payload.siteId), origin: String(payload.origin) };
-  } catch {
-    return null;
-  }
-}
-
 function isLocalhostOrigin(origin: string): boolean {
   try {
     const u = new URL(origin);
@@ -95,30 +81,35 @@ async function resolvePublicSiteKey(
   }
 
   if (attributionToken) {
-    const verified = verifyAttributionToken(attributionToken);
+    const verified = verifySiteAttributionToken(attributionToken);
     if (verified) {
-      const check = await query(
-        `SELECT id, origin, enabled FROM white_label_sites WHERE id::text = $1 LIMIT 1`,
+      const check = await query<{ id: string; origin: string | null; enabled: boolean }>(
+        `SELECT id, origin, enabled FROM white_label_sites WHERE id::text = $1 AND enabled = true LIMIT 1`,
         [verified.siteId],
       );
-      if (check.rows[0]?.enabled) {
-        return { siteKey: String(check.rows[0].id), siteOrigin: String(check.rows[0].origin || verified.origin) };
+      const row = check.rows[0];
+      if (row && row.origin) {
+        const siteCandidates = originCandidates(row.origin);
+        const tokenMatchesSite = originCandidates(verified.origin).some((c) => siteCandidates.includes(c));
+        const originMatchesSite = !origin || originCandidates(origin).some((c) => siteCandidates.includes(c));
+        if (tokenMatchesSite && originMatchesSite) {
+          return { siteKey: String(row.id), siteOrigin: canonicalOrigin(row.origin) || verified.origin };
+        }
       }
     }
   }
 
   if (!origin) return null;
 
-  const siteRes = await query(
-    `SELECT id, origin FROM white_label_sites WHERE origin = $1 AND enabled = true LIMIT 1`,
-    [origin],
-  );
-  if (siteRes.rows[0]) {
-    return { siteKey: String(siteRes.rows[0].id), siteOrigin: String(siteRes.rows[0].origin) };
+  const site = await findEnabledSite(origin);
+  if (site) {
+    return { siteKey: String(site.id), siteOrigin: canonicalOrigin(site.origin) || origin };
   }
 
   const configuredPrimary = canonicalOrigin(process.env.PRIMARY_PUBLIC_ORIGIN || '');
-  if (isReservedPrimaryOrigin(origin) || (configuredPrimary && origin === configuredPrimary)) {
+  const primaryMatches =
+    configuredPrimary && originCandidates(origin).some((c) => originCandidates(configuredPrimary).includes(c));
+  if (isReservedPrimaryOrigin(origin) || primaryMatches) {
     return { siteKey: 'vtauto', siteOrigin: origin };
   }
 
@@ -272,7 +263,11 @@ export async function querySiteAnalyticsReport(opts: {
 
   const siteFilterSql = opts.siteKeys ? `site_key = ANY($3)` : `TRUE`;
   const baseParams: any[] = [fromDate, toDate, ...(opts.siteKeys ? [opts.siteKeys] : [])];
-  const dateCondSql = `(created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date`;
+  const dateCond = (alias?: string) => {
+    const col = alias ? `${alias}.created_at` : 'created_at';
+    return `(${col} AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date`;
+  };
+  const dateCondSql = dateCond();
 
   try {
     const [summaryRes, activeRes, startRes, trendsRes, sourcesRes, devicesRes, topVehiclesRes, hoursRes] =
@@ -354,7 +349,7 @@ export async function querySiteAnalyticsReport(opts: {
              COUNT(*)::int AS views
            FROM public.website_analytics_events e
            LEFT JOIN public.vehicles v ON v.id::text = e.vehicle_id
-           WHERE ${dateCondSql}
+           WHERE ${dateCond('e')}
              AND ${opts.siteKeys ? `e.site_key = ANY($3)` : `TRUE`}
              AND e.event_type IN ('vehicle_view', 'upcoming_vehicle_view')
              AND e.vehicle_id IS NOT NULL
@@ -423,7 +418,7 @@ export async function querySiteAnalyticsReport(opts: {
            COUNT(*) FILTER (WHERE e.event_type = 'request_submit')::int AS submitted_requests
          FROM public.website_analytics_events e
          LEFT JOIN public.white_label_sites w ON w.id::text = e.site_key
-         WHERE (e.created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date
+         WHERE ${dateCond('e')}
          GROUP BY e.site_key, site_name
          ORDER BY sessions DESC`,
         [fromDate, toDate],

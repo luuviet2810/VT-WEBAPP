@@ -9351,7 +9351,6 @@ async function postPublicVehicleRequest(req, res) {
 }
 
 // gara-bot-server/src/controllers/analytics.controller.ts
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { z as z5 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/middleware/white-label.middleware.ts
@@ -9738,23 +9737,6 @@ function checkSessionRateLimit(sessionId) {
   entry.count += 1;
   return true;
 }
-function verifyAttributionToken(token) {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 2) return null;
-    const [payloadB64, sigB64] = parts;
-    const secret = process.env.WHITE_LABEL_ATTRIBUTION_SECRET || config.jwt.secret || "vt-attribution-secret";
-    const expected = createHmac("sha256", secret).update(payloadB64).digest("base64url");
-    const a = Buffer.from(sigB64);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
-    if (!payload || !payload.siteId || !payload.origin) return null;
-    return { siteId: String(payload.siteId), origin: String(payload.origin) };
-  } catch {
-    return null;
-  }
-}
 function isLocalhostOrigin(origin) {
   try {
     const u = new URL(origin);
@@ -9770,27 +9752,31 @@ async function resolvePublicSiteKey(req, attributionToken) {
     return null;
   }
   if (attributionToken) {
-    const verified = verifyAttributionToken(attributionToken);
+    const verified = verifySiteAttributionToken(attributionToken);
     if (verified) {
       const check = await query(
-        `SELECT id, origin, enabled FROM white_label_sites WHERE id::text = $1 LIMIT 1`,
+        `SELECT id, origin, enabled FROM white_label_sites WHERE id::text = $1 AND enabled = true LIMIT 1`,
         [verified.siteId]
       );
-      if (check.rows[0]?.enabled) {
-        return { siteKey: String(check.rows[0].id), siteOrigin: String(check.rows[0].origin || verified.origin) };
+      const row = check.rows[0];
+      if (row && row.origin) {
+        const siteCandidates = originCandidates(row.origin);
+        const tokenMatchesSite = originCandidates(verified.origin).some((c) => siteCandidates.includes(c));
+        const originMatchesSite = !origin || originCandidates(origin).some((c) => siteCandidates.includes(c));
+        if (tokenMatchesSite && originMatchesSite) {
+          return { siteKey: String(row.id), siteOrigin: canonicalOrigin(row.origin) || verified.origin };
+        }
       }
     }
   }
   if (!origin) return null;
-  const siteRes = await query(
-    `SELECT id, origin FROM white_label_sites WHERE origin = $1 AND enabled = true LIMIT 1`,
-    [origin]
-  );
-  if (siteRes.rows[0]) {
-    return { siteKey: String(siteRes.rows[0].id), siteOrigin: String(siteRes.rows[0].origin) };
+  const site = await findEnabledSite(origin);
+  if (site) {
+    return { siteKey: String(site.id), siteOrigin: canonicalOrigin(site.origin) || origin };
   }
   const configuredPrimary = canonicalOrigin(process.env.PRIMARY_PUBLIC_ORIGIN || "");
-  if (isReservedPrimaryOrigin(origin) || configuredPrimary && origin === configuredPrimary) {
+  const primaryMatches = configuredPrimary && originCandidates(origin).some((c) => originCandidates(configuredPrimary).includes(c));
+  if (isReservedPrimaryOrigin(origin) || primaryMatches) {
     return { siteKey: "vtauto", siteOrigin: origin };
   }
   return null;
@@ -9909,7 +9895,11 @@ async function querySiteAnalyticsReport(opts) {
   });
   const siteFilterSql = opts.siteKeys ? `site_key = ANY($3)` : `TRUE`;
   const baseParams = [fromDate, toDate, ...opts.siteKeys ? [opts.siteKeys] : []];
-  const dateCondSql = `(created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date`;
+  const dateCond = (alias) => {
+    const col = alias ? `${alias}.created_at` : "created_at";
+    return `(${col} AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date`;
+  };
+  const dateCondSql = dateCond();
   try {
     const [summaryRes, activeRes, startRes, trendsRes, sourcesRes, devicesRes, topVehiclesRes, hoursRes] = await Promise.all([
       query(
@@ -9989,7 +9979,7 @@ async function querySiteAnalyticsReport(opts) {
              COUNT(*)::int AS views
            FROM public.website_analytics_events e
            LEFT JOIN public.vehicles v ON v.id::text = e.vehicle_id
-           WHERE ${dateCondSql}
+           WHERE ${dateCond("e")}
              AND ${opts.siteKeys ? `e.site_key = ANY($3)` : `TRUE`}
              AND e.event_type IN ('vehicle_view', 'upcoming_vehicle_view')
              AND e.vehicle_id IS NOT NULL
@@ -10040,7 +10030,7 @@ async function querySiteAnalyticsReport(opts) {
            COUNT(*) FILTER (WHERE e.event_type = 'request_submit')::int AS submitted_requests
          FROM public.website_analytics_events e
          LEFT JOIN public.white_label_sites w ON w.id::text = e.site_key
-         WHERE (e.created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date
+         WHERE ${dateCond("e")}
          GROUP BY e.site_key, site_name
          ORDER BY sessions DESC`,
         [fromDate, toDate]
@@ -11445,13 +11435,13 @@ var branding_assets_routes_default = createBrandingAssetsRouter({
 
 // gara-bot-server/src/routes/preview.routes.ts
 import { Router as Router18 } from "npm:express@4.21.2";
-import { createHmac as createHmac2 } from "node:crypto";
+import { createHmac } from "node:crypto";
 import jwt4 from "npm:jsonwebtoken@9.0.2";
 var router17 = Router18();
 var expiresIn = 900;
 function previewSecret() {
   const secret = config.jwt.secret;
-  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 router17.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -11523,7 +11513,7 @@ var preview_routes_default = router17;
 
 // gara-bot-server/src/routes/partner.routes.ts
 import { Buffer as Buffer3 } from "node:buffer";
-import { createHash as createHash2, createHmac as createHmac3, randomUUID as randomUUID3, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { createHash as createHash2, createHmac as createHmac2, randomUUID as randomUUID3, timingSafeEqual } from "node:crypto";
 import { Router as Router19 } from "npm:express@4.21.2";
 import bcrypt2 from "npm:bcryptjs@3.0.3";
 import jwt5 from "npm:jsonwebtoken@9.0.2";
@@ -11622,11 +11612,11 @@ function verifyInvitePin(pin, tokenHash, expectedPinHash) {
   const actual = Buffer3.from(hashInvitePin2(pin, tokenHash), "hex");
   const expected = Buffer3.from(expectedPinHash, "hex");
   if (actual.length !== expected.length) return false;
-  return timingSafeEqual2(actual, expected);
+  return timingSafeEqual(actual, expected);
 }
 function previewSecret2() {
   const secret = config.jwt.secret;
-  return secret ? createHmac3("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 async function logActivity2(siteId, actorUserId, actorEmail, action, details = {}) {
   await query(
@@ -12617,7 +12607,7 @@ async function runScheduledNotificationProducers(options = {}) {
 
 // gara-bot-server/src/telegram/queryWebhook.ts
 import { Router as Router21 } from "npm:express@4.21.2";
-import { timingSafeEqual as timingSafeEqual3 } from "node:crypto";
+import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 var router20 = Router21();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
 var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -12739,7 +12729,7 @@ router20.post("/api/telegram/webhook", async (req, res) => {
   const supplied = req.get("X-Telegram-Bot-Api-Secret-Token") || "";
   const expectedBytes = new TextEncoder().encode(secret);
   const suppliedBytes = new TextEncoder().encode(supplied);
-  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual3(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual2(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
   const callback = req.body?.callback_query;
   const message = callback?.message ?? req.body?.message;
   const sender = callback?.from ?? message?.from;
