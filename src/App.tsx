@@ -32,6 +32,7 @@ import StatisticsDashboard from './pages/dashboards/StatisticsDashboard'
 import StaffDashboard from './pages/dashboards/StaffDashboard'
 
 import AppSkeleton from './components/AppSkeleton'
+import RouteErrorBoundary from './components/RouteErrorBoundary'
 import { useAuthStore } from './store/useAuthStore'
 
 function LegacyWebsiteBuilderSiteRedirect() {
@@ -287,9 +288,11 @@ export default function App() {
         element={
           <RoleGuard allowedRoles={['admin']}>
             <MainLayout>
-              <Suspense fallback={<AppSkeleton />}>
-                <StorageUsage />
-              </Suspense>
+              <RouteErrorBoundary title="Lỗi tải trang Lưu trữ">
+                <Suspense fallback={<AppSkeleton />}>
+                  <StorageUsage />
+                </Suspense>
+              </RouteErrorBoundary>
             </MainLayout>
           </RoleGuard>
         }
@@ -299,7 +302,11 @@ export default function App() {
         element={
           <RoleGuard allowedRoles={['admin']}>
             <MainLayout>
-              <PreWeb />
+              <RouteErrorBoundary title="Lỗi tải trang Pre-Web">
+                <Suspense fallback={<AppSkeleton />}>
+                  <PreWeb />
+                </Suspense>
+              </RouteErrorBoundary>
             </MainLayout>
           </RoleGuard>
         }

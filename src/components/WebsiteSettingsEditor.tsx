@@ -20,8 +20,9 @@ interface FormState {
   messengerUrl: string
 }
 
-function isValidUrl(u: string): boolean {
-  return u === '' || /^https?:\/\/[^\s]+\.[^\s]+/.test(u.trim())
+function isValidUrl(u: string | undefined | null): boolean {
+  const s = (u ?? '').trim()
+  return s === '' || /^https?:\/\/[^\s]+\.[^\s]+/.test(s)
 }
 
 /** '@viettienauto' → https://www.tiktok.com/@viettienauto ; URL giữ nguyên */
@@ -89,7 +90,7 @@ export default function WebsiteSettingsEditor() {
   }
 
   const urlErrors = URL_FIELDS.filter((f) => !isValidUrl(form[f.key])).map((f) => f.key)
-  const tiktokInvalid = !isValidUrl(form.tiktok) && !form.tiktok.trim().startsWith('@')
+  const tiktokInvalid = !isValidUrl(form.tiktok) && !(form.tiktok ?? '').trim().startsWith('@')
   const invalid = urlErrors.length > 0 || tiktokInvalid
 
   function set<K extends keyof FormState>(key: K, value: string) {
