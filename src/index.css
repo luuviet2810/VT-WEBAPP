@@ -58,6 +58,24 @@ html.public-native-scroll #root {
   outline-offset: 2px;
 }
 
+/* Pre-Web compact two-column vehicle management grid (container-based) */
+.preweb-vehicles-container {
+  container-type: inline-size;
+  container-name: preweb-vehicles;
+}
+
+.preweb-vehicles-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+@container preweb-vehicles (min-width: 520px) {
+  .preweb-vehicles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Public white-label theme tokens. Scoped to avoid changing Admin appearance. */
 .public-theme-shell {
   background: var(--public-page-bg, #f5f8fc);

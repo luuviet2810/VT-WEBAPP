@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useSearchParams } from 'react-router-dom'
 import { ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Paintbrush, Plus, Users, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
 import WebsiteSettingsEditor from '../components/WebsiteSettingsEditor'
@@ -64,12 +64,12 @@ function useToast() {
 function WebsiteCover({ images, size = 'md' }: { images?: VehicleImageRow[]; size?: 'md' | 'lg' }) {
   const [imgError, setImgError] = useState(false)
   const cover = images?.[0]
-  const cls = size === 'md' ? 'h-14 w-20' : 'h-20 w-28'
+  const cls = size === 'md' ? 'h-12 w-14' : 'h-20 w-28'
   if (!cover || imgError) {
     return (
-      <div className={`${cls} flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400`}>
-        <ImageIcon size={16} />
-        <span className="px-1 text-center text-[9px] leading-tight">Chưa có ảnh</span>
+      <div className={`${cls} flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400`}>
+        <ImageIcon size={14} />
+        <span className="px-0.5 text-center text-[8px] leading-tight">Chưa có ảnh</span>
       </div>
     )
   }
@@ -141,7 +141,8 @@ function VehicleRowInner({
     <div
       ref={dragProps?.setNodeRef}
       style={style}
-      className={`flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm sm:gap-3 ${
+      data-testid={`preweb-vehicle-card-${v.id}`}
+      className={`flex h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-sm ${
         dragProps?.isDragging ? 'z-10 border-brand-400 shadow-lg' : ''
       }`}
     >
@@ -151,69 +152,74 @@ function VehicleRowInner({
           {...dragProps.attributes}
           {...dragProps.listeners}
           aria-label="Kéo để sắp xếp thứ tự trên website"
-          className="shrink-0 cursor-grab touch-none rounded p-1 text-slate-400 hover:bg-slate-50 hover:text-slate-600 active:cursor-grabbing"
+          className="shrink-0 cursor-grab touch-none rounded p-0.5 text-slate-400 hover:bg-slate-50 hover:text-slate-600 active:cursor-grabbing"
         >
-          <GripVertical size={18} />
+          <GripVertical size={15} />
         </button>
       )}
 
       <WebsiteCover images={images} />
 
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-bold text-slate-900">{v.model}</span>
-          {v.year != null && <span className="shrink-0 text-xs font-medium text-slate-500">{v.year}</span>}
-          {v.isComingSoon && v.isPublic && (
-            <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-700">
-              SẮP VỀ
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1">
+        <div>
+          <div className="flex items-baseline gap-1.5">
+            <span className="truncate text-[13px] font-bold leading-tight text-slate-900">{v.model}</span>
+            {v.year != null && <span className="shrink-0 text-[11px] font-medium text-slate-500">{v.year}</span>}
+            {v.isComingSoon && v.isPublic && (
+              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-700">
+                SẮP VỀ
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] leading-tight">
+            <span className="truncate font-semibold text-brand-600">{v.plate || 'Chưa có biển số'}</span>
+            {v.brand && <span className="shrink-0 text-slate-400">·</span>}
+            {v.brand && <span className="truncate text-slate-500">{v.brand}</span>}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-slate-600">
+            {mileageLabel(v.mileage) && <span className="shrink-0">{mileageLabel(v.mileage)}</span>}
+            <span className="font-semibold text-brand-600">
+              {v.isComingSoon ? `${formatKRW(v.sellPrice)} (Liên hệ)` : formatKRW(v.sellPrice)}
             </span>
-          )}
+          </div>
         </div>
-        <div className="truncate text-xs font-semibold text-brand-600">{v.plate || 'Chưa có biển số'}</div>
-        {v.brand && <div className="truncate text-xs text-slate-500">{v.brand}</div>}
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-600">
-          {mileageLabel(v.mileage) && <span>{mileageLabel(v.mileage)}</span>}
-          <span className="font-semibold text-brand-600">
-            {v.isComingSoon ? `${formatKRW(v.sellPrice)} (Web: Liên hệ)` : formatKRW(v.sellPrice)}
-          </span>
-        </div>
-      </div>
 
-      <div className="flex shrink-0 flex-col items-end gap-1.5">
-        {/* Dropdown 2 trạng thái: Đang hiển thị / Sắp về */}
-        <select
-          value={currentWebStatus}
-          onChange={(e) => onStatusChange(v.id, e.target.value as WebStatus)}
-          aria-label="Trạng thái hiển thị trên website"
-          className={`rounded-lg border px-2 py-1 text-xs font-semibold shadow-xs transition-colors focus:outline-none ${
-            currentWebStatus === 'coming_soon'
-              ? 'border-amber-300 bg-amber-50 text-amber-800'
-              : 'border-green-300 bg-green-50 text-green-800'
-          }`}
-        >
-          <option value="visible">Đang hiển thị</option>
-          <option value="coming_soon">Sắp về</option>
-        </select>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onOpenCover(v.id)}
-            className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600"
+        <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
+          {/* Dropdown 2 trạng thái: Đang hiển thị / Sắp về */}
+          <select
+            value={currentWebStatus}
+            onChange={(e) => onStatusChange(v.id, e.target.value as WebStatus)}
+            aria-label="Trạng thái hiển thị trên website"
+            className={`min-w-0 rounded-md border px-1 py-0.5 text-[10px] font-semibold shadow-xs transition-colors focus:outline-none ${
+              currentWebStatus === 'coming_soon'
+                ? 'border-amber-300 bg-amber-50 text-amber-800'
+                : 'border-green-300 bg-green-50 text-green-800'
+            }`}
           >
-            Ảnh đại diện
-          </button>
-          {v.isPublic && (
-            <a
-              href={`${PUBLIC_WEB_URL}/xe/${v.id}`}
-              target="_blank"
-              rel="noreferrer"
-              title="Xem trên website"
-              className="rounded-lg border border-slate-200 p-1 text-slate-500 hover:border-brand-300 hover:text-brand-600"
+            <option value="visible">Đang hiển thị</option>
+            <option value="coming_soon">Sắp về</option>
+          </select>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onOpenCover(v.id)}
+              className="whitespace-nowrap rounded-md border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600"
             >
-              <ExternalLink size={13} />
-            </a>
-          )}
+              Ảnh đại diện
+            </button>
+            {v.isPublic && (
+              <a
+                href={`${PUBLIC_WEB_URL}/xe/${v.id}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Xem trên website"
+                className="rounded-md border border-slate-200 p-0.5 text-slate-500 hover:border-brand-300 hover:text-brand-600"
+              >
+                <ExternalLink size={12} />
+              </a>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -707,8 +713,8 @@ function PreWebVehicleManager({
     <div className="pb-6">
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ===== ② QUẢN LÝ XE — trái trên desktop, dưới preview trên mobile ===== */}
-        <section className="order-2 lg:order-1">
-          <div className="mb-3 flex items-center justify-between gap-2">
+        <section className="preweb-vehicles-container order-2 min-w-0 lg:order-1">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Quản lý xe trên website</h2>
             <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
               <button
@@ -730,10 +736,10 @@ function PreWebVehicleManager({
 
           {tab === 'visible' && (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext items={visible.map((v) => v.id)} strategy={verticalListSortingStrategy}>
-                <div className="space-y-2">
+              <SortableContext items={visible.map((v) => v.id)} strategy={rectSortingStrategy}>
+                <div className="preweb-vehicles-grid" data-testid="preweb-vehicles-grid-visible">
                   {visible.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
+                    <div className="col-span-full rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
                       Chưa có xe nào trong danh mục Đang hiển thị.
                     </div>
                   )}
@@ -747,10 +753,10 @@ function PreWebVehicleManager({
 
           {tab === 'coming_soon' && (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-              <SortableContext items={comingSoon.map((v) => v.id)} strategy={verticalListSortingStrategy}>
-                <div className="space-y-2">
+              <SortableContext items={comingSoon.map((v) => v.id)} strategy={rectSortingStrategy}>
+                <div className="preweb-vehicles-grid" data-testid="preweb-vehicles-grid-coming-soon">
                   {comingSoon.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
+                    <div className="col-span-full rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-400">
                       Chưa có xe nào trong danh mục Xe sắp về.
                     </div>
                   )}
