@@ -11068,12 +11068,15 @@ function createRequirePartnerSiteAccess(dbQuery = query) {
     if (!req.user) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
-    if (req.user.role !== "partner" && req.user.role !== "staff") {
-      return res.status(403).json({ ok: false, error: "partner_role_required" });
-    }
     const siteId = req.params.siteId;
     if (!/^[1-9]\d{0,17}$/.test(siteId)) {
       return res.status(400).json({ ok: false, error: "invalid_site" });
+    }
+    if (req.user.role === "admin") {
+      return next();
+    }
+    if (req.user.role !== "partner" && req.user.role !== "staff") {
+      return res.status(403).json({ ok: false, error: "partner_role_required" });
     }
     try {
       const member = await dbQuery(
@@ -11317,12 +11320,17 @@ router18.get("/sites", authenticateJwt, async (req, res, next) => {
   const rawOrigin = typeof req.query.origin === "string" ? req.query.origin.trim() : "";
   const requestedOrigin = rawOrigin ? canonicalOrigin(rawOrigin) : null;
   try {
-    const result = await query(
+    const isSuperAdmin = req.user.role === "admin";
+    const result = isSuperAdmin ? await query(
+      `SELECT ${PARTNER_SITE_COLUMNS}
+           FROM public.white_label_sites
+           ORDER BY id`
+    ) : await query(
       `SELECT ${PARTNER_SITE_COLUMNS_ALIASED}
-       FROM public.white_label_sites s
-       JOIN public.white_label_site_members m ON m.site_id = s.id
-       WHERE m.user_id = $1 AND m.status = 'active'
-       ORDER BY s.id`,
+           FROM public.white_label_sites s
+           JOIN public.white_label_site_members m ON m.site_id = s.id
+           WHERE m.user_id = $1 AND m.status = 'active'
+           ORDER BY s.id`,
       [req.user.id]
     );
     let rows = result.rows;

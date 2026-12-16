@@ -45,9 +45,22 @@ test('requirePartnerSiteAccess rejects unauthenticated, non-partner/unauthorized
   }
   {
     const res = mockRes();
+    let nextCalled = false;
     await requirePartnerSiteAccess(
       {
-        user: { id: '1', name: 'Internal', email: 'i@test.local', role: 'admin', status: 'approved', disabled: false },
+        user: { id: '1', name: 'SuperAdmin', email: 'admin@test.local', role: 'admin', status: 'approved', disabled: false },
+        params: { siteId: '1' },
+      } as unknown as express.Request,
+      res,
+      () => { nextCalled = true; },
+    );
+    assert.equal(nextCalled, true);
+  }
+  {
+    const res = mockRes();
+    await requirePartnerSiteAccess(
+      {
+        user: { id: '2', name: 'Guest', email: 'g@test.local', role: 'guest' as unknown as 'partner', status: 'approved', disabled: false },
         params: { siteId: '1' },
       } as unknown as express.Request,
       res,

@@ -167,12 +167,15 @@ export function createRequirePartnerSiteAccess(dbQuery: typeof query = query) {
     if (!req.user) {
       return res.status(401).json({ ok: false, error: 'unauthorized' });
     }
-    if (req.user.role !== 'partner' && req.user.role !== 'staff') {
-      return res.status(403).json({ ok: false, error: 'partner_role_required' });
-    }
     const siteId = req.params.siteId;
     if (!/^[1-9]\d{0,17}$/.test(siteId)) {
       return res.status(400).json({ ok: false, error: 'invalid_site' });
+    }
+    if (req.user.role === 'admin') {
+      return next();
+    }
+    if (req.user.role !== 'partner' && req.user.role !== 'staff') {
+      return res.status(403).json({ ok: false, error: 'partner_role_required' });
     }
     try {
       const member = await dbQuery<{ id: string }>(
@@ -450,7 +453,7 @@ router.post('/invitations/accept', async (req, res, next) => {
   }
 });
 
-// List only sites actively assigned to this user (optionally filtered by current hostname/origin)
+// List sites accessible to this user: all sites for verified admin, or active memberships for partner/staff
 router.get('/sites', authenticateJwt, async (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ ok: false, error: 'unauthorized' });
@@ -458,14 +461,21 @@ router.get('/sites', authenticateJwt, async (req, res, next) => {
   const rawOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
   const requestedOrigin = rawOrigin ? canonicalOrigin(rawOrigin) : null;
   try {
-    const result = await query<{ origin: string | null } & Record<string, unknown>>(
-      `SELECT ${PARTNER_SITE_COLUMNS_ALIASED}
-       FROM public.white_label_sites s
-       JOIN public.white_label_site_members m ON m.site_id = s.id
-       WHERE m.user_id = $1 AND m.status = 'active'
-       ORDER BY s.id`,
-      [req.user.id],
-    );
+    const isSuperAdmin = req.user.role === 'admin';
+    const result = isSuperAdmin
+      ? await query<{ origin: string | null } & Record<string, unknown>>(
+          `SELECT ${PARTNER_SITE_COLUMNS}
+           FROM public.white_label_sites
+           ORDER BY id`,
+        )
+      : await query<{ origin: string | null } & Record<string, unknown>>(
+          `SELECT ${PARTNER_SITE_COLUMNS_ALIASED}
+           FROM public.white_label_sites s
+           JOIN public.white_label_site_members m ON m.site_id = s.id
+           WHERE m.user_id = $1 AND m.status = 'active'
+           ORDER BY s.id`,
+          [req.user.id],
+        );
     let rows = result.rows;
     if (requestedOrigin) {
       const reqUrl = new URL(requestedOrigin);

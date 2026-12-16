@@ -52,7 +52,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         console.log('[AuthStore] initializeAuth — Khôi phục phiên thành công:', profile.email, 'Role:', profile.role)
         set({ currentUser: profile, isAuthenticated: true, authLoading: false })
 
-        if (profile.role !== 'partner') {
+        if (profile.role !== 'partner' && import.meta.env.VITE_APP_MODE !== 'public') {
           // Đồng bộ employee ID vào store chính
           useStore.getState().setCurrentEmployee(profile.id)
 
@@ -87,7 +87,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       console.log('[AuthStore] Đăng nhập thành công:', result.user.email, 'Role:', result.user.role)
       set({ currentUser: result.user, isAuthenticated: true, authLoading: false, authError: null })
 
-      if (result.user.role !== 'partner') {
+      if (result.user.role !== 'partner' && import.meta.env.VITE_APP_MODE !== 'public') {
         // Đồng bộ thông tin người dùng hiện tại vào useStore
         useStore.getState().setCurrentEmployee(result.user.id)
         try {
