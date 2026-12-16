@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Paintbrush, Plus, Users, X } from 'lucide-react'
+import { BarChart3, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Paintbrush, Plus, Users, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
 import WebsiteSettingsEditor from '../components/WebsiteSettingsEditor'
 import WhiteLabelSitesEditor from '../components/WhiteLabelSitesEditor'
+import WebsiteAnalyticsPanel from '../components/WebsiteAnalyticsPanel'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel } from '../public/format'
@@ -288,6 +289,7 @@ export default function PreWeb() {
   const [sites, setSites] = useState<BuilderSiteSummary[]>([])
   const [loadingSites, setLoadingSites] = useState(true)
   const [builderDirty, setBuilderDirty] = useState(false)
+  const [analyticsSiteKey, setAnalyticsSiteKey] = useState<string>('all')
 
   const reloadSites = useCallback(async () => {
     try {
@@ -378,6 +380,19 @@ export default function PreWeb() {
 
           <button
             type="button"
+            onClick={() => switchTab('analytics')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'analytics'
+                ? 'bg-brand-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+            }`}
+          >
+            <BarChart3 size={14} />
+            <span>Thống kê</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => switchTab('main')}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'main'
@@ -432,6 +447,41 @@ export default function PreWeb() {
             setSites((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
           }}
         />
+      )}
+
+      {activeTab === 'analytics' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Phạm vi thống kê website</h2>
+              <p className="text-xs text-slate-500">Xem tổng hợp tất cả website hoặc chọn từng website để theo dõi riêng.</p>
+            </div>
+            <select
+              value={analyticsSiteKey}
+              onChange={(e) => setAnalyticsSiteKey(e.target.value)}
+              aria-label="Chọn website thống kê"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none"
+            >
+              <option value="all">Tất cả website (So sánh)</option>
+              <option value="vtauto">VT AUTO (Web chính)</option>
+              {partnerSites.map((s) => (
+                <option key={s.id} value={String(s.id)}>
+                  {s.name} ({s.origin || s.brand_key})
+                </option>
+              ))}
+            </select>
+          </div>
+          <WebsiteAnalyticsPanel
+            endpointBase={`/api/branding/analytics?siteKey=${encodeURIComponent(analyticsSiteKey)}`}
+            title={
+              analyticsSiteKey === 'all'
+                ? 'Thống kê tổng hợp tất cả website'
+                : analyticsSiteKey === 'vtauto'
+                  ? 'Thống kê — VT AUTO (Web chính)'
+                  : `Thống kê — ${partnerSites.find((s) => String(s.id) === analyticsSiteKey)?.name || 'Website đối tác'}`
+            }
+          />
+        </div>
       )}
 
       {activeTab === 'main' && (

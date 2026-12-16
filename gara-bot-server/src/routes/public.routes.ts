@@ -9,6 +9,7 @@ import {
   getPublicOptionDefs,
 } from '../controllers/public.controller.js';
 import { postPublicVehicleRequest } from '../controllers/publicVehicleRequests.controller.js';
+import { postPublicAnalyticsEvent } from '../controllers/analytics.controller.js';
 import {
   canonicalOrigin,
   publicBranding,
@@ -46,5 +47,6 @@ router.get('/branding', requirePublicSite, (req, res) => {
   });
 });
 router.post('/vehicle-requests', rejectPreviewCredentials, resolveVehicleRequestSite, postPublicVehicleRequest);
+router.post('/analytics/event', rejectPreviewCredentials, postPublicAnalyticsEvent);
 
 export default router;

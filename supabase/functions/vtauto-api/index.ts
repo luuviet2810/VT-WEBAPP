@@ -9350,6 +9350,10 @@ async function postPublicVehicleRequest(req, res) {
   }
 }
 
+// gara-bot-server/src/controllers/analytics.controller.ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z as z5 } from "npm:zod@4.6.7";
+
 // gara-bot-server/src/middleware/white-label.middleware.ts
 import { z as z4 } from "npm:zod@4.6.7";
 import jwt3 from "npm:jsonwebtoken@9.0.2";
@@ -9441,6 +9445,7 @@ var brandingFields = {
   tagline: text(250),
   slogan: text(250),
   logoUrl: webUrl,
+  logoHeight: z4.number().min(20).max(120).optional(),
   faviconUrl: webUrl,
   primaryColor: hexColor,
   themePreset: z4.enum(["default", "neon-sport"]).optional(),
@@ -9689,6 +9694,454 @@ async function resolveVehicleRequestSite(req, res, next) {
   return next();
 }
 
+// gara-bot-server/src/controllers/analytics.controller.ts
+var BOT_UA_RE = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegrambot|headless|playwright|puppeteer|lighthouse|curl|wget|python-requests|axios|node-fetch|postman/i;
+var EVENT_TYPES = [
+  "page_view",
+  "vehicle_view",
+  "upcoming_vehicle_view",
+  "contact_hotline",
+  "contact_facebook",
+  "contact_tiktok",
+  "contact_messenger",
+  "contact_zalo",
+  "request_form_open",
+  "request_submit"
+];
+var analyticsEventSchema = z5.object({
+  eventType: z5.enum(EVENT_TYPES),
+  sessionId: z5.string().trim().min(8).max(80),
+  visitorId: z5.string().trim().min(8).max(80),
+  pagePath: z5.string().trim().max(240).optional().default("/"),
+  vehicleId: z5.string().trim().max(80).nullable().optional().default(null),
+  referrerHost: z5.string().trim().max(120).nullable().optional().default(null),
+  utmSource: z5.string().trim().max(80).nullable().optional().default(null),
+  utmMedium: z5.string().trim().max(80).nullable().optional().default(null),
+  utmCampaign: z5.string().trim().max(120).nullable().optional().default(null),
+  deviceType: z5.enum(["mobile", "tablet", "desktop"]).optional().default("desktop"),
+  siteAttributionToken: z5.string().max(1024).optional()
+}).strict();
+var sessionRateMap = /* @__PURE__ */ new Map();
+function checkSessionRateLimit(sessionId) {
+  const now = Date.now();
+  const entry = sessionRateMap.get(sessionId);
+  if (!entry || now > entry.resetAt) {
+    sessionRateMap.set(sessionId, { count: 1, resetAt: now + 6e4 });
+    if (sessionRateMap.size > 5e3) {
+      for (const [k, v] of sessionRateMap.entries()) {
+        if (now > v.resetAt) sessionRateMap.delete(k);
+      }
+    }
+    return true;
+  }
+  if (entry.count >= 60) return false;
+  entry.count += 1;
+  return true;
+}
+function verifyAttributionToken(token) {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    const secret = process.env.WHITE_LABEL_ATTRIBUTION_SECRET || config.jwt.secret || "vt-attribution-secret";
+    const expected = createHmac("sha256", secret).update(payloadB64).digest("base64url");
+    const a = Buffer.from(sigB64);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    if (!payload || !payload.siteId || !payload.origin) return null;
+    return { siteId: String(payload.siteId), origin: String(payload.origin) };
+  } catch {
+    return null;
+  }
+}
+function isLocalhostOrigin(origin) {
+  try {
+    const u = new URL(origin);
+    return u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "0.0.0.0";
+  } catch {
+    return false;
+  }
+}
+async function resolvePublicSiteKey(req, attributionToken) {
+  const rawOrigin = req.get("Origin") || req.get("Referer") || "";
+  const origin = canonicalOrigin(rawOrigin);
+  if (origin && isLocalhostOrigin(origin)) {
+    return null;
+  }
+  if (attributionToken) {
+    const verified = verifyAttributionToken(attributionToken);
+    if (verified) {
+      const check = await query(
+        `SELECT id, origin, enabled FROM white_label_sites WHERE id::text = $1 LIMIT 1`,
+        [verified.siteId]
+      );
+      if (check.rows[0]?.enabled) {
+        return { siteKey: String(check.rows[0].id), siteOrigin: String(check.rows[0].origin || verified.origin) };
+      }
+    }
+  }
+  if (!origin) return null;
+  const siteRes = await query(
+    `SELECT id, origin FROM white_label_sites WHERE origin = $1 AND enabled = true LIMIT 1`,
+    [origin]
+  );
+  if (siteRes.rows[0]) {
+    return { siteKey: String(siteRes.rows[0].id), siteOrigin: String(siteRes.rows[0].origin) };
+  }
+  const configuredPrimary = canonicalOrigin(process.env.PRIMARY_PUBLIC_ORIGIN || "");
+  if (isReservedPrimaryOrigin(origin) || configuredPrimary && origin === configuredPrimary) {
+    return { siteKey: "vtauto", siteOrigin: origin };
+  }
+  return null;
+}
+async function postPublicAnalyticsEvent(req, res) {
+  try {
+    const ua = String(req.get("User-Agent") || "");
+    if (!ua || BOT_UA_RE.test(ua)) {
+      return res.status(202).json({ ok: true, ignored: true });
+    }
+    const parsed = analyticsEventSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ ok: false, error: "invalid_analytics_event" });
+    }
+    const ev = parsed.data;
+    if (!checkSessionRateLimit(ev.sessionId)) {
+      return res.status(429).json({ ok: false, error: "rate_limited" });
+    }
+    const resolved = await resolvePublicSiteKey(req, ev.siteAttributionToken);
+    if (!resolved) {
+      const rawOrigin = req.get("Origin") || req.get("Referer") || "";
+      const origin = canonicalOrigin(rawOrigin);
+      if (origin && isLocalhostOrigin(origin)) {
+        return res.status(202).json({ ok: true, ignored: true });
+      }
+      return res.status(403).json({ ok: false, error: "unrecognized_site" });
+    }
+    if (ev.eventType === "page_view" || ev.eventType === "vehicle_view" || ev.eventType === "upcoming_vehicle_view") {
+      const dup = await query(
+        `SELECT 1 FROM public.website_analytics_events
+         WHERE site_key = $1
+           AND session_id = $2
+           AND event_type = $3
+           AND page_path = $4
+           AND COALESCE(vehicle_id, '') = COALESCE($5, '')
+           AND created_at >= now() - interval '3 seconds'
+         LIMIT 1`,
+        [resolved.siteKey, ev.sessionId, ev.eventType, ev.pagePath, ev.vehicleId]
+      );
+      if (dup.rows.length > 0) {
+        return res.status(202).json({ ok: true, deduplicated: true });
+      }
+    }
+    await query(
+      `INSERT INTO public.website_analytics_events
+         (site_key, site_origin, event_type, session_id, visitor_id, page_path, vehicle_id, referrer_host, utm_source, utm_medium, utm_campaign, device_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [
+        resolved.siteKey,
+        resolved.siteOrigin,
+        ev.eventType,
+        ev.sessionId,
+        ev.visitorId,
+        ev.pagePath,
+        ev.vehicleId,
+        ev.referrerHost,
+        ev.utmSource,
+        ev.utmMedium,
+        ev.utmCampaign,
+        ev.deviceType
+      ]
+    );
+    if (Math.random() < 0.01) {
+      void query(`DELETE FROM public.website_analytics_events WHERE created_at < now() - interval '180 days'`).catch(
+        () => {
+        }
+      );
+    }
+    return res.status(202).json({ ok: true });
+  } catch (err) {
+    if (err?.code === "42P01") {
+      return res.status(202).json({ ok: true, pendingMigration: true });
+    }
+    console.error("[Analytics] postPublicAnalyticsEvent error:", err?.message || err);
+    return res.status(500).json({ ok: false, error: "analytics_error" });
+  }
+}
+var VALID_TIMEZONES = /* @__PURE__ */ new Set(["Asia/Seoul", "Asia/Ho_Chi_Minh", "UTC"]);
+function parseDateRange(reqQuery) {
+  const tzRaw = typeof reqQuery.tz === "string" ? reqQuery.tz : "Asia/Seoul";
+  const tz = VALID_TIMEZONES.has(tzRaw) ? tzRaw : "Asia/Seoul";
+  const nowParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(/* @__PURE__ */ new Date());
+  const todayStr = nowParts;
+  const addDays = (ymd, delta) => {
+    const [y, m, d] = ymd.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + delta));
+    return dt.toISOString().slice(0, 10);
+  };
+  const preset = typeof reqQuery.preset === "string" ? reqQuery.preset : "7d";
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (preset === "today") return { preset, fromDate: todayStr, toDate: todayStr, tz };
+  if (preset === "yesterday") {
+    const y = addDays(todayStr, -1);
+    return { preset, fromDate: y, toDate: y, tz };
+  }
+  if (preset === "30d") return { preset, fromDate: addDays(todayStr, -29), toDate: todayStr, tz };
+  if (preset === "90d") return { preset, fromDate: addDays(todayStr, -89), toDate: todayStr, tz };
+  if (preset === "custom") {
+    const fromQ = typeof reqQuery.from === "string" && dateRe.test(reqQuery.from) ? reqQuery.from : addDays(todayStr, -6);
+    const toQ = typeof reqQuery.to === "string" && dateRe.test(reqQuery.to) ? reqQuery.to : todayStr;
+    return fromQ <= toQ ? { preset, fromDate: fromQ, toDate: toQ, tz } : { preset, fromDate: toQ, toDate: fromQ, tz };
+  }
+  return { preset: "7d", fromDate: addDays(todayStr, -6), toDate: todayStr, tz };
+}
+async function querySiteAnalyticsReport(opts) {
+  const { preset, fromDate, toDate, tz } = parseDateRange({
+    preset: opts.preset,
+    from: opts.from,
+    to: opts.to,
+    tz: opts.tz
+  });
+  const siteFilterSql = opts.siteKeys ? `site_key = ANY($3)` : `TRUE`;
+  const baseParams = [fromDate, toDate, ...opts.siteKeys ? [opts.siteKeys] : []];
+  const dateCondSql = `(created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date`;
+  try {
+    const [summaryRes, activeRes, startRes, trendsRes, sourcesRes, devicesRes, topVehiclesRes, hoursRes] = await Promise.all([
+      query(
+        `SELECT
+             COUNT(*)::int AS total_events,
+             COUNT(DISTINCT visitor_id)::int AS unique_visitors,
+             COUNT(DISTINCT session_id)::int AS sessions,
+             COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+             COUNT(*) FILTER (WHERE event_type = 'vehicle_view')::int AS vehicle_views,
+             COUNT(*) FILTER (WHERE event_type = 'upcoming_vehicle_view')::int AS upcoming_vehicle_views,
+             COUNT(*) FILTER (WHERE event_type = 'contact_hotline')::int AS contact_hotline,
+             COUNT(*) FILTER (WHERE event_type = 'contact_facebook')::int AS contact_facebook,
+             COUNT(*) FILTER (WHERE event_type = 'contact_tiktok')::int AS contact_tiktok,
+             COUNT(*) FILTER (WHERE event_type = 'contact_messenger')::int AS contact_messenger,
+             COUNT(*) FILTER (WHERE event_type = 'contact_zalo')::int AS contact_zalo,
+             COUNT(*) FILTER (WHERE event_type = 'request_form_open')::int AS request_form_opens,
+             COUNT(*) FILTER (WHERE event_type = 'request_submit')::int AS submitted_requests
+           FROM public.website_analytics_events
+           WHERE ${dateCondSql} AND ${siteFilterSql}`,
+        baseParams
+      ),
+      query(
+        `SELECT COUNT(DISTINCT session_id)::int AS active_visitors
+           FROM public.website_analytics_events
+           WHERE created_at >= now() - interval '5 minutes'
+             AND ${opts.siteKeys ? `site_key = ANY($1)` : `TRUE`}`,
+        opts.siteKeys ? [opts.siteKeys] : []
+      ),
+      query(
+        `SELECT MIN(created_at) AS tracking_start_date
+           FROM public.website_analytics_events
+           WHERE ${opts.siteKeys ? `site_key = ANY($1)` : `TRUE`}`,
+        opts.siteKeys ? [opts.siteKeys] : []
+      ),
+      query(
+        `SELECT
+             to_char((created_at AT TIME ZONE '${tz}')::date, 'YYYY-MM-DD') AS day,
+             COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+             COUNT(DISTINCT session_id)::int AS sessions,
+             COUNT(DISTINCT visitor_id)::int AS unique_visitors,
+             COUNT(*) FILTER (WHERE event_type = 'vehicle_view')::int AS vehicle_views,
+             COUNT(*) FILTER (WHERE event_type LIKE 'contact_%')::int AS contact_clicks,
+             COUNT(*) FILTER (WHERE event_type = 'request_submit')::int AS submitted_requests
+           FROM public.website_analytics_events
+           WHERE ${dateCondSql} AND ${siteFilterSql}
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+        baseParams
+      ),
+      query(
+        `SELECT
+             COALESCE(NULLIF(utm_source, ''), NULLIF(referrer_host, ''), 'Tr\u1EF1c ti\u1EBFp (Direct)') AS source,
+             COUNT(DISTINCT session_id)::int AS sessions,
+             COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views
+           FROM public.website_analytics_events
+           WHERE ${dateCondSql} AND ${siteFilterSql}
+           GROUP BY 1
+           ORDER BY sessions DESC, page_views DESC
+           LIMIT 10`,
+        baseParams
+      ),
+      query(
+        `SELECT
+             device_type,
+             COUNT(DISTINCT session_id)::int AS sessions
+           FROM public.website_analytics_events
+           WHERE ${dateCondSql} AND ${siteFilterSql}
+           GROUP BY device_type`,
+        baseParams
+      ),
+      query(
+        `SELECT
+             e.vehicle_id,
+             COALESCE(v.model, 'Xe kh\xF4ng x\xE1c \u0111\u1ECBnh') AS model,
+             v.brand,
+             v.year,
+             COUNT(*)::int AS views
+           FROM public.website_analytics_events e
+           LEFT JOIN public.vehicles v ON v.id::text = e.vehicle_id
+           WHERE ${dateCondSql}
+             AND ${opts.siteKeys ? `e.site_key = ANY($3)` : `TRUE`}
+             AND e.event_type IN ('vehicle_view', 'upcoming_vehicle_view')
+             AND e.vehicle_id IS NOT NULL
+           GROUP BY e.vehicle_id, v.model, v.brand, v.year
+           ORDER BY views DESC
+           LIMIT 10`,
+        baseParams
+      ),
+      query(
+        `SELECT
+             EXTRACT(HOUR FROM (created_at AT TIME ZONE '${tz}'))::int AS hour,
+             COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+             COUNT(DISTINCT session_id)::int AS sessions
+           FROM public.website_analytics_events
+           WHERE ${dateCondSql} AND ${siteFilterSql}
+           GROUP BY 1
+           ORDER BY 1 ASC`,
+        baseParams
+      )
+    ]);
+    const s = summaryRes.rows[0] || {};
+    const sessions = Number(s.sessions || 0);
+    const submittedRequests = Number(s.submitted_requests || 0);
+    const requestFormOpens = Number(s.request_form_opens || 0);
+    const contactBreakdown = {
+      hotline: Number(s.contact_hotline || 0),
+      facebook: Number(s.contact_facebook || 0),
+      tiktok: Number(s.contact_tiktok || 0),
+      messenger: Number(s.contact_messenger || 0),
+      zalo: Number(s.contact_zalo || 0)
+    };
+    const contactClicks = contactBreakdown.hotline + contactBreakdown.facebook + contactBreakdown.tiktok + contactBreakdown.messenger + contactBreakdown.zalo;
+    const deviceMap = { mobile: 0, tablet: 0, desktop: 0 };
+    for (const row of devicesRes.rows) {
+      const k = String(row.device_type);
+      if (k in deviceMap) deviceMap[k] = Number(row.sessions || 0);
+    }
+    let siteComparison = [];
+    if (opts.includeComparison) {
+      const compRes = await query(
+        `SELECT
+           e.site_key,
+           COALESCE(w.name, CASE WHEN e.site_key = 'vtauto' THEN 'VT AUTO (Web ch\xEDnh)' ELSE e.site_key END) AS site_name,
+           COUNT(DISTINCT e.session_id)::int AS sessions,
+           COUNT(*) FILTER (WHERE e.event_type = 'page_view')::int AS page_views,
+           COUNT(DISTINCT e.visitor_id)::int AS unique_visitors,
+           COUNT(*) FILTER (WHERE e.event_type LIKE 'contact_%')::int AS contact_clicks,
+           COUNT(*) FILTER (WHERE e.event_type = 'request_submit')::int AS submitted_requests
+         FROM public.website_analytics_events e
+         LEFT JOIN public.white_label_sites w ON w.id::text = e.site_key
+         WHERE (e.created_at AT TIME ZONE '${tz}')::date BETWEEN $1::date AND $2::date
+         GROUP BY e.site_key, site_name
+         ORDER BY sessions DESC`,
+        [fromDate, toDate]
+      );
+      siteComparison = compRes.rows.map((r) => {
+        const sess = Number(r.sessions || 0);
+        const reqs = Number(r.submitted_requests || 0);
+        return {
+          siteKey: String(r.site_key),
+          siteName: String(r.site_name),
+          sessions: sess,
+          pageViews: Number(r.page_views || 0),
+          uniqueVisitors: Number(r.unique_visitors || 0),
+          contactClicks: Number(r.contact_clicks || 0),
+          submittedRequests: reqs,
+          conversionRate: sess > 0 ? Number((reqs / sess * 100).toFixed(2)) : 0
+        };
+      });
+    }
+    return {
+      range: { preset, fromDate, toDate, tz },
+      hasData: Number(s.total_events || 0) > 0,
+      trackingStartDate: startRes.rows[0]?.tracking_start_date ? new Date(startRes.rows[0].tracking_start_date).toISOString() : null,
+      retentionDays: 180,
+      summary: {
+        estimatedUniqueVisitors: Number(s.unique_visitors || 0),
+        totalPageViews: Number(s.page_views || 0),
+        sessions,
+        estimatedActiveVisitors: Number(activeRes.rows[0]?.active_visitors || 0),
+        vehicleDetailViews: Number(s.vehicle_views || 0),
+        upcomingVehicleViews: Number(s.upcoming_vehicle_views || 0),
+        contactClicks,
+        contactBreakdown,
+        requestFormOpens,
+        submittedRequests,
+        conversionRate: sessions > 0 ? Number((submittedRequests / sessions * 100).toFixed(2)) : 0,
+        formCompletionRate: requestFormOpens > 0 ? Number((submittedRequests / requestFormOpens * 100).toFixed(2)) : 0
+      },
+      trends: trendsRes.rows.map((r) => ({
+        date: String(r.day),
+        pageViews: Number(r.page_views || 0),
+        sessions: Number(r.sessions || 0),
+        uniqueVisitors: Number(r.unique_visitors || 0),
+        vehicleViews: Number(r.vehicle_views || 0),
+        contactClicks: Number(r.contact_clicks || 0),
+        submittedRequests: Number(r.submitted_requests || 0)
+      })),
+      trafficSources: sourcesRes.rows.map((r) => ({
+        source: String(r.source),
+        sessions: Number(r.sessions || 0),
+        pageViews: Number(r.page_views || 0)
+      })),
+      devices: deviceMap,
+      topVehicles: topVehiclesRes.rows.map((r) => ({
+        vehicleId: String(r.vehicle_id),
+        model: String(r.model || ""),
+        brand: r.brand ? String(r.brand) : null,
+        year: r.year != null ? Number(r.year) : null,
+        views: Number(r.views || 0)
+      })),
+      peakHours: hoursRes.rows.map((r) => ({
+        hour: Number(r.hour),
+        pageViews: Number(r.page_views || 0),
+        sessions: Number(r.sessions || 0)
+      })),
+      siteComparison
+    };
+  } catch (err) {
+    if (err?.code === "42P01") {
+      return {
+        range: { preset, fromDate, toDate, tz },
+        hasData: false,
+        pendingMigration: true,
+        trackingStartDate: null,
+        retentionDays: 180,
+        summary: {
+          estimatedUniqueVisitors: 0,
+          totalPageViews: 0,
+          sessions: 0,
+          estimatedActiveVisitors: 0,
+          vehicleDetailViews: 0,
+          upcomingVehicleViews: 0,
+          contactClicks: 0,
+          contactBreakdown: { hotline: 0, facebook: 0, tiktok: 0, messenger: 0, zalo: 0 },
+          requestFormOpens: 0,
+          submittedRequests: 0,
+          conversionRate: 0,
+          formCompletionRate: 0
+        },
+        trends: [],
+        trafficSources: [],
+        devices: { mobile: 0, tablet: 0, desktop: 0 },
+        topVehicles: [],
+        peakHours: [],
+        siteComparison: []
+      };
+    }
+    throw err;
+  }
+}
+
 // gara-bot-server/src/routes/public.routes.ts
 var router14 = Router14();
 router14.get("/vehicles", getPublicVehicles);
@@ -9716,40 +10169,41 @@ router14.get("/branding", requirePublicSite, (req, res) => {
   });
 });
 router14.post("/vehicle-requests", rejectPreviewCredentials, resolveVehicleRequestSite, postPublicVehicleRequest);
+router14.post("/analytics/event", rejectPreviewCredentials, postPublicAnalyticsEvent);
 var public_routes_default = router14;
 
 // gara-bot-server/src/routes/vehicleRequests.routes.ts
 import { Router as Router15 } from "npm:express@4.21.2";
 
 // gara-bot-server/src/controllers/vehicleRequests.controller.ts
-import { z as z5, ZodError as ZodError3 } from "npm:zod@4.6.7";
+import { z as z6, ZodError as ZodError3 } from "npm:zod@4.6.7";
 var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function assertValidUuid(id) {
   if (!uuidRegex.test(id)) {
     throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
   }
 }
-var listQuerySchema = z5.object({
-  page: z5.coerce.number().int().min(1).max(1e3).optional().default(1),
-  limit: z5.coerce.number().int().min(1).max(50).optional().default(20),
-  search: z5.string().trim().max(100).optional(),
-  status: z5.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
-  brand: z5.string().trim().max(40).optional(),
-  model: z5.string().trim().max(60).optional(),
-  budgetMin: z5.coerce.number().int().min(0).max(1e8).optional(),
-  budgetMax: z5.coerce.number().int().min(0).max(1e8).optional(),
-  assignedTo: z5.string().trim().max(40).optional(),
-  siteId: z5.string().trim().max(30).optional()
+var listQuerySchema = z6.object({
+  page: z6.coerce.number().int().min(1).max(1e3).optional().default(1),
+  limit: z6.coerce.number().int().min(1).max(50).optional().default(20),
+  search: z6.string().trim().max(100).optional(),
+  status: z6.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
+  brand: z6.string().trim().max(40).optional(),
+  model: z6.string().trim().max(60).optional(),
+  budgetMin: z6.coerce.number().int().min(0).max(1e8).optional(),
+  budgetMax: z6.coerce.number().int().min(0).max(1e8).optional(),
+  assignedTo: z6.string().trim().max(40).optional(),
+  siteId: z6.string().trim().max(30).optional()
 });
-var updateStatusSchema = z5.object({
-  status: z5.enum(VEHICLE_REQUEST_STATUS_VALUES),
-  note: z5.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
+var updateStatusSchema = z6.object({
+  status: z6.enum(VEHICLE_REQUEST_STATUS_VALUES),
+  note: z6.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
 });
-var assignSchema = z5.object({
-  assignedTo: z5.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
+var assignSchema = z6.object({
+  assignedTo: z6.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
 });
-var addNoteSchema = z5.object({
-  note: z5.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
+var addNoteSchema = z6.object({
+  note: z6.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
 });
 function handleError(res, err, context) {
   if (err instanceof ZodError3) {
@@ -9877,7 +10331,7 @@ var vehicleRequests_routes_default = router15;
 // gara-bot-server/src/routes/branding.routes.ts
 import { Router as Router16 } from "npm:express@4.21.2";
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { z as z6 } from "npm:zod@4.6.7";
+import { z as z7 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/utils/siteActivityLog.ts
 var SITE_FIELD_LABELS = {
@@ -9951,23 +10405,23 @@ function buildSiteChangeEntries(previous, next, fields, options) {
 var router16 = Router16();
 var INVITE_TTL_HOURS = 72;
 var siteBaseShape = {
-  brand_key: z6.string().trim().min(1).max(120),
-  origin: z6.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
-  name: z6.string().trim().min(1).max(120),
-  enabled: z6.boolean().optional(),
-  status: z6.enum(["draft", "active", "disabled"]).optional(),
+  brand_key: z7.string().trim().min(1).max(120),
+  origin: z7.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
+  name: z7.string().trim().min(1).max(120),
+  enabled: z7.boolean().optional(),
+  status: z7.enum(["draft", "active", "disabled"]).optional(),
   branding: brandingSchema
 };
 function validateSiteLifecycle(site) {
   return (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active"));
 }
-var siteSchema = z6.object(siteBaseShape).strict().refine(validateSiteLifecycle);
-var siteUpdateSchema = z6.object({
+var siteSchema = z7.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+var siteUpdateSchema = z7.object({
   ...siteBaseShape,
   ...concurrencyMetadataSchema.shape
 }).strict().refine(validateSiteLifecycle);
-var inviteSchema = z6.object({
-  email: z6.string().trim().email().max(200)
+var inviteSchema = z7.object({
+  email: z7.string().trim().email().max(200)
 }).strict();
 function hashToken(rawToken) {
   return createHash("sha256").update(rawToken).digest("hex");
@@ -10476,15 +10930,15 @@ router16.delete("/sites/:id/members/:memberId", async (req, res, next) => {
     client.release();
   }
 });
-var telegramConfigSchema = z6.object({
-  telegram_chat_id: z6.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
-  telegram_topic_id: z6.number().int().min(2).max(2147483647).nullable().optional().default(null),
-  telegram_enabled: z6.boolean(),
-  telegram_copy_primary: z6.boolean().optional().default(false)
+var telegramConfigSchema = z7.object({
+  telegram_chat_id: z7.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z7.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z7.boolean(),
+  telegram_copy_primary: z7.boolean().optional().default(false)
 }).strict();
-var telegramTestSchema = z6.object({
-  telegram_chat_id: z6.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
-  telegram_topic_id: z6.number().int().min(2).max(2147483647).nullable().optional()
+var telegramTestSchema = z7.object({
+  telegram_chat_id: z7.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z7.number().int().min(2).max(2147483647).nullable().optional()
 }).strict();
 router16.put("/sites/:id/telegram", async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
@@ -10721,6 +11175,32 @@ router16.post("/sites/:id/verify-domain", async (req, res, next) => {
     return next(err);
   }
 });
+router16.get("/analytics", async (req, res, next) => {
+  try {
+    const rawKey = typeof req.query.siteKey === "string" ? req.query.siteKey.trim() : "all";
+    let siteKeys = null;
+    if (rawKey && rawKey !== "all") {
+      if (rawKey === "vtauto") {
+        siteKeys = ["vtauto"];
+      } else if (/^[1-9]\d{0,17}$/.test(rawKey)) {
+        siteKeys = [rawKey];
+      } else {
+        return res.status(400).json({ ok: false, error: "invalid_site", message: "M\xE3 website kh\xF4ng h\u1EE3p l\u1EC7." });
+      }
+    }
+    const report = await querySiteAnalyticsReport({
+      siteKeys,
+      preset: typeof req.query.preset === "string" ? req.query.preset : void 0,
+      from: typeof req.query.from === "string" ? req.query.from : void 0,
+      to: typeof req.query.to === "string" ? req.query.to : void 0,
+      tz: typeof req.query.tz === "string" ? req.query.tz : "Asia/Seoul",
+      includeComparison: rawKey === "all"
+    });
+    return res.json({ ok: true, data: report });
+  } catch (err) {
+    return next(err);
+  }
+});
 var branding_routes_default = router16;
 
 // gara-bot-server/src/routes/branding-assets.routes.ts
@@ -10728,7 +11208,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 import { Router as Router17, raw } from "npm:express@4.21.2";
 import { PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { z as z7 } from "npm:zod@4.6.7";
+import { z as z8 } from "npm:zod@4.6.7";
 var types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 var mimeToExt = {
   "image/png": "png",
@@ -10740,14 +11220,14 @@ var R2_TIMEOUT_MS = 15e3;
 var BACKEND_DEADLINE_MS = 2e4;
 var SITE_SCOPED_KEY_RE = /^branding\/(site-[1-9]\d{0,17}|draft)\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp))$/;
 var LEGACY_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/;
-var presignedBrandingSchema = z7.object({
-  siteId: z7.string().regex(/^[1-9]\d{0,17}$/).optional().nullable(),
-  fileName: z7.string().trim().min(1).max(255),
-  fileSize: z7.number().int().positive().max(MAX_BRANDING_BYTES),
-  mimeType: z7.enum(["image/png", "image/jpeg", "image/webp"])
+var presignedBrandingSchema = z8.object({
+  siteId: z8.string().regex(/^[1-9]\d{0,17}$/).optional().nullable(),
+  fileName: z8.string().trim().min(1).max(255),
+  fileSize: z8.number().int().positive().max(MAX_BRANDING_BYTES),
+  mimeType: z8.enum(["image/png", "image/jpeg", "image/webp"])
 });
-var confirmBrandingSchema = z7.object({
-  key: z7.string().regex(SITE_SCOPED_KEY_RE)
+var confirmBrandingSchema = z8.object({
+  key: z8.string().regex(SITE_SCOPED_KEY_RE)
 });
 function detectBrandingImage(data) {
   if (data.length >= 8 && data.subarray(0, 8).equals(Buffer2.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
@@ -10965,13 +11445,13 @@ var branding_assets_routes_default = createBrandingAssetsRouter({
 
 // gara-bot-server/src/routes/preview.routes.ts
 import { Router as Router18 } from "npm:express@4.21.2";
-import { createHmac } from "node:crypto";
+import { createHmac as createHmac2 } from "node:crypto";
 import jwt4 from "npm:jsonwebtoken@9.0.2";
 var router17 = Router18();
 var expiresIn = 900;
 function previewSecret() {
   const secret = config.jwt.secret;
-  return secret ? createHmac("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 router17.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -11043,17 +11523,18 @@ var preview_routes_default = router17;
 
 // gara-bot-server/src/routes/partner.routes.ts
 import { Buffer as Buffer3 } from "node:buffer";
-import { createHash as createHash2, createHmac as createHmac2, randomUUID as randomUUID3, timingSafeEqual } from "node:crypto";
+import { createHash as createHash2, createHmac as createHmac3, randomUUID as randomUUID3, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
 import { Router as Router19 } from "npm:express@4.21.2";
 import bcrypt2 from "npm:bcryptjs@3.0.3";
 import jwt5 from "npm:jsonwebtoken@9.0.2";
-import { z as z8 } from "npm:zod@4.6.7";
+import { z as z9 } from "npm:zod@4.6.7";
 init_brandingMerge();
 var router18 = Router19();
 var ALLOWED_PARTNER_BRANDING_KEYS = [
   "siteName",
   "slogan",
   "logoUrl",
+  "logoHeight",
   "faviconUrl",
   "primaryColor",
   "themePreset",
@@ -11099,37 +11580,37 @@ var mimeToExt2 = {
   "image/jpeg": "jpg",
   "image/webp": "webp"
 };
-var partnerPresignedSchema = z8.object({
-  fileName: z8.string().trim().min(1).max(255),
-  fileSize: z8.number().int().positive().max(MAX_BRANDING_BYTES2),
-  mimeType: z8.enum(["image/png", "image/jpeg", "image/webp"])
+var partnerPresignedSchema = z9.object({
+  fileName: z9.string().trim().min(1).max(255),
+  fileSize: z9.number().int().positive().max(MAX_BRANDING_BYTES2),
+  mimeType: z9.enum(["image/png", "image/jpeg", "image/webp"])
 }).strict();
-var partnerConfirmSchema = z8.object({
-  key: z8.string().min(10).max(200)
+var partnerConfirmSchema = z9.object({
+  key: z9.string().min(10).max(200)
 }).strict();
 var PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
 var PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
-var partnerBrandingUpdateSchema = z8.object({
-  siteName: z8.string().trim().min(1).max(120),
-  origin: z8.string().max(500).nullable().optional(),
+var partnerBrandingUpdateSchema = z9.object({
+  siteName: z9.string().trim().min(1).max(120),
+  origin: z9.string().max(500).nullable().optional(),
   branding: brandingSchema,
   ...concurrencyMetadataSchema.shape
 }).strict();
-var partnerTelegramConfigSchema = z8.object({
-  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
-  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional().default(null),
-  telegram_enabled: z8.boolean()
+var partnerTelegramConfigSchema = z9.object({
+  telegram_chat_id: z9.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z9.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z9.boolean()
 }).strict();
-var partnerTelegramTestSchema = z8.object({
-  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
-  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional()
+var partnerTelegramTestSchema = z9.object({
+  telegram_chat_id: z9.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z9.number().int().min(2).max(2147483647).nullable().optional()
 }).strict();
-var acceptInviteSchema = z8.object({
-  token: z8.string().trim().min(32).max(200),
-  email: z8.string().trim().email().max(200),
-  name: z8.string().trim().max(100).optional().default(""),
-  password: z8.string().min(6).max(128),
-  pin: z8.string().trim().regex(/^\d{6}$/).optional()
+var acceptInviteSchema = z9.object({
+  token: z9.string().trim().min(32).max(200),
+  email: z9.string().trim().email().max(200),
+  name: z9.string().trim().max(100).optional().default(""),
+  password: z9.string().min(6).max(128),
+  pin: z9.string().trim().regex(/^\d{6}$/).optional()
 }).strict();
 function hashToken2(rawToken) {
   return createHash2("sha256").update(rawToken).digest("hex");
@@ -11141,11 +11622,11 @@ function verifyInvitePin(pin, tokenHash, expectedPinHash) {
   const actual = Buffer3.from(hashInvitePin2(pin, tokenHash), "hex");
   const expected = Buffer3.from(expectedPinHash, "hex");
   if (actual.length !== expected.length) return false;
-  return timingSafeEqual(actual, expected);
+  return timingSafeEqual2(actual, expected);
 }
 function previewSecret2() {
   const secret = config.jwt.secret;
-  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac3("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 async function logActivity2(siteId, actorUserId, actorEmail, action, details = {}) {
   await query(
@@ -11857,6 +12338,21 @@ router18.post("/sites/:siteId/preview-token", authenticateJwt, requirePartnerSit
     return next(err);
   }
 });
+router18.get("/sites/:siteId/analytics", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  try {
+    const report = await querySiteAnalyticsReport({
+      siteKeys: [String(req.params.siteId)],
+      preset: typeof req.query.preset === "string" ? req.query.preset : void 0,
+      from: typeof req.query.from === "string" ? req.query.from : void 0,
+      to: typeof req.query.to === "string" ? req.query.to : void 0,
+      tz: typeof req.query.tz === "string" ? req.query.tz : "Asia/Seoul",
+      includeComparison: false
+    });
+    return res.json({ ok: true, data: report });
+  } catch (err) {
+    return next(err);
+  }
+});
 var partner_routes_default = router18;
 
 // gara-bot-server/src/routes/index.ts
@@ -12121,7 +12617,7 @@ async function runScheduledNotificationProducers(options = {}) {
 
 // gara-bot-server/src/telegram/queryWebhook.ts
 import { Router as Router21 } from "npm:express@4.21.2";
-import { timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import { timingSafeEqual as timingSafeEqual3 } from "node:crypto";
 var router20 = Router21();
 var help = "Tra c\u1EE9u: \u201Cxe 30A-12345\u201D, \u201Cxe Hyundai\u201D, \u201Cxe s\u1EAFp h\u1EBFt \u0111\u0103ng ki\u1EC3m\u201D ho\u1EB7c \u201Cxe qu\xE1 h\u1EA1n \uC131\uB2A5\u201D. S\u1EAFp h\u1EBFt t\xEDnh 30 ng\xE0y g\u1ED3m h\xF4m nay, theo gi\u1EDD H\xE0n Qu\u1ED1c.";
 var escapeHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -12243,7 +12739,7 @@ router20.post("/api/telegram/webhook", async (req, res) => {
   const supplied = req.get("X-Telegram-Bot-Api-Secret-Token") || "";
   const expectedBytes = new TextEncoder().encode(secret);
   const suppliedBytes = new TextEncoder().encode(supplied);
-  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual2(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual3(expectedBytes, suppliedBytes)) return res.status(401).json({ ok: false });
   const callback = req.body?.callback_query;
   const message = callback?.message ?? req.body?.message;
   const sender = callback?.from ?? message?.from;

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { MessageCircle, X } from 'lucide-react'
-import { useSiteSettings } from '../SiteSettingsContext'
+import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
+import { contactEventForPlatform, trackPublicEvent } from '../analytics'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 /**
@@ -11,6 +12,7 @@ import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 export default function ContactBubble() {
   const [open, setOpen] = useState(false)
   const s = useSiteSettings()
+  const { isPreview, siteAttributionToken } = useBranding()
   const contactBtnStyle = useBuilderElementStyle('contact-button')
 
   const channels = (
@@ -39,6 +41,10 @@ export default function ContactBubble() {
           aria-hidden={!open}
           target={c.href.startsWith('tel:') ? undefined : '_blank'}
           rel="noreferrer"
+          onClick={() => {
+            const ev = contactEventForPlatform(c.key)
+            if (ev) trackPublicEvent(ev, { isPreview, siteAttributionToken })
+          }}
           className={`flex items-center gap-2 transition-all duration-200 ease-out ${
             open ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'
           }`}

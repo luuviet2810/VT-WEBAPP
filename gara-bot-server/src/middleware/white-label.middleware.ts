@@ -88,7 +88,7 @@ const designConfigSchema = z.object({
 
 const brandingFields = {
   siteName: text(120), tagline: text(250), slogan: text(250),
-  logoUrl: webUrl, faviconUrl: webUrl,
+  logoUrl: webUrl, logoHeight: z.number().min(20).max(120).optional(), faviconUrl: webUrl,
   primaryColor: hexColor,
   themePreset: z.enum(['default', 'neon-sport']).optional(),
   themeSecondaryColor: hexColor.optional(),

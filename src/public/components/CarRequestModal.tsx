@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Loader2, X } from 'lucide-react'
 import { PublicLogo } from './PublicHeader'
 import { createInitialCarRequestState, isCarRequestDirty } from '../config/carCatalog'
 import { trackCarRequestFunnelEvent } from '../config/welcomePopupConfig'
+import { trackPublicEvent } from '../analytics'
 import {
   CarRequestSubmitError,
   createIdempotencyKey,
@@ -227,6 +228,7 @@ export default function CarRequestModal({
       })
       setSubmittedCode(result.requestCode || null)
       trackCarRequestFunnelEvent('form_submit_success')
+      trackPublicEvent('request_submit', { isPreview, siteAttributionToken })
       setStep('success')
       if (bodyRef.current) bodyRef.current.scrollTop = 0
     } catch (err: any) {

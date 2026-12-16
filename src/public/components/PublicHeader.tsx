@@ -3,6 +3,7 @@ import { Menu, Phone, Search, X } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
+import { trackPublicEvent } from '../analytics'
 
 export function PublicLogo({ className = 'h-10 w-auto', style }: { className?: string; style?: CSSProperties }) {
   const { name, tagline, slogan, logoUrl, logoHeight } = useBranding()
@@ -49,7 +50,7 @@ interface Props {
 
 export default function PublicHeader({ searchInput, onSearchChange, onOpenCarRequest }: Props) {
   const s = useSiteSettings()
-  const { name, theme } = useBranding()
+  const { name, theme, isPreview, siteAttributionToken } = useBranding()
   const [menuOpen, setMenuOpen] = useState(false)
   const headerStyle = useBuilderElementStyle('header')
   const logoStyle = useBuilderElementStyle('logo')
@@ -220,6 +221,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
         {s.phoneRaw && s.phoneDisplay && (
           <a
             href={`tel:${s.phoneRaw}`}
+            onClick={() => trackPublicEvent('contact_hotline', { isPreview, siteAttributionToken })}
             className={`public-theme-hotline inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--public-secondary,#14243e)] px-4 py-2 text-sm font-semibold text-white ${headerAlign === 'left' ? 'ml-auto' : ''}`}
           >
             <Phone size={15} className="shrink-0" /> {s.phoneDisplay}

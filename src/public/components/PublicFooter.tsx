@@ -5,6 +5,7 @@ import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
+import { contactEventForPlatform, trackPublicEvent } from '../analytics'
 
 const FOOTER_EXTRA_TABS_ENABLED = false
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
@@ -100,7 +101,7 @@ export function extractContactIdentifier(
 
 export default function PublicFooter() {
   const s = useSiteSettings()
-  const { name, tagline, slogan, theme } = useBranding()
+  const { name, tagline, slogan, theme, isPreview, siteAttributionToken } = useBranding()
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
   const footerStyle = useBuilderElementStyle('footer')
@@ -221,6 +222,10 @@ export default function PublicFooter() {
                               href={l.href}
                               target={l.href.startsWith('tel:') ? undefined : '_blank'}
                               rel="noreferrer"
+                              onClick={() => {
+                                const ev = contactEventForPlatform(l.key)
+                                if (ev) trackPublicEvent(ev, { isPreview, siteAttributionToken })
+                              }}
                               aria-label={`${l.label}: ${l.shortText}`}
                               title={l.href}
                               className={`group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight transition-colors ${contactStyle.color || footerStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'}`}
@@ -270,6 +275,10 @@ export default function PublicFooter() {
                           href={l.href}
                           target={l.href.startsWith('tel:') ? undefined : '_blank'}
                           rel="noreferrer"
+                          onClick={() => {
+                            const ev = contactEventForPlatform(l.key)
+                            if (ev) trackPublicEvent(ev, { isPreview, siteAttributionToken })
+                          }}
                           aria-label={l.ariaLabel}
                           title={l.ariaLabel}
                           className="group flex min-w-[54px] flex-col items-center gap-1.5 text-center transition-opacity hover:opacity-80"

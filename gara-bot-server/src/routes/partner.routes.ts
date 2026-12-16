@@ -21,6 +21,7 @@ import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
 import { mergeConcurrentBranding } from '../utils/brandingMerge.js';
+import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
 
 const router = Router();
 
@@ -28,6 +29,7 @@ const ALLOWED_PARTNER_BRANDING_KEYS = [
   'siteName',
   'slogan',
   'logoUrl',
+  'logoHeight',
   'faviconUrl',
   'primaryColor',
   'themePreset',
@@ -966,6 +968,23 @@ router.post('/sites/:siteId/preview-token', authenticateJwt, requirePartnerSiteA
     );
     await logActivity(req.params.siteId, req.user?.id, req.user?.email, 'preview_opened');
     return res.json({ ok: true, data: { token, expiresIn: 900 } });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Site-scoped analytics for Partner Domain Admin (strictly isolated to req.params.siteId)
+router.get('/sites/:siteId/analytics', authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  try {
+    const report = await querySiteAnalyticsReport({
+      siteKeys: [String(req.params.siteId)],
+      preset: typeof req.query.preset === 'string' ? req.query.preset : undefined,
+      from: typeof req.query.from === 'string' ? req.query.from : undefined,
+      to: typeof req.query.to === 'string' ? req.query.to : undefined,
+      tz: typeof req.query.tz === 'string' ? req.query.tz : 'Asia/Seoul',
+      includeComparison: false,
+    });
+    return res.json({ ok: true, data: report });
   } catch (err) {
     return next(err);
   }

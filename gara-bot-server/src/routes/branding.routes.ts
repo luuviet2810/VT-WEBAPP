@@ -15,6 +15,7 @@ import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/
 import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
+import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
 
 const router = Router();
 const INVITE_TTL_HOURS = 72;
@@ -872,6 +873,35 @@ router.post('/sites/:id/verify-domain', async (req, res, next) => {
     } finally {
       clearTimeout(timer);
     }
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Admin website analytics (supports siteKey = all | vtauto | <siteId>)
+router.get('/analytics', async (req, res, next) => {
+  try {
+    const rawKey = typeof req.query.siteKey === 'string' ? req.query.siteKey.trim() : 'all';
+    let siteKeys: string[] | null = null;
+    if (rawKey && rawKey !== 'all') {
+      if (rawKey === 'vtauto') {
+        siteKeys = ['vtauto'];
+      } else if (/^[1-9]\d{0,17}$/.test(rawKey)) {
+        siteKeys = [rawKey];
+      } else {
+        return res.status(400).json({ ok: false, error: 'invalid_site', message: 'Mã website không hợp lệ.' });
+      }
+    }
+
+    const report = await querySiteAnalyticsReport({
+      siteKeys,
+      preset: typeof req.query.preset === 'string' ? req.query.preset : undefined,
+      from: typeof req.query.from === 'string' ? req.query.from : undefined,
+      to: typeof req.query.to === 'string' ? req.query.to : undefined,
+      tz: typeof req.query.tz === 'string' ? req.query.tz : 'Asia/Seoul',
+      includeComparison: rawKey === 'all',
+    });
+    return res.json({ ok: true, data: report });
   } catch (err) {
     return next(err);
   }

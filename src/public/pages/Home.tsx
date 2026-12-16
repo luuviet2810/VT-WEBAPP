@@ -7,8 +7,9 @@ import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatKRW, fuelLabel } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
-import { useSiteSettings } from '../SiteSettingsContext'
+import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
+import { trackPublicEvent } from '../analytics'
 
 const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
   { value: '', label: 'Tất cả' },
@@ -98,6 +99,7 @@ function UpcomingVehicleCard({
 }) {
   const [imgError, setImgError] = useState(false)
   const siteSettings = useSiteSettings()
+  const { isPreview, siteAttributionToken } = useBranding()
   const cardStyle = useBuilderElementStyle('vehicle-card')
   const imageStyle = useBuilderElementStyle('vehicle-image')
   const nameStyle = useBuilderElementStyle('vehicle-name')
@@ -165,7 +167,10 @@ function UpcomingVehicleCard({
         {onOpenCarRequest ? (
           <button
             type="button"
-            onClick={onOpenCarRequest}
+            onClick={() => {
+              trackPublicEvent('upcoming_vehicle_view', { isPreview, vehicleId: v.id, siteAttributionToken })
+              onOpenCarRequest()
+            }}
             className="public-theme-action inline-flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] sm:rounded-lg sm:py-2 sm:text-xs"
           >
             <PhoneCall size={12} />
@@ -174,6 +179,10 @@ function UpcomingVehicleCard({
         ) : (
           <a
             href={siteSettings.phoneRaw ? `tel:${siteSettings.phoneRaw}` : '#footer-contact'}
+            onClick={() => {
+              trackPublicEvent('upcoming_vehicle_view', { isPreview, vehicleId: v.id, siteAttributionToken })
+              if (siteSettings.phoneRaw) trackPublicEvent('contact_hotline', { isPreview, siteAttributionToken })
+            }}
             className="public-theme-action inline-flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] sm:rounded-lg sm:py-2 sm:text-xs"
           >
             <PhoneCall size={12} />

@@ -14,6 +14,7 @@ import { resetAllScrollLocks } from './utils/scrollLock'
 import PublicFooter from './components/PublicFooter'
 import ContactBubble from './components/ContactBubble'
 import WelcomePopup from './components/WelcomePopup'
+import { trackPublicEvent } from './analytics'
 import CarRequestTriggerButton from './components/CarRequestTriggerButton'
 import Home from './pages/Home'
 import VehicleDetailPage from './pages/VehicleDetailPage'
@@ -63,7 +64,7 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
-  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, isPreview } = useBranding()
+  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = useBranding()
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -146,6 +147,14 @@ function PublicAppShell() {
   // - Không tự mở ở /xe/:id, không mở lại khi quay về "/" từ /xe/:id.
   // - Hủy timer ngay khi rời "/", không mở chồng lên modal/Lightbox đang mở.
   useEffect(() => {
+    trackPublicEvent('page_view', { isPreview, pagePath: pathname, siteAttributionToken })
+    const m = pathname.match(/^\/xe\/([^/?#]+)/)
+    if (m?.[1]) {
+      trackPublicEvent('vehicle_view', { isPreview, pagePath: pathname, vehicleId: m[1], siteAttributionToken })
+    }
+  }, [pathname, isPreview, siteAttributionToken])
+
+  useEffect(() => {
     const prevPath = prevPathRef.current
     prevPathRef.current = pathname
 
@@ -195,17 +204,19 @@ function PublicAppShell() {
     sessionHandledRef.current = true
     markWelcomePopupDismissed(DEFAULT_WELCOME_POPUP_CONFIG)
     trackCarRequestFunnelEvent('form_open')
+    trackPublicEvent('request_form_open', { isPreview, siteAttributionToken })
     setWelcomeOpen(false)
     setRequestModalOpen(true)
-  }, [])
+  }, [isPreview, siteAttributionToken])
 
   const handleOpenManualRequest = useCallback(() => {
     sessionHandledRef.current = true
     markWelcomePopupDismissed(DEFAULT_WELCOME_POPUP_CONFIG)
     trackCarRequestFunnelEvent('form_open')
+    trackPublicEvent('request_form_open', { isPreview, siteAttributionToken })
     setWelcomeOpen(false)
     setRequestModalOpen(true)
-  }, [])
+  }, [isPreview, siteAttributionToken])
 
   const handleResetForm = useCallback(() => {
     setFormState(createInitialCarRequestState())
