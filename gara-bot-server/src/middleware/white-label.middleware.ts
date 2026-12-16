@@ -16,6 +16,13 @@ const brandingFields = {
   siteName: text(120), tagline: text(250), slogan: text(250),
   logoUrl: webUrl, faviconUrl: webUrl,
   primaryColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/),
+  themePreset: z.enum(['default', 'neon-sport']).optional(),
+  themeSecondaryColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeAccentColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themePageBackground: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeFooterBackground: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeTextColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeGradient: z.string().max(300).optional(),
   socialTitle: text(200), socialDescription: text(500), socialImageUrl: webUrl,
   address1: text(300), address2: text(300), phoneDisplay: text(80),
   phoneRaw: z.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
@@ -30,7 +37,7 @@ export function publicBranding(value: unknown): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [key, schema] of Object.entries(brandingFields)) {
     const parsed = schema.safeParse(source[key]);
-    if (parsed.success) result[key] = parsed.data;
+    if (parsed.success && parsed.data !== undefined) result[key] = parsed.data;
   }
   return result;
 }

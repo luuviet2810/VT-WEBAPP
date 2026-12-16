@@ -42,6 +42,49 @@ html, body {
   outline-offset: 2px;
 }
 
+/* Public white-label theme tokens. Scoped to avoid changing Admin appearance. */
+.public-theme-shell {
+  background: var(--public-page-bg, #f5f8fc) !important;
+  color: var(--public-text, #0f172a);
+}
+.public-theme-shell .public-theme-action,
+.public-theme-shell .btn-primary {
+  background-image: var(--public-gradient);
+  background-color: var(--public-primary);
+}
+.public-theme-shell header {
+  border-bottom-color: color-mix(in srgb, var(--public-accent) 25%, transparent);
+}
+.public-theme-shell .public-theme-header-bar {
+  background-color: var(--public-secondary) !important;
+}
+.public-theme-shell .public-theme-footer {
+  background: var(--public-footer-bg) !important;
+}
+.public-theme-shell .public-theme-footer-panel {
+  background-color: color-mix(in srgb, var(--public-footer-bg) 88%, white) !important;
+  color: white !important;
+}
+.public-theme-shell .public-theme-footer-panel .text-slate-600,
+.public-theme-shell .public-theme-footer-panel .text-slate-500 {
+  color: color-mix(in srgb, white 72%, var(--public-footer-bg)) !important;
+}
+.public-theme-neon-sport {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--public-page-bg) 92%, #d7f9ff), var(--public-page-bg)) !important;
+}
+.public-theme-neon-sport a.block.min-w-0 {
+  border-image: var(--public-gradient) 1;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--public-primary) 12%, transparent);
+}
+.public-theme-neon-sport footer {
+  background: var(--public-footer-bg) !important;
+  background-image: radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--public-primary) 18%, transparent), transparent 34%), radial-gradient(circle at 90% 20%, color-mix(in srgb, var(--public-accent) 16%, transparent), transparent 30%);
+}
+.public-theme-neon-sport .text-brand-600,
+.public-theme-neon-sport .text-brand-700 {
+  color: var(--public-primary) !important;
+}
+
 @layer components {
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-all duration-150 disabled:opacity-50 disabled:pointer-events-none active:scale-[0.98];

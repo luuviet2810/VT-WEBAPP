@@ -9205,6 +9205,13 @@ var brandingFields = {
   logoUrl: webUrl,
   faviconUrl: webUrl,
   primaryColor: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/),
+  themePreset: z4.enum(["default", "neon-sport"]).optional(),
+  themeSecondaryColor: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeAccentColor: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themePageBackground: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeFooterBackground: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeTextColor: z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeGradient: z4.string().max(300).optional(),
   socialTitle: text(200),
   socialDescription: text(500),
   socialImageUrl: webUrl,
@@ -9226,7 +9233,7 @@ function publicBranding(value) {
   const result = {};
   for (const [key, schema] of Object.entries(brandingFields)) {
     const parsed = schema.safeParse(source[key]);
-    if (parsed.success) result[key] = parsed.data;
+    if (parsed.success && parsed.data !== void 0) result[key] = parsed.data;
   }
   return result;
 }

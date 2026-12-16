@@ -49,7 +49,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white text-[#14243e]">
+    <header className="public-theme-header sticky top-0 z-40 border-b border-slate-200 bg-white text-[#14243e]">
       {/* Mobile: logo ở giữa, thanh công cụ navy giống mẫu. */}
       <div className="md:hidden">
         <div className="flex min-h-[58px] items-center justify-center px-4 py-2">
@@ -57,7 +57,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
             <PublicLogo className="h-10 w-auto" />
           </a>
         </div>
-        <div className="relative flex items-center gap-3 bg-[#14243e] px-3 py-2">
+        <div className="public-theme-header-bar relative flex items-center gap-3 bg-[#14243e] px-3 py-2">
           <button
             type="button"
             aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}

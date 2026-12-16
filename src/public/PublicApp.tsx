@@ -53,7 +53,7 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
-  const { name, tagline, slogan, faviconUrl, primaryColor, socialTitle, socialDescription, socialImageUrl } = useBranding()
+  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl } = useBranding()
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -98,14 +98,15 @@ function PublicAppShell() {
       document.head.appendChild(icon)
       nodes.push(icon)
     }
-    if (primaryColor) {
+    if (primaryColor || theme) {
       const style = document.createElement('style')
-      style.textContent = `.text-brand-600 { color: ${primaryColor} } .bg-brand-600 { background-color: ${primaryColor} } .border-brand-600 { border-color: ${primaryColor} }`
+      style.textContent = `:root { --public-primary: ${theme.primary}; --public-secondary: ${theme.secondary}; --public-accent: ${theme.accent}; --public-page-bg: ${theme.pageBackground}; --public-footer-bg: ${theme.footerBackground}; --public-text: ${theme.text}; --public-gradient: ${theme.gradient}; } .text-brand-600 { color: var(--public-primary) } .bg-brand-600 { background-color: var(--public-primary) } .border-brand-600 { border-color: var(--public-primary) }`
+
       document.head.appendChild(style)
       nodes.push(style)
     }
     return () => nodes.forEach(node => node.remove())
-  }, [name, tagline, slogan, faviconUrl, primaryColor, socialTitle, socialDescription, socialImageUrl])
+  }, [name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl])
 
   useEffect(() => {
     if (!carRequestFeatureOn) {
@@ -189,7 +190,21 @@ function PublicAppShell() {
   }, [])
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+    <div
+      className={`public-theme-shell public-theme-${theme.preset} flex min-h-screen flex-col bg-slate-50 text-slate-900`}
+      data-theme-preset={theme.preset}
+      style={
+        {
+          '--public-primary': theme.primary,
+          '--public-secondary': theme.secondary,
+          '--public-accent': theme.accent,
+          '--public-page-bg': theme.pageBackground,
+          '--public-footer-bg': theme.footerBackground,
+          '--public-text': theme.text,
+          '--public-gradient': theme.gradient,
+        } as React.CSSProperties
+      }
+    >
       <ScrollToTop />
       <Routes>
         <Route

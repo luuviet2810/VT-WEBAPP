@@ -3,10 +3,45 @@ import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import legacyLogo from '../assets/logo-vtauto.png'
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
+export type PublicTheme = {
+  preset: 'default' | 'neon-sport'
+  primary: string
+  secondary: string
+  accent: string
+  pageBackground: string
+  footerBackground: string
+  text: string
+  gradient: string
+}
+
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
+const DEFAULT_THEME: PublicTheme = {
+  preset: 'default', primary: '#1f59a8', secondary: '#14243e', accent: '#2684df',
+  pageBackground: '#f5f8fc', footerBackground: '#14243e', text: '#0f172a',
+  gradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
+}
+
+function themeFromBranding(value: Record<string, unknown>): PublicTheme {
+  const color = (key: string, fallback: string) => /^#[0-9a-f]{3,6}$/i.test(text(value[key])) ? text(value[key]) : fallback
+  const preset = value.themePreset === 'neon-sport' ? 'neon-sport' : 'default'
+  const neon = preset === 'neon-sport'
+  return {
+    preset,
+    primary: color('primaryColor', neon ? '#06d6f2' : DEFAULT_THEME.primary),
+    secondary: color('themeSecondaryColor', neon ? '#312e81' : DEFAULT_THEME.secondary),
+    accent: color('themeAccentColor', neon ? '#8b5cf6' : DEFAULT_THEME.accent),
+    pageBackground: color('themePageBackground', neon ? '#eef7ff' : DEFAULT_THEME.pageBackground),
+    footerBackground: color('themeFooterBackground', neon ? '#111044' : DEFAULT_THEME.footerBackground),
+    text: color('themeTextColor', neon ? '#101336' : DEFAULT_THEME.text),
+    gradient: typeof value.themeGradient === 'string' && value.themeGradient.trim()
+      ? value.themeGradient.trim()
+      : neon ? 'linear-gradient(135deg, #06d6f2 0%, #2563eb 48%, #8b5cf6 100%)' : DEFAULT_THEME.gradient,
+  }
+}
+
 function webUrl(value: unknown): string {
   try {
     const url = new URL(text(value))
@@ -37,7 +72,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           const field = (key: string, alt: string, fallback: string) => text(row[key] ?? row[alt]) || fallback
           setBranding({
             name: SITE_CONFIG.name, tagline: SITE_CONFIG.tagline, slogan: SITE_CONFIG.slogan, logoUrl: legacyLogo,
-            faviconUrl: '', primaryColor: '', socialTitle: '', socialDescription: '', socialImageUrl: '',
+            faviconUrl: '', primaryColor: '', theme: DEFAULT_THEME, socialTitle: '', socialDescription: '', socialImageUrl: '',
             isPreview: false,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
@@ -68,6 +103,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         setBranding({
           name: text(b.siteName) || text(site.name), tagline: text(b.tagline), slogan: text(b.slogan), logoUrl: webUrl(b.logoUrl ?? b.logo_url),
           faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url), primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
+          theme: themeFromBranding(b),
           socialTitle: text(b.socialTitle), socialDescription: text(b.socialDescription), socialImageUrl: webUrl(b.socialImageUrl),
           siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
           isPreview,

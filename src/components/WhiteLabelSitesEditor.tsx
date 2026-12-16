@@ -65,6 +65,13 @@ export interface EditorForm {
   logoUrl: string
   faviconUrl: string
   primaryColor: string
+  themePreset: 'default' | 'neon-sport'
+  themeSecondaryColor: string
+  themeAccentColor: string
+  themePageBackground: string
+  themeFooterBackground: string
+  themeTextColor: string
+  themeGradient: string
   phone: string
   address1: string
   address2: string
@@ -107,6 +114,17 @@ type ActivityRow = {
   details: Record<string, unknown>
   created_at: string
 }
+
+const PRESET_THEMES = {
+  default: {
+    label: 'Mặc định VT AUTO', primary: '#1f59a8', secondary: '#14243e', accent: '#2684df',
+    page: '#f5f8fc', footer: '#14243e', text: '#0f172a', gradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
+  },
+  neon: {
+    label: 'Neon Sport', primary: '#06d6f2', secondary: '#312e81', accent: '#8b5cf6',
+    page: '#eef7ff', footer: '#111044', text: '#101336', gradient: 'linear-gradient(135deg, #06d6f2 0%, #2563eb 48%, #8b5cf6 100%)',
+  },
+} as const
 
 const PRESET_COLORS = [
   { hex: '#1f59a8', label: 'Xanh dương' },
@@ -180,6 +198,13 @@ export function fromSite(site: WhiteLabelSite): EditorForm {
     logoUrl: str(b.logoUrl),
     faviconUrl: str(b.faviconUrl),
     primaryColor: /^#[0-9a-fA-F]{6}$/.test(str(b.primaryColor)) ? str(b.primaryColor) : '#1f59a8',
+    themePreset: b.themePreset === 'neon-sport' ? 'neon-sport' : 'default',
+    themeSecondaryColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeSecondaryColor)) ? str(b.themeSecondaryColor) : '#14243e',
+    themeAccentColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeAccentColor)) ? str(b.themeAccentColor) : '#2684df',
+    themePageBackground: /^#[0-9a-fA-F]{6}$/.test(str(b.themePageBackground)) ? str(b.themePageBackground) : '#f5f8fc',
+    themeFooterBackground: /^#[0-9a-fA-F]{6}$/.test(str(b.themeFooterBackground)) ? str(b.themeFooterBackground) : '#14243e',
+    themeTextColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeTextColor)) ? str(b.themeTextColor) : '#0f172a',
+    themeGradient: str(b.themeGradient) || 'linear-gradient(135deg, #1f59a8, #2684df)',
     phone: str(b.phoneDisplay) || str(b.phoneRaw),
     address1: str(b.address1),
     address2: str(b.address2),
@@ -204,6 +229,13 @@ export function blankForm(): EditorForm {
     logoUrl: '',
     faviconUrl: '',
     primaryColor: '#1f59a8',
+    themePreset: 'default',
+    themeSecondaryColor: '#14243e',
+    themeAccentColor: '#2684df',
+    themePageBackground: '#f5f8fc',
+    themeFooterBackground: '#14243e',
+    themeTextColor: '#0f172a',
+    themeGradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
     phone: '',
     address1: '',
     address2: '',
@@ -829,6 +861,61 @@ export function BrandingCmsEditor({
                   </div>
                 </div>
 
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-bold text-slate-800">Theme giao diện</div>
+                      <p className="mt-0.5 text-xs text-slate-500">Áp dụng ngay cho website này, không cần redeploy.</p>
+                    </div>
+                    <span className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-500">CSS tokens</span>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(Object.entries(PRESET_THEMES) as Array<[keyof typeof PRESET_THEMES, (typeof PRESET_THEMES)[keyof typeof PRESET_THEMES]]>).map(([key, preset]) => {
+                      const selectedPreset = form.themePreset === (key === 'neon' ? 'neon-sport' : 'default')
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={selectedPreset}
+                          onClick={() => {
+                            onUpdateField('themePreset', key === 'neon' ? 'neon-sport' : 'default')
+                            onUpdateField('primaryColor', preset.primary)
+                            onUpdateField('themeSecondaryColor', preset.secondary)
+                            onUpdateField('themeAccentColor', preset.accent)
+                            onUpdateField('themePageBackground', preset.page)
+                            onUpdateField('themeFooterBackground', preset.footer)
+                            onUpdateField('themeTextColor', preset.text)
+                            onUpdateField('themeGradient', preset.gradient)
+                          }}
+                          className={`overflow-hidden rounded-xl border-2 text-left transition ${selectedPreset ? 'border-brand-600 ring-2 ring-brand-500/20' : 'border-slate-200 hover:border-slate-300'}`}
+                        >
+                          <div className="h-12" style={{ background: preset.gradient }} />
+                          <div className="flex items-center justify-between bg-white px-3 py-2.5">
+                            <span className="text-xs font-semibold text-slate-700">{preset.label}</span>
+                            {selectedPreset && <Check size={15} className="text-brand-600" />}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    {([
+                      ['themeSecondaryColor', 'Màu phụ'],
+                      ['themeAccentColor', 'Màu nhấn'],
+                      ['themeFooterBackground', 'Nền footer'],
+                    ] as const).map(([field, label]) => (
+                      <label key={field} className="text-xs font-medium text-slate-600">
+                        {label}
+                        <span className="mt-1 flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2">
+                          <span className="h-5 w-5 rounded-full border border-slate-200" style={{ backgroundColor: form[field] }} />
+                          <input type="color" aria-label={label} value={form[field]} onChange={(e) => onUpdateField(field, e.target.value)} className="h-6 w-7 cursor-pointer border-0 bg-transparent p-0" />
+                          <span className="font-mono text-[10px] text-slate-500">{form[field]}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
                 {mode === 'partner' && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/50">
                     <button
@@ -887,8 +974,11 @@ export function BrandingCmsEditor({
                       Khách hàng
                     </span>
                   </div>
-                  <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                    <div className="border-b border-slate-100 px-4 py-3 text-center">
+                  <div
+                    className="overflow-hidden rounded-xl border shadow-sm"
+                    style={{ backgroundColor: form.themePageBackground, color: form.themeTextColor, borderColor: `${form.themeAccentColor}55` }}
+                  >
+                    <div className="border-b px-4 py-3 text-center" style={{ borderColor: `${form.themeAccentColor}33` }}>
                       {form.logoUrl ? (
                         <img
                           src={form.logoUrl}
@@ -913,7 +1003,7 @@ export function BrandingCmsEditor({
                           <span className="text-xs font-semibold text-slate-600">Xe đang có</span>
                           <span
                             className="rounded-lg px-2.5 py-1 text-xs font-semibold text-white"
-                            style={{ backgroundColor: form.primaryColor }}
+                            style={{ background: form.themeGradient }}
                           >
                             Xem chi tiết
                           </span>
@@ -2073,6 +2163,13 @@ function Editor() {
           logoUrl: form.logoUrl.trim(),
           faviconUrl: form.faviconUrl.trim(),
           primaryColor: /^#[0-9a-fA-F]{6}$/.test(form.primaryColor) ? form.primaryColor : '#1f59a8',
+          themePreset: form.themePreset,
+          themeSecondaryColor: form.themeSecondaryColor,
+          themeAccentColor: form.themeAccentColor,
+          themePageBackground: form.themePageBackground,
+          themeFooterBackground: form.themeFooterBackground,
+          themeTextColor: form.themeTextColor,
+          themeGradient: form.themeGradient,
           socialTitle: form.socialTitle.trim(),
           socialDescription: form.socialDescription.trim(),
           socialImageUrl: form.socialImageUrl.trim(),

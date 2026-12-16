@@ -122,7 +122,7 @@ export default function PublicFooter() {
   return (
     <footer
       id="vt-footer"
-      className="mt-auto scroll-mt-36 border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
+      className="public-theme-footer mt-auto scroll-mt-36 border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
     >
       <div className="mx-auto max-w-7xl">
         {FOOTER_EXTRA_TABS_ENABLED && (
@@ -145,7 +145,7 @@ export default function PublicFooter() {
             ))}
           </div>
         )}
-        <div id="vt-footer-panel" className="bg-white px-5 pt-5 text-[#14243e] md:rounded-xl md:px-10 md:pt-7">
+        <div id="vt-footer-panel" className="public-theme-footer-panel bg-white px-5 pt-5 text-[#14243e] md:rounded-xl md:px-10 md:pt-7">
           <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
             {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
