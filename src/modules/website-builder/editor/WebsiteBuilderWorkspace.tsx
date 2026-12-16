@@ -1,0 +1,456 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  AlertCircle,
+  Check,
+  Globe2,
+  History,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Palette,
+  Redo2,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Undo2,
+  X,
+} from 'lucide-react'
+import { useAuthStore } from '../../../store/useAuthStore'
+import BrandAppearancePanel from '../components/BrandAppearancePanel'
+import BackgroundLibraryPanel from '../components/BackgroundLibraryPanel'
+import DesignHistoryPanel from '../components/DesignHistoryPanel'
+import ThemeTemplatesPanel from '../components/ThemeTemplatesPanel'
+import WebsiteOverview from '../components/WebsiteOverview'
+import LiveCanvas from '../canvas/LiveCanvas'
+import PropertyInspector from '../inspector/PropertyInspector'
+import LayerTree from '../layers/LayerTree'
+import {
+  appendDesignHistoryLog,
+  createBuilderPreviewUrl,
+  extractBrandStateFromSite,
+  extractDesignConfigFromSite,
+  fetchBuilderSites,
+  getDesignHistoryLogs,
+  saveBuilderSiteDesign,
+  type BuilderSiteSummary,
+  type DesignActivityLogEntry,
+} from '../services/builderApi'
+import { useBuilderStore } from '../stores/useBuilderStore'
+import type { BuilderTab } from '../types/builder'
+import { DEFAULT_DESIGN_CONFIG } from '../types/builder'
+
+interface WebsiteBuilderWorkspaceProps {
+  mode: 'admin' | 'partner'
+  initialSiteId?: string
+}
+
+const TABS: { id: BuilderTab; label: string; icon: typeof Globe2 }[] = [
+  { id: 'overview', label: 'Tổng quan', icon: Globe2 },
+  { id: 'brand', label: 'Thương hiệu & Màu', icon: Palette },
+  { id: 'layout', label: 'Sửa bố cục trực quan', icon: Layers },
+  { id: 'backgrounds', label: 'Ảnh nền', icon: ImageIcon },
+  { id: 'presets', label: 'Mẫu giao diện', icon: Sparkles },
+  { id: 'history', label: 'Lịch sử', icon: History },
+]
+
+export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: WebsiteBuilderWorkspaceProps) {
+  const currentUser = useAuthStore((s) => s.currentUser)
+  const [sites, setSites] = useState<BuilderSiteSummary[]>([])
+  const [selectedSiteId, setSelectedSiteId] = useState<string>(initialSiteId || '')
+  const [loadingSites, setLoadingSites] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveToast, setSaveToast] = useState<string | null>(null)
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [savedLogs, setSavedLogs] = useState<DesignActivityLogEntry[]>(() => getDesignHistoryLogs())
+
+  const selectedSite = useMemo(
+    () => sites.find((s) => s.id === selectedSiteId) || sites[0] || null,
+    [sites, selectedSiteId],
+  )
+
+  const defaultBrand = useMemo(
+    () =>
+      selectedSite
+        ? extractBrandStateFromSite(selectedSite.raw)
+        : {
+            name: '',
+            tagline: '',
+            logoUrl: '',
+            logoHeight: 44,
+            themePreset: 'default' as const,
+            primaryColor: '#1f59a8',
+            secondaryColor: '#14243e',
+            accentColor: '#2684df',
+            pageBackground: '#ffffff',
+            footerBackground: '#14243e',
+            bgHeaderUrl: '',
+            bgHeaderOpacity: 100,
+            bgDesktopUrl: '',
+            bgMobileUrl: '',
+            bgFooterUrl: '',
+            bgOpacity: 100,
+            bgSize: 'cover' as const,
+            bgPosition: 'center' as const,
+            bgOverlayColor: '#000000',
+            bgOverlayOpacity: 0,
+            bgBlur: 0,
+            bgAttachment: 'scroll' as const,
+            bgFooterOpacity: 100,
+          },
+    [selectedSite],
+  )
+
+  const store = useBuilderStore(defaultBrand, DEFAULT_DESIGN_CONFIG)
+
+  const loadPreviewToken = useCallback(
+    async (site: BuilderSiteSummary) => {
+      setLoadingPreview(true)
+      try {
+        const url = await createBuilderPreviewUrl(mode, site.raw)
+        setPreviewUrl(url)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Không tạo được bản xem trước')
+      } finally {
+        setLoadingPreview(false)
+      }
+    },
+    [mode],
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    setLoadingSites(true)
+    setError(null)
+    fetchBuilderSites(mode)
+      .then((list) => {
+        if (cancelled) return
+        setSites(list)
+        if (list.length > 0) {
+          const matched = initialSiteId && list.find((s) => s.id === initialSiteId)
+          const first = matched || list[0]
+          setSelectedSiteId(first.id)
+          store.initFromSite(extractBrandStateFromSite(first.raw), extractDesignConfigFromSite(first.raw))
+          loadPreviewToken(first)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Không tải được danh sách website')
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSites(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, initialSiteId])
+
+  const handleSelectSite = (id: string) => {
+    const site = sites.find((s) => s.id === id)
+    if (!site) return
+    setSelectedSiteId(id)
+    store.initFromSite(extractBrandStateFromSite(site.raw), extractDesignConfigFromSite(site.raw))
+    loadPreviewToken(site)
+  }
+
+  const handleSave = async () => {
+    if (!selectedSite) return
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = await saveBuilderSiteDesign(mode, selectedSite.raw, store.brand, store.designConfig)
+      setSites((prev) =>
+        prev.map((s) => (s.id === selectedSite.id ? { ...s, name: updated.name, raw: updated } : s)),
+      )
+      store.markSaved()
+      const logs = appendDesignHistoryLog({
+        siteId: selectedSite.id,
+        siteName: updated.name,
+        actor: currentUser?.name || currentUser?.email || 'Admin',
+        action: 'save',
+        summary: `Lưu giao diện (${store.brand.themePreset})`,
+      })
+      setSavedLogs(logs)
+      setSaveToast('Đã lưu và xuất bản giao diện thành công')
+      setTimeout(() => setSaveToast(null), 3500)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lưu giao diện thất bại')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loadingSites) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-slate-500">
+        <Loader2 size={18} className="animate-spin text-blue-600" />
+        <span>Đang tải studio thiết kế website...</span>
+      </div>
+    )
+  }
+
+  if (sites.length === 0) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
+        <Globe2 size={32} className="mx-auto text-slate-300" />
+        <h2 className="mt-3 text-base font-bold text-slate-900">Chưa có website nào để thiết kế</h2>
+        <p className="mt-1 text-xs text-slate-500">Hãy tạo hoặc kích hoạt website trong phần Website đối tác trước.</p>
+      </div>
+    )
+  }
+
+  const siteLogs = savedLogs.filter((l) => !selectedSite || l.siteId === selectedSite.id)
+
+  return (
+    <div
+      className={
+        store.fullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-slate-50'
+          : 'flex h-[calc(100vh-5.5rem)] min-h-[640px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm'
+      }
+    >
+      {/* Top Studio Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3.5 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white">
+            <Sparkles size={16} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-extrabold text-slate-900">Thiết kế website</h1>
+              {store.isDirty && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Chưa lưu
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedSite?.id || ''}
+                onChange={(e) => handleSelectSite(e.target.value)}
+                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700"
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} {s.isPrimaryVtAuto ? '(Gốc)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => store.setActiveTab(id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                store.activeTab === id ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Icon size={13} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* History + Save Controls */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!store.canUndo}
+            onClick={store.undo}
+            title="Hoàn tác (Undo)"
+            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            disabled={!store.canRedo}
+            onClick={store.redo}
+            title="Làm lại (Redo)"
+            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-35"
+          >
+            <Redo2 size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={store.resetAllDesign}
+            title="Đặt lại toàn bộ bố cục về mặc định"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            <RotateCcw size={13} />
+            <span className="hidden xl:inline">Mặc định</span>
+          </button>
+          {store.isDirty && (
+            <button
+              type="button"
+              onClick={store.discard}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <X size={13} />
+              <span>Hủy thay đổi</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving || !store.isDirty}
+            onClick={handleSave}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
+          >
+            {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
+            <span>{saving ? 'Đang lưu...' : 'Lưu & Xuất bản'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Banners */}
+      {error && (
+        <div className="flex items-center justify-between border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+          <div className="flex items-center gap-1.5">
+            <AlertCircle size={14} />
+            <span>{error}</span>
+          </div>
+          <button type="button" onClick={() => setError(null)} className="font-semibold hover:underline">
+            Đóng
+          </button>
+        </div>
+      )}
+      {saveToast && (
+        <div className="flex items-center gap-1.5 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700">
+          <Check size={14} />
+          <span>{saveToast}</span>
+        </div>
+      )}
+
+      {/* Workspace Body */}
+      <div className="flex flex-1 overflow-hidden">
+        {store.activeTab === 'overview' ? (
+          <div className="flex-1 overflow-y-auto bg-slate-50 p-5">
+            <WebsiteOverview
+              sites={sites}
+              selectedSiteId={selectedSite?.id || ''}
+              onSelectSite={handleSelectSite}
+              onOpenEditor={(tab) => store.setActiveTab(tab)}
+            />
+          </div>
+        ) : store.activeTab === 'layout' ? (
+          /* 3-Panel Visual Layout Editor */
+          <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)_300px]">
+            {!store.previewOnly && (
+              <div className="hidden overflow-hidden border-r border-slate-200 lg:block">
+                <LayerTree
+                  designConfig={store.designConfig}
+                  activeDevice={store.activeDevice}
+                  selectedElementId={store.selectedElementId}
+                  onSelectElement={store.setSelectedElementId}
+                  onHoverElement={store.setHoveredElementId}
+                  onToggleHidden={(id, hidden) => store.updateElementStyle(id, { hidden }, store.activeDevice)}
+                  onResetElement={(id) => store.resetElement(id, store.activeDevice)}
+                  onReorderFooterColumns={store.reorderFooterColumns}
+                  onReorderSections={store.reorderSections}
+                />
+              </div>
+            )}
+
+            <div className={`overflow-hidden ${store.previewOnly ? 'lg:col-span-3' : ''}`}>
+              <LiveCanvas
+                previewUrl={previewUrl}
+                liveUrl={selectedSite?.origin || null}
+                loadingPreview={loadingPreview}
+                brand={store.brand}
+                designConfig={store.designConfig}
+                activeDevice={store.activeDevice}
+                onChangeDevice={store.setActiveDevice}
+                selectedElementId={store.selectedElementId}
+                onSelectElement={store.setSelectedElementId}
+                builderInteractive={true}
+                previewOnly={store.previewOnly}
+                onTogglePreviewOnly={() => store.setPreviewOnly((v) => !v)}
+                fullscreen={store.fullscreen}
+                onToggleFullscreen={() => store.setFullscreen((v) => !v)}
+                zoom={store.zoom}
+                onChangeZoom={store.setZoom}
+                onRefreshPreview={() => selectedSite && loadPreviewToken(selectedSite)}
+              />
+            </div>
+
+            {!store.previewOnly && (
+              <div className="hidden overflow-hidden border-l border-slate-200 lg:block">
+                <PropertyInspector
+                  designConfig={store.designConfig}
+                  activeDevice={store.activeDevice}
+                  selectedElementId={store.selectedElementId}
+                  onUpdateElement={store.updateElementStyle}
+                  onResetElement={store.resetElement}
+                  onResetSection={store.resetSection}
+                  onChangeHeaderAlignment={store.setHeaderAlignment}
+                  onUpdateCustomText={store.updateCustomText}
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          /* 2-Panel Editor (Brand, Backgrounds, Templates, History + Live Preview) */
+          <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[400px_minmax(0,1fr)]">
+            <div className="overflow-y-auto border-r border-slate-200 bg-slate-50 p-4">
+              {store.activeTab === 'brand' && selectedSite && (
+                <BrandAppearancePanel
+                  mode={mode}
+                  siteId={selectedSite.id}
+                  brand={store.brand}
+                  onUpdateBrand={store.updateBrand}
+                />
+              )}
+              {store.activeTab === 'backgrounds' && selectedSite && (
+                <BackgroundLibraryPanel
+                  mode={mode}
+                  siteId={selectedSite.id}
+                  brand={store.brand}
+                  onUpdateBrand={store.updateBrand}
+                />
+              )}
+              {store.activeTab === 'presets' && (
+                <ThemeTemplatesPanel currentPreset={store.brand.themePreset} onApplyPreset={store.applyPreset} />
+              )}
+              {store.activeTab === 'history' && (
+                <DesignHistoryPanel
+                  sessionHistory={store.history}
+                  historyIndex={store.historyIndex}
+                  savedLogs={siteLogs}
+                />
+              )}
+            </div>
+
+            <div className="overflow-hidden">
+              <LiveCanvas
+                previewUrl={previewUrl}
+                liveUrl={selectedSite?.origin || null}
+                loadingPreview={loadingPreview}
+                brand={store.brand}
+                designConfig={store.designConfig}
+                activeDevice={store.activeDevice}
+                onChangeDevice={store.setActiveDevice}
+                selectedElementId={store.selectedElementId}
+                onSelectElement={store.setSelectedElementId}
+                builderInteractive={false}
+                previewOnly={store.previewOnly}
+                onTogglePreviewOnly={() => store.setPreviewOnly((v) => !v)}
+                fullscreen={store.fullscreen}
+                onToggleFullscreen={() => store.setFullscreen((v) => !v)}
+                zoom={store.zoom}
+                onChangeZoom={store.setZoom}
+                onRefreshPreview={() => selectedSite && loadPreviewToken(selectedSite)}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

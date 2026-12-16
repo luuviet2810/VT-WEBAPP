@@ -9,6 +9,7 @@ import {
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
 import { SiteSettingsProvider, useBranding, useSiteSettings } from './SiteSettingsContext'
+import { BuilderPreviewProvider, useBuilderElementStyle } from './BuilderBridge'
 import { resetAllScrollLocks } from './utils/scrollLock'
 import PublicFooter from './components/PublicFooter'
 import ContactBubble from './components/ContactBubble'
@@ -46,7 +47,9 @@ function ScrollToTop() {
 export default function PublicApp() {
   return (
     <SiteSettingsProvider>
-      <PublicAppShell />
+      <BuilderPreviewProvider>
+        <PublicAppShell />
+      </BuilderPreviewProvider>
     </SiteSettingsProvider>
   )
 }
@@ -210,9 +213,11 @@ function PublicAppShell() {
   const mobileBg = theme.bgMobileUrl || theme.bgDesktopUrl
   const hasPageBg = Boolean(desktopBg || mobileBg)
   const bgLayerPositionClass = theme.bgAttachment === 'fixed' ? 'fixed' : 'absolute'
+  const pageOverrideStyle = useBuilderElementStyle('page')
 
   return (
     <div
+      data-wb-id="page"
       className={`public-theme-shell public-theme-${theme.preset} relative flex min-h-screen flex-col bg-slate-50 text-slate-900`}
       data-theme-preset={theme.preset}
       style={
@@ -228,6 +233,7 @@ function PublicAppShell() {
           '--public-footer-bg': theme.footerBackground,
           '--public-text': theme.text,
           '--public-gradient': theme.gradient,
+          ...pageOverrideStyle,
         } as React.CSSProperties
       }
     >

@@ -1,3 +1,6 @@
+import type { WebsiteDesignConfig } from '../modules/website-builder/types/builder'
+import { normalizeDesignConfig } from '../modules/website-builder/utils/designConfig'
+
 export type ThemePresetId = 'default' | 'neon-sport'
 export type BackgroundSizeMode = 'cover' | 'contain' | 'auto'
 export type BackgroundPositionMode = 'center' | 'top' | 'bottom' | 'left' | 'right'
@@ -20,6 +23,7 @@ export interface PublicTheme {
   // Background image customization
   bgDesktopUrl: string
   bgMobileUrl: string
+  bgHeaderUrl: string
   bgFooterUrl: string
   bgOpacity: number
   bgSize: BackgroundSizeMode
@@ -28,7 +32,9 @@ export interface PublicTheme {
   bgOverlayOpacity: number
   bgBlur: number
   bgAttachment: BackgroundAttachmentMode
+  bgHeaderOpacity: number
   bgFooterOpacity: number
+  designConfig: WebsiteDesignConfig
 }
 
 export const THEME_PRESETS: Record<
@@ -184,6 +190,7 @@ export function deriveThemeFromBranding(raw: Record<string, unknown>): PublicThe
     borderTint: hexWithAlpha(primary, 0.18),
     bgDesktopUrl: safeWebUrl(raw.bgDesktopUrl),
     bgMobileUrl: safeWebUrl(raw.bgMobileUrl),
+    bgHeaderUrl: safeWebUrl(raw.bgHeaderUrl),
     bgFooterUrl: safeWebUrl(raw.bgFooterUrl),
     bgOpacity: clampNumber(raw.bgOpacity, 0, 100, 18),
     bgSize,
@@ -192,6 +199,8 @@ export function deriveThemeFromBranding(raw: Record<string, unknown>): PublicThe
     bgOverlayOpacity: clampNumber(raw.bgOverlayOpacity, 0, 95, 65),
     bgBlur: clampNumber(raw.bgBlur, 0, 16, 0),
     bgAttachment,
+    bgHeaderOpacity: clampNumber(raw.bgHeaderOpacity, 0, 100, 22),
     bgFooterOpacity: clampNumber(raw.bgFooterOpacity, 0, 100, 22),
+    designConfig: normalizeDesignConfig(raw.designConfig),
   }
 }

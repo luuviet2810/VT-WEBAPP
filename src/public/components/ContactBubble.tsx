@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { MessageCircle, X } from 'lucide-react'
 import { useSiteSettings } from '../SiteSettingsContext'
+import { useBuilderElementStyle } from '../BuilderBridge'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 /**
@@ -51,10 +52,12 @@ export default function ContactBubble() {
 
       <button
         type="button"
+        data-wb-id="contact-button"
+        style={useBuilderElementStyle('contact-button')}
         aria-label="Liên hệ"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="public-theme-chat-btn flex h-12 w-12 items-center justify-center rounded-full bg-[#14243e] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
+        className="public-theme-chat-btn flex h-12 w-12 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
       >
         {open ? <X size={24} /> : <MessageCircle size={24} />}
       </button>

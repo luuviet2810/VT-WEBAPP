@@ -7,6 +7,7 @@ import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatKRW, fuelLabel } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
+import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 
 const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
   { value: '', label: 'Tất cả' },
@@ -18,12 +19,19 @@ const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
 
 function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: PublicVehicleImage }) {
   const [imgError, setImgError] = useState(false)
+  const cardStyle = useBuilderElementStyle('vehicle-card')
+  const imageStyle = useBuilderElementStyle('vehicle-image')
+  const nameStyle = useBuilderElementStyle('vehicle-name')
+  const specsStyle = useBuilderElementStyle('vehicle-specs')
+  const priceStyle = useBuilderElementStyle('vehicle-price')
   return (
     <Link
       to={`/xe/${v.id}`}
+      data-wb-id="vehicle-card"
+      style={cardStyle}
       className="block min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
+      <div data-wb-id="vehicle-image" style={imageStyle} className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
         {cover && !imgError ? (
           <img
             src={cover.thumbnail || cover.url}
@@ -39,7 +47,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           </div>
         )}
         {v.isComingSoon && (
-          <div className="absolute left-1.5 top-1.5 rounded-md bg-[#14243e]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+          <div className="absolute left-1.5 top-1.5 rounded-md bg-[var(--public-secondary,#14243e)]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
             SẮP VỀ
           </div>
         )}
@@ -48,7 +56,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
       <div className="space-y-1 p-1.5 sm:p-3.5">
         {/* Dòng 1: Tên xe (trái, bold, truncate) + Năm (phải, không xuống dòng) */}
         <div className="flex min-h-[2rem] flex-col justify-start gap-0.5 sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-1">
-          <span className="min-w-0 truncate text-[12px] font-bold leading-tight text-slate-900 sm:text-base" title={v.model}>{v.model}</span>
+          <span data-wb-id="vehicle-name" style={nameStyle} className="min-w-0 truncate text-[12px] font-bold leading-tight text-slate-900 sm:text-base" title={v.model}>{v.model}</span>
           {v.year != null && (
             <span className="shrink-0 whitespace-nowrap text-[11px] leading-tight text-slate-500 sm:text-sm">{v.year}</span>
           )}
@@ -58,7 +66,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           <div className="truncate text-[11px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
         )}
         {/* Dòng 2: Nhiên liệu (trái) + Km (phải) trên CÙNG hàng */}
-        <div className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
+        <div data-wb-id="vehicle-specs" style={specsStyle} className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
           <span className="min-w-0 truncate text-[11px] text-slate-600 sm:text-sm">
             {fuelLabel(v.fuelType) ?? '—'}
           </span>
@@ -69,7 +77,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           )}
         </div>
         {/* Dòng 3: Giá — formatKRW duy nhất, với xe sắp về luôn là "Liên hệ" */}
-        <div className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[#14243e] sm:text-lg">
+        <div data-wb-id="vehicle-price" style={priceStyle} className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-lg">
           {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
         </div>
       </div>
@@ -167,34 +175,44 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
         <section id="available-vehicles" className="scroll-mt-36 md:scroll-mt-24">
         {/* TIÊU ĐỀ DANH SÁCH XE */}
         <div className="mb-3 sm:mb-4">
-          <h1 className="text-lg sm:text-xl font-extrabold text-[#14243e]">Danh sách xe</h1>
+          <h1 className="text-lg sm:text-xl font-extrabold text-[var(--public-secondary,#14243e)]">
+            {useDesignCustomText().listingHeading?.trim() || 'Danh sách xe'}
+          </h1>
         </div>
 
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
-          <PublicVehicleFilter
-            ref={filterRef}
-            vehicles={availableVehicles}
-            onFilteredChange={handleFilteredChange}
-            totalCount={availableVehicles.length}
-            selectedFuel={selectedFuel}
-            onFuelChange={setSelectedFuel}
-            searchValue={searchInput}
-            onSearchChange={setSearchInput}
-            mobileSearchInHeader
-          />
+          <div data-wb-id="search-bar" style={useBuilderElementStyle('search-bar')}>
+            <PublicVehicleFilter
+              ref={filterRef}
+              vehicles={availableVehicles}
+              onFilteredChange={handleFilteredChange}
+              totalCount={availableVehicles.length}
+              selectedFuel={selectedFuel}
+              onFuelChange={setSelectedFuel}
+              searchValue={searchInput}
+              onSearchChange={setSearchInput}
+              mobileSearchInHeader
+            />
+          </div>
         )}
 
         {/* Lọc nhanh theo nhiên liệu — kết hợp với tìm kiếm và bộ lọc nâng cao. */}
         {availableVehicles !== null && !loadError && (
-          <div role="group" aria-label="Lọc nhanh theo nhiên liệu" className="mb-4 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-2.5">
+          <div
+            data-wb-id="filter-section"
+            style={useBuilderElementStyle('filter-section')}
+            role="group"
+            aria-label="Lọc nhanh theo nhiên liệu"
+            className="mb-4 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-2.5"
+          >
             {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
               <button
                 key={value}
                 type="button"
                 aria-pressed={selectedFuel === value}
                 onClick={() => setSelectedFuel(value)}
-                className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14243e] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[#14243e] bg-[#14243e] text-white' : 'border-slate-200 bg-white text-[#14243e] hover:border-[#14243e] hover:bg-slate-100'}`}
+                className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-primary,#14243e)] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-secondary,#14243e)] text-white' : 'border-slate-200 bg-white text-[var(--public-secondary,#14243e)] hover:border-[var(--public-primary,#14243e)] hover:bg-slate-100'}`}
               >
                 {label}
               </button>
@@ -246,7 +264,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
             <button
               type="button"
               onClick={() => filterRef.current?.reset()}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#14243e] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#14243e] active:scale-95"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--public-secondary,#14243e)] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:opacity-90 active:scale-95"
             >
               <RotateCcw size={14} />
               <span>Xóa bộ lọc</span>
@@ -256,7 +274,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
 
         {/* CATALOGUE XE ĐANG CÓ (3 CỘT) */}
         {!loadError && displayList.length > 0 && (
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
+          <div data-wb-id="vehicle-listing" style={useBuilderElementStyle('vehicle-listing')} className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {displayList.map((v) => (
               <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
             ))}

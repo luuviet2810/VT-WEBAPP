@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Menu, Phone, Search, X } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { useBuilderElementStyle } from '../BuilderBridge'
 
 export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }) {
   const { name, tagline, slogan, logoUrl } = useBranding()
@@ -17,7 +18,7 @@ export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }
   }
   return (
     <div className="text-center">
-      <div className="text-xl font-bold text-[#14243e]">{name}</div>
+      <div className="text-xl font-bold text-[var(--public-secondary,#14243e)]">{name}</div>
       {subtitle && <div className="text-xs text-slate-500">{subtitle}</div>}
     </div>
   )
@@ -31,8 +32,18 @@ interface Props {
 
 export default function PublicHeader({ searchInput, onSearchChange, onOpenCarRequest }: Props) {
   const s = useSiteSettings()
-  const { name } = useBranding()
+  const { name, theme } = useBranding()
   const [menuOpen, setMenuOpen] = useState(false)
+  const headerStyle = useBuilderElementStyle('header')
+  const logoStyle = useBuilderElementStyle('logo')
+  const navStyle = useBuilderElementStyle('navigation')
+  const headerAlign = theme.designConfig.layout.headerAlignment
+  const desktopJustify =
+    headerAlign === 'center'
+      ? 'justify-center gap-10'
+      : headerAlign === 'left'
+        ? 'justify-start gap-8'
+        : 'justify-between gap-4'
 
   useEffect(() => {
     if (!menuOpen) return
@@ -49,15 +60,31 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
   }
 
   return (
-    <header className="public-theme-header sticky top-0 z-40 border-b border-slate-200 bg-white text-[#14243e]">
+    <header
+      data-wb-id="header"
+      style={headerStyle}
+      className="public-theme-header relative sticky top-0 z-40 border-b border-slate-200 bg-white text-[var(--public-secondary,#14243e)]"
+    >
+      {theme.bgHeaderUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0"
+          style={{
+            backgroundImage: `url("${theme.bgHeaderUrl}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            opacity: theme.bgHeaderOpacity / 100,
+          }}
+        />
+      )}
       {/* Mobile: logo ở giữa, thanh công cụ navy giống mẫu. */}
-      <div className="md:hidden">
+      <div className="relative z-10 md:hidden">
         <div className="flex min-h-[58px] items-center justify-center px-4 py-2">
-          <a href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
+          <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
             <PublicLogo className="h-10 w-auto" />
           </a>
         </div>
-        <div className="public-theme-header-bar relative flex items-center gap-3 bg-[#14243e] px-3 py-2">
+        <div className="public-theme-header-bar relative flex items-center gap-3 bg-[var(--public-secondary,#14243e)] px-3 py-2">
           <button
             type="button"
             aria-label={menuOpen ? 'Đóng menu' : 'Mở menu'}
@@ -82,7 +109,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
               placeholder="Tìm tên xe, hãng xe, dòng xe..."
               value={searchInput}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[#14243e] placeholder:text-sm placeholder:text-slate-500 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+              className="min-w-0 flex-1 appearance-none bg-transparent text-base text-[var(--public-secondary,#14243e)] placeholder:text-sm placeholder:text-slate-500 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
             />
             {searchInput && (
               <button
@@ -97,7 +124,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
             <button
               type="submit"
               aria-label="Tìm xe"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#14243e]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--public-secondary,#14243e)]"
             >
               <Search size={20} />
             </button>
@@ -141,19 +168,19 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
         </div>
       </div>
       {/* Desktop giữ nguyên điều hướng đã duyệt. */}
-      <div className="mx-auto hidden max-w-7xl items-center justify-between gap-4 px-6 py-3 md:flex">
-        <a href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
+      <div className={`relative z-10 mx-auto hidden max-w-7xl items-center ${desktopJustify} px-6 py-3 md:flex`}>
+        <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
           <PublicLogo className="h-14 w-auto" />
         </a>
-        <nav aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-          <a href="#available-vehicles" className="public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">
+        <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
+          <a href="#available-vehicles" className="public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 border-[var(--public-secondary,#14243e)] py-2">
             Danh sách xe
           </a>
           {onOpenCarRequest && (
             <button
               type="button"
               onClick={onOpenCarRequest}
-              className="flex min-h-11 items-center whitespace-nowrap py-2 text-slate-600 transition-colors hover:text-[#14243e]"
+              className="flex min-h-11 items-center whitespace-nowrap py-2 text-slate-600 transition-colors hover:text-[var(--public-secondary,#14243e)]"
             >
               Tìm xe
             </button>
@@ -167,7 +194,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
         {s.phoneRaw && s.phoneDisplay && (
           <a
             href={`tel:${s.phoneRaw}`}
-            className="public-theme-hotline inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14243e] px-4 py-2 text-sm font-semibold text-white"
+            className={`public-theme-hotline inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--public-secondary,#14243e)] px-4 py-2 text-sm font-semibold text-white ${headerAlign === 'left' ? 'ml-auto' : ''}`}
           >
             <Phone size={15} className="shrink-0" /> {s.phoneDisplay}
           </a>

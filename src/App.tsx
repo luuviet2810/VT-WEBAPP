@@ -3,7 +3,7 @@
 import { Route, Routes, Navigate } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import NotificationCenter from './components/NotificationCenter'
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useStore, initializeStore } from './store/useStore'
 import { useRealtimeSync } from './hooks/useRealtimeSync'
 
@@ -33,6 +33,8 @@ import StaffDashboard from './pages/dashboards/StaffDashboard'
 
 import AppSkeleton from './components/AppSkeleton'
 import { useAuthStore } from './store/useAuthStore'
+
+const WebsiteBuilderPage = lazy(() => import('./modules/website-builder/WebsiteBuilderPage'))
 import { useViewModeStore } from './store/viewModeStore'
 import { useState } from 'react'
 import { UserRole } from './rbac/roles'
@@ -287,6 +289,30 @@ export default function App() {
         }
       />
       <Route path="/website-doi-tac" element={<RoleGuard allowedRoles={['admin']}><MainLayout><WhiteLabelSitesEditor /></MainLayout></RoleGuard>} />
+      <Route
+        path="/thiet-ke-website"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <MainLayout>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
+                <WebsiteBuilderPage />
+              </Suspense>
+            </MainLayout>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/thiet-ke-website/:siteId"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <MainLayout>
+              <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
+                <WebsiteBuilderPage />
+              </Suspense>
+            </MainLayout>
+          </RoleGuard>
+        }
+      />
       <Route
         path="/khach-hang-tim-xe"
         element={

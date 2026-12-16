@@ -3,6 +3,7 @@ import { PublicLogo } from './PublicHeader'
 import { MapPin } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 
 const FOOTER_EXTRA_TABS_ENABLED = false
@@ -102,6 +103,17 @@ export default function PublicFooter() {
   const { name, tagline, slogan, theme } = useBranding()
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
+  const footerStyle = useBuilderElementStyle('footer')
+  const contactStyle = useBuilderElementStyle('footer-contact')
+  const addressStyle = useBuilderElementStyle('footer-addresses')
+  const socialStyle = useBuilderElementStyle('footer-social')
+  const copyrightStyle = useBuilderElementStyle('footer-copyright')
+  const customText = useDesignCustomText()
+  const colOrder = theme.designConfig.layout.footerColumnOrder
+  const colOrderIndex = (key: 'brand-contact' | 'addresses' | 'social') => {
+    const idx = colOrder.indexOf(key)
+    return idx === -1 ? 0 : idx + 1
+  }
   const addresses = [s.address1, s.address2].filter(Boolean)
   const links = (
     [
@@ -122,7 +134,9 @@ export default function PublicFooter() {
   return (
     <footer
       id="vt-footer"
-      className="public-theme-footer relative mt-auto scroll-mt-36 overflow-hidden border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
+      data-wb-id="footer"
+      style={footerStyle}
+      className="public-theme-footer relative mt-auto scroll-mt-36 overflow-hidden border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[var(--public-footer-bg,#14243e)] md:px-6 md:py-5"
     >
       {theme.bgFooterUrl && (
         <div
@@ -138,7 +152,7 @@ export default function PublicFooter() {
       )}
       <div className="relative z-10 mx-auto max-w-7xl">
         {FOOTER_EXTRA_TABS_ENABLED && (
-          <div className="mx-auto grid max-w-4xl grid-cols-3 bg-[#14243e]" aria-label="Thông tin hỗ trợ">
+          <div className="mx-auto grid max-w-4xl grid-cols-3 bg-[var(--public-secondary,#14243e)]" aria-label="Thông tin hỗ trợ">
             {tabs.map((tab, i) => (
               <button
                 key={tab}
@@ -149,7 +163,7 @@ export default function PublicFooter() {
                 onFocus={() => setActive(i)}
                 onClick={() => setActive(i)}
                 className={`min-h-14 min-w-0 touch-manipulation border-b-2 border-transparent px-1 py-3 text-center text-[11px] font-bold uppercase leading-snug transition-colors sm:px-5 sm:py-5 sm:text-sm md:rounded-t-lg ${
-                  active === i ? 'border-white bg-white text-[#14243e]' : 'text-white hover:bg-white/10'
+                  active === i ? 'border-white bg-white text-[var(--public-secondary,#14243e)]' : 'text-white hover:bg-white/10'
                 }`}
               >
                 {tab}
@@ -157,11 +171,15 @@ export default function PublicFooter() {
             ))}
           </div>
         )}
-        <div id="vt-footer-panel" className="public-theme-footer-panel bg-white px-5 pt-5 text-[#14243e] md:rounded-xl md:px-10 md:pt-7">
+        <div id="vt-footer-panel" className="public-theme-footer-panel bg-white px-5 pt-5 text-[var(--public-secondary,#14243e)] md:rounded-xl md:px-10 md:pt-7">
           <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
             {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
-                <div className="flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between md:gap-5">
+                <div
+                  data-wb-id="footer-contact"
+                  style={{ ...contactStyle, order: colOrderIndex('brand-contact') }}
+                  className="flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between md:gap-5"
+                >
                   <div className="flex shrink-0 flex-col items-center md:items-start">
                     <div className="public-theme-footer-logo">
                       <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
@@ -194,12 +212,12 @@ export default function PublicFooter() {
                               rel="noreferrer"
                               aria-label={`${l.label}: ${l.shortText}`}
                               title={l.href}
-                              className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[#14243e]"
+                              className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[var(--public-secondary,#14243e)]"
                             >
                               <ContactPlatformIcon
                                 platform={l.key}
                                 size={15}
-                                className="shrink-0 text-[#14243e]"
+                                className="shrink-0 text-[var(--public-secondary,#14243e)]"
                               />
                               <span className="truncate font-medium">{l.shortText}</span>
                             </a>
@@ -210,9 +228,13 @@ export default function PublicFooter() {
                   )}
                 </div>
                 {addresses.length > 0 && (
-                  <div className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0">
+                  <div
+                    data-wb-id="footer-addresses"
+                    style={{ ...addressStyle, order: colOrderIndex('addresses') }}
+                    className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0"
+                  >
                     <h3 className="flex items-center justify-center gap-2 text-sm font-bold md:justify-start">
-                      <MapPin size={18} /> Địa chỉ văn phòng
+                      <MapPin size={18} /> {customText.footerAddressHeading?.trim() || 'Địa chỉ văn phòng'}
                     </h3>
                     {addresses.map((a) => (
                       <p key={a} className="break-words text-sm leading-relaxed text-slate-600">
@@ -222,8 +244,12 @@ export default function PublicFooter() {
                   </div>
                 )}
                 {links.length > 0 && (
-                  <div className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0">
-                    <h3 className="text-sm font-bold">Kết nối với {name}</h3>
+                  <div
+                    data-wb-id="footer-social"
+                    style={{ ...socialStyle, order: colOrderIndex('social') }}
+                    className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0"
+                  >
+                    <h3 className="text-sm font-bold">{customText.footerSocialHeading?.trim() || `Kết nối với ${name}`}</h3>
                     <div className="flex flex-wrap justify-center gap-4 md:justify-start">
                       {links.map((l) => (
                         <a
@@ -235,7 +261,7 @@ export default function PublicFooter() {
                           title={l.ariaLabel}
                           className="group flex min-w-[54px] flex-col items-center gap-1.5 text-center transition-opacity hover:opacity-80"
                         >
-                          <span className="public-theme-social-icon flex h-11 w-11 items-center justify-center rounded-full bg-[#14243e] text-white shadow-sm">
+                          <span className="public-theme-social-icon flex h-11 w-11 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-white shadow-sm">
                             <ContactPlatformIcon platform={l.key} size={20} />
                           </span>
                           <span className="text-[11px] font-medium leading-tight text-slate-700">
@@ -279,7 +305,11 @@ export default function PublicFooter() {
               </div>
             )}
           </div>
-          <div className="mt-4 border-t border-slate-200 py-3.5 text-center text-xs text-slate-500">
+          <div
+            data-wb-id="footer-copyright"
+            style={copyrightStyle}
+            className="mt-4 border-t border-slate-200 py-3.5 text-center text-xs text-slate-500"
+          >
             © {new Date().getFullYear()} {name}. All rights reserved.
           </div>
         </div>

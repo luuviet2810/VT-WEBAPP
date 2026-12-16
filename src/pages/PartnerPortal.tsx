@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Globe2, Loader2, LogOut, ShieldCheck } from 'lucide-react'
 import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
@@ -18,6 +18,12 @@ import {
   serializeForm,
 } from '../components/WhiteLabelSitesEditor'
 
+const WebsiteBuilderWorkspace = lazy(() => import('../modules/website-builder/editor/WebsiteBuilderWorkspace'))
+
+function PartnerBuilderView({ siteId }: { siteId: string }) {
+  return <WebsiteBuilderWorkspace mode="partner" initialSiteId={siteId} />
+}
+
 export default function PartnerPortal() {
   const navigate = useNavigate()
   const { currentUser, logout } = useAuthStore()
@@ -27,6 +33,7 @@ export default function PartnerPortal() {
   const [form, setForm] = useState<EditorForm>(blankForm)
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => serializeForm(blankForm()))
   const [tab, setTab] = useState<TabKey>('branding')
+  const [builderMode, setBuilderMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [uploadingField, setUploadingField] = useState<UploadField | null>(null)
   const [saving, setSaving] = useState(false)
@@ -349,32 +356,62 @@ export default function PartnerPortal() {
             Tài khoản của bạn chưa được phân quyền quản lý website nào hoặc quyền truy cập đã bị thu hồi.
           </div>
         ) : (
-          <BrandingCmsEditor
-            mode="partner"
-            form={form}
-            tab={tab}
-            uploadingField={uploadingField}
-            saving={saving}
-            previewing={previewing}
-            isDirty={isDirty}
-            feedback={feedback}
-            site={selectedSite}
-            onSiteUpdated={handleSiteUpdated}
-            onTabChange={setTab}
-            onUpdateField={updateField}
-            onReplaceForm={(next) => {
-              setForm(next)
-              setFeedback(null)
-            }}
-            onDiscard={() => {
-              const reset = selectedSite ? fromSite(selectedSite) : blankForm()
-              setForm(reset)
-              setFeedback(null)
-            }}
-            onUpload={(field, file) => void handleUpload(field, file)}
-            onSave={() => void saveChanges()}
-            onPreview={() => void openPreview()}
-          />
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+              <div className="text-xs font-semibold text-slate-600">
+                Chế độ chỉnh sửa: <span className="font-bold text-slate-900">{builderMode ? 'Thiết kế website trực quan' : 'Cấu hình thương hiệu & liên hệ'}</span>
+              </div>
+              <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setBuilderMode(false)}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold ${!builderMode ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
+                >
+                  Cấu hình cơ bản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBuilderMode(true)}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold ${builderMode ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600'}`}
+                >
+                  Thiết kế website
+                </button>
+              </div>
+            </div>
+
+            {builderMode ? (
+              <Suspense fallback={<div className="card p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
+                <PartnerBuilderView siteId={selectedId} />
+              </Suspense>
+            ) : (
+              <BrandingCmsEditor
+                mode="partner"
+                form={form}
+                tab={tab}
+                uploadingField={uploadingField}
+                saving={saving}
+                previewing={previewing}
+                isDirty={isDirty}
+                feedback={feedback}
+                site={selectedSite}
+                onSiteUpdated={handleSiteUpdated}
+                onTabChange={setTab}
+                onUpdateField={updateField}
+                onReplaceForm={(next) => {
+                  setForm(next)
+                  setFeedback(null)
+                }}
+                onDiscard={() => {
+                  const reset = selectedSite ? fromSite(selectedSite) : blankForm()
+                  setForm(reset)
+                  setFeedback(null)
+                }}
+                onUpload={(field, file) => void handleUpload(field, file)}
+                onSave={() => void saveChanges()}
+                onPreview={() => void openPreview()}
+              />
+            )}
+          </div>
         )}
       </main>
     </div>

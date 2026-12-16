@@ -9199,6 +9199,78 @@ var webUrl = z4.string().max(2048).refine((value) => {
   }
 });
 var hexColor = z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
+var elementIdEnum = z4.enum([
+  "page",
+  "header",
+  "logo",
+  "navigation",
+  "search-bar",
+  "filter-section",
+  "vehicle-listing",
+  "vehicle-card",
+  "vehicle-image",
+  "vehicle-name",
+  "vehicle-specs",
+  "vehicle-price",
+  "request-button",
+  "contact-button",
+  "footer",
+  "footer-contact",
+  "footer-addresses",
+  "footer-social",
+  "footer-copyright"
+]);
+var safeCssProp = z4.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
+var elementStyleSchema = z4.object({
+  fontFamily: safeCssProp.optional(),
+  fontSize: safeCssProp.optional(),
+  fontWeight: safeCssProp.optional(),
+  color: hexColor.optional(),
+  textAlign: z4.enum(["left", "center", "right"]).optional(),
+  lineHeight: safeCssProp.optional(),
+  letterSpacing: safeCssProp.optional(),
+  textTransform: z4.enum(["none", "uppercase", "capitalize"]).optional(),
+  backgroundColor: hexColor.optional(),
+  backgroundGradient: z4.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
+  backgroundImage: webUrl.optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: safeCssProp.optional(),
+  borderStyle: z4.enum(["solid", "dashed", "none"]).optional(),
+  borderRadius: safeCssProp.optional(),
+  boxShadow: safeCssProp.optional(),
+  opacity: z4.number().min(0).max(100).optional(),
+  width: safeCssProp.optional(),
+  height: safeCssProp.optional(),
+  padding: safeCssProp.optional(),
+  margin: safeCssProp.optional(),
+  gap: safeCssProp.optional(),
+  justifyContent: z4.enum(["flex-start", "center", "flex-end", "space-between"]).optional(),
+  alignItems: z4.enum(["flex-start", "center", "flex-end"]).optional(),
+  objectFit: z4.enum(["cover", "contain", "fill"]).optional(),
+  objectPosition: z4.enum(["center", "top", "bottom", "left", "right"]).optional(),
+  iconSize: z4.number().min(12).max(48).optional(),
+  hidden: z4.boolean().optional()
+}).strict();
+var elementStyleMapSchema = z4.record(elementIdEnum, elementStyleSchema);
+var designConfigSchema = z4.object({
+  version: z4.literal(1),
+  layout: z4.object({
+    sectionOrder: z4.array(z4.enum(["search-filter", "vehicle-listing"])).max(2),
+    footerColumnOrder: z4.array(z4.enum(["brand-contact", "addresses", "social"])).max(3),
+    headerAlignment: z4.enum(["spread", "center", "left"]),
+    elements: elementStyleMapSchema,
+    responsive: z4.object({
+      tablet: elementStyleMapSchema.optional(),
+      mobile: elementStyleMapSchema.optional()
+    }).strict(),
+    customText: z4.object({
+      listingHeading: text(120).optional(),
+      footerAddressHeading: text(120).optional(),
+      footerSocialHeading: text(120).optional(),
+      requestButtonLabel: text(120).optional()
+    }).strict().optional()
+  }).strict()
+}).strict();
 var brandingFields = {
   siteName: text(120),
   tagline: text(250),
@@ -9215,6 +9287,7 @@ var brandingFields = {
   themeGradient: z4.string().max(300).optional(),
   bgDesktopUrl: webUrl.optional(),
   bgMobileUrl: webUrl.optional(),
+  bgHeaderUrl: webUrl.optional(),
   bgFooterUrl: webUrl.optional(),
   bgOpacity: z4.number().min(0).max(100).optional(),
   bgSize: z4.enum(["cover", "contain", "auto"]).optional(),
@@ -9223,7 +9296,9 @@ var brandingFields = {
   bgOverlayOpacity: z4.number().min(0).max(95).optional(),
   bgBlur: z4.number().min(0).max(16).optional(),
   bgAttachment: z4.enum(["scroll", "fixed"]).optional(),
+  bgHeaderOpacity: z4.number().min(0).max(100).optional(),
   bgFooterOpacity: z4.number().min(0).max(100).optional(),
+  designConfig: designConfigSchema.optional(),
   socialTitle: text(200),
   socialDescription: text(500),
   socialImageUrl: webUrl,
@@ -10744,6 +10819,7 @@ var ALLOWED_PARTNER_BRANDING_KEYS = [
   "themeGradient",
   "bgDesktopUrl",
   "bgMobileUrl",
+  "bgHeaderUrl",
   "bgFooterUrl",
   "bgOpacity",
   "bgSize",
@@ -10752,7 +10828,9 @@ var ALLOWED_PARTNER_BRANDING_KEYS = [
   "bgOverlayOpacity",
   "bgBlur",
   "bgAttachment",
+  "bgHeaderOpacity",
   "bgFooterOpacity",
+  "designConfig",
   "socialTitle",
   "socialDescription",
   "socialImageUrl",

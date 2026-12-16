@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   Check,
@@ -2854,15 +2855,24 @@ function Editor() {
             Tùy chỉnh thương hiệu, liên hệ và cấu hình cho từng website đối tác. Kho xe và hình ảnh xe được đồng bộ tự động.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => selectSite('new')}
-          className="btn-secondary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
-        >
-          <Plus size={16} />
-          Thêm website mới
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to={selected && selected !== 'new' ? `/thiet-ke-website/${selected}` : '/thiet-ke-website'}
+            className="btn-primary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
+          >
+            <Sparkles size={16} />
+            Mở Thiết kế website
+          </Link>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => selectSite('new')}
+            className="btn-secondary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
+          >
+            <Plus size={16} />
+            Thêm website mới
+          </button>
+        </div>
       </div>
 
       <section className="card p-4">

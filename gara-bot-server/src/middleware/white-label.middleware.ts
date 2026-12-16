@@ -13,6 +13,79 @@ const webUrl = z.string().max(2048).refine(value => {
   } catch { return false; }
 });
 const hexColor = z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
+const elementIdEnum = z.enum([
+  'page',
+  'header',
+  'logo',
+  'navigation',
+  'search-bar',
+  'filter-section',
+  'vehicle-listing',
+  'vehicle-card',
+  'vehicle-image',
+  'vehicle-name',
+  'vehicle-specs',
+  'vehicle-price',
+  'request-button',
+  'contact-button',
+  'footer',
+  'footer-contact',
+  'footer-addresses',
+  'footer-social',
+  'footer-copyright',
+]);
+const safeCssProp = z.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
+const elementStyleSchema = z.object({
+  fontFamily: safeCssProp.optional(),
+  fontSize: safeCssProp.optional(),
+  fontWeight: safeCssProp.optional(),
+  color: hexColor.optional(),
+  textAlign: z.enum(['left', 'center', 'right']).optional(),
+  lineHeight: safeCssProp.optional(),
+  letterSpacing: safeCssProp.optional(),
+  textTransform: z.enum(['none', 'uppercase', 'capitalize']).optional(),
+  backgroundColor: hexColor.optional(),
+  backgroundGradient: z.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
+  backgroundImage: webUrl.optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: safeCssProp.optional(),
+  borderStyle: z.enum(['solid', 'dashed', 'none']).optional(),
+  borderRadius: safeCssProp.optional(),
+  boxShadow: safeCssProp.optional(),
+  opacity: z.number().min(0).max(100).optional(),
+  width: safeCssProp.optional(),
+  height: safeCssProp.optional(),
+  padding: safeCssProp.optional(),
+  margin: safeCssProp.optional(),
+  gap: safeCssProp.optional(),
+  justifyContent: z.enum(['flex-start', 'center', 'flex-end', 'space-between']).optional(),
+  alignItems: z.enum(['flex-start', 'center', 'flex-end']).optional(),
+  objectFit: z.enum(['cover', 'contain', 'fill']).optional(),
+  objectPosition: z.enum(['center', 'top', 'bottom', 'left', 'right']).optional(),
+  iconSize: z.number().min(12).max(48).optional(),
+  hidden: z.boolean().optional(),
+}).strict();
+const elementStyleMapSchema = z.record(elementIdEnum, elementStyleSchema);
+const designConfigSchema = z.object({
+  version: z.literal(1),
+  layout: z.object({
+    sectionOrder: z.array(z.enum(['search-filter', 'vehicle-listing'])).max(2),
+    footerColumnOrder: z.array(z.enum(['brand-contact', 'addresses', 'social'])).max(3),
+    headerAlignment: z.enum(['spread', 'center', 'left']),
+    elements: elementStyleMapSchema,
+    responsive: z.object({
+      tablet: elementStyleMapSchema.optional(),
+      mobile: elementStyleMapSchema.optional(),
+    }).strict(),
+    customText: z.object({
+      listingHeading: text(120).optional(),
+      footerAddressHeading: text(120).optional(),
+      footerSocialHeading: text(120).optional(),
+      requestButtonLabel: text(120).optional(),
+    }).strict().optional(),
+  }).strict(),
+}).strict();
+
 const brandingFields = {
   siteName: text(120), tagline: text(250), slogan: text(250),
   logoUrl: webUrl, faviconUrl: webUrl,
@@ -26,6 +99,7 @@ const brandingFields = {
   themeGradient: z.string().max(300).optional(),
   bgDesktopUrl: webUrl.optional(),
   bgMobileUrl: webUrl.optional(),
+  bgHeaderUrl: webUrl.optional(),
   bgFooterUrl: webUrl.optional(),
   bgOpacity: z.number().min(0).max(100).optional(),
   bgSize: z.enum(['cover', 'contain', 'auto']).optional(),
@@ -34,7 +108,9 @@ const brandingFields = {
   bgOverlayOpacity: z.number().min(0).max(95).optional(),
   bgBlur: z.number().min(0).max(16).optional(),
   bgAttachment: z.enum(['scroll', 'fixed']).optional(),
+  bgHeaderOpacity: z.number().min(0).max(100).optional(),
   bgFooterOpacity: z.number().min(0).max(100).optional(),
+  designConfig: designConfigSchema.optional(),
   socialTitle: text(200), socialDescription: text(500), socialImageUrl: webUrl,
   address1: text(300), address2: text(300), phoneDisplay: text(80),
   phoneRaw: z.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
