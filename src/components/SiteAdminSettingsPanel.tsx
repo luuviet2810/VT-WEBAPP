@@ -1,0 +1,188 @@
+import { useEffect, useState } from 'react'
+import { Check, CheckCircle2, Globe2, Loader2, Save, ShieldCheck } from 'lucide-react'
+import { apiPost, apiPut } from '../services/api.client'
+import {
+  normalizeDomainToOrigin,
+  SiteTelegramSettingsSection,
+  type WhiteLabelSite,
+} from './WhiteLabelSitesEditor'
+
+interface Props {
+  site: WhiteLabelSite
+  onSiteUpdated: (updated: WhiteLabelSite) => void
+}
+
+export default function SiteAdminSettingsPanel({ site, onSiteUpdated }: Props) {
+  const [domainInput, setDomainInput] = useState(site.origin || '')
+  const [status, setStatus] = useState<'draft' | 'disabled' | 'active'>(
+    site.status === 'active' || site.status === 'disabled' ? site.status : 'draft',
+  )
+  const [saving, setSaving] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [verifyMessage, setVerifyMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    setDomainInput(site.origin || '')
+    setStatus(site.status === 'active' || site.status === 'disabled' ? site.status : 'draft')
+    setNotice(null)
+    setVerifyMessage(null)
+  }, [site.id, site.origin, site.status])
+
+  async function handleSaveDomainAndStatus(e: React.FormEvent) {
+    e.preventDefault()
+    setNotice(null)
+    const trimmed = domainInput.trim()
+    const normalizedOrigin = trimmed ? normalizeDomainToOrigin(trimmed) : null
+    if (trimmed && !normalizedOrigin) {
+      setNotice({ kind: 'error', text: 'Tên miền không hợp lệ. Ví dụ: tauto.fun hoặc https://tauto.fun' })
+      return
+    }
+    if (status === 'active' && !normalizedOrigin) {
+      setNotice({ kind: 'error', text: 'Cần nhập tên miền hợp lệ trước khi bật Hoạt động công khai.' })
+      return
+    }
+
+    setSaving(true)
+    try {
+      const siteAny = site as unknown as { updated_at?: string }
+      const updated = await apiPut<WhiteLabelSite>(
+        `/api/branding/sites/${encodeURIComponent(String(site.id))}`,
+        {
+          name: site.name,
+          brand_key: site.brand_key,
+          origin: normalizedOrigin,
+          status,
+          enabled: status === 'active',
+          branding: site.branding || {},
+          baseUpdatedAt: siteAny.updated_at || null,
+          baseBranding: site.branding || {},
+          baseName: site.name,
+        },
+        { timeoutMs: 20000 },
+      )
+      onSiteUpdated(updated)
+      setNotice({ kind: 'success', text: 'Đã lưu tên miền và trạng thái website.' })
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Không thể lưu cài đặt website.',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleVerifyDomain() {
+    setVerifying(true)
+    setVerifyMessage(null)
+    setNotice(null)
+    try {
+      const res = await apiPost<{ ok?: boolean; message?: string; verified?: boolean }>(
+        `/api/branding/sites/${encodeURIComponent(String(site.id))}/verify-domain`,
+      )
+      setVerifyMessage(res?.message || (res?.verified ? 'Tên miền đã trỏ đúng về hệ thống.' : 'Đã kiểm tra tên miền.'))
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Kiểm tra tên miền thất bại.',
+      })
+    } finally {
+      setVerifying(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <form
+        onSubmit={handleSaveDomainAndStatus}
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Globe2 size={16} className="text-brand-600" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Tên miền & Trạng thái website</h2>
+              <p className="text-xs text-slate-500">
+                Cấu hình tên miền riêng và trạng thái hoạt động công khai của {site.name}.
+              </p>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+            <span>{saving ? 'Đang lưu...' : 'Lưu cài đặt'}</span>
+          </button>
+        </div>
+
+        {notice && (
+          <div
+            className={`flex items-center gap-1.5 rounded-xl border p-3 text-xs font-medium ${
+              notice.kind === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-rose-200 bg-rose-50 text-rose-700'
+            }`}
+          >
+            {notice.kind === 'success' && <Check size={14} />}
+            <span>{notice.text}</span>
+          </div>
+        )}
+
+        {verifyMessage && (
+          <div className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-medium text-blue-800">
+            <CheckCircle2 size={14} />
+            <span>{verifyMessage}</span>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Tên miền website</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={domainInput}
+                onChange={(e) => setDomainInput(e.target.value)}
+                placeholder="https://tauto.fun"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={verifying || !domainInput.trim()}
+                onClick={() => void handleVerifyDomain()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {verifying ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+                <span>Kiểm tra</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Trạng thái website</label>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as 'draft' | 'disabled' | 'active')}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-slate-400 focus:outline-none"
+            >
+              <option value="draft">Bản nháp (Chưa công khai)</option>
+              <option value="disabled">Đã tắt</option>
+              <option value="active">Hoạt động công khai</option>
+            </select>
+          </div>
+        </div>
+      </form>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <SiteTelegramSettingsSection
+          mode="admin"
+          site={site}
+          onSiteUpdated={onSiteUpdated}
+        />
+      </div>
+    </div>
+  )
+}

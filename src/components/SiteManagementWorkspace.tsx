@@ -1,37 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   BarChart3,
   Check,
   ExternalLink,
-  Eye,
   Globe2,
   Image as ImageIcon,
   Loader2,
   LogOut,
-  Maximize2,
-  Minimize2,
-  Monitor,
   Phone,
-  RefreshCw,
   Save,
-  Smartphone,
-  Tablet,
+  Settings,
   Trash2,
   Upload,
   User,
-  X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/useAuthStore'
-import WhiteLabelSitesEditor, { type WhiteLabelSite } from './WhiteLabelSitesEditor'
+import { WebsiteManagersSection, type WhiteLabelSite } from './WhiteLabelSitesEditor'
+import SiteAdminSettingsPanel from './SiteAdminSettingsPanel'
 import WebsiteAnalyticsPanel from './WebsiteAnalyticsPanel'
 import {
-  createSitePreviewUrl,
   saveSiteBrandingFields,
   uploadSiteLogoToR2,
 } from '../services/siteManagement.service'
 
-export type SiteSection = 'overview' | 'contact' | 'account'
-type PreviewDevice = 'mobile' | 'tablet' | 'desktop'
+export type SiteSection = 'overview' | 'contact' | 'account' | 'settings'
 
 interface BrandIdentityFormState {
   siteName: string
@@ -128,18 +120,10 @@ export default function SiteManagementWorkspace({
   const [contactError, setContactError] = useState<string | null>(null)
   const [contactDirty, setContactDirty] = useState(false)
 
-  // Always-available preview state (preserved across tab switches)
-  const [previewOpen, setPreviewOpen] = useState(false)
-  const [previewFullscreen, setPreviewFullscreen] = useState(false)
-  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('mobile')
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [previewLoading, setPreviewLoading] = useState(false)
-  const [previewError, setPreviewError] = useState<string | null>(null)
-  const [previewReady, setPreviewReady] = useState(false)
-  const iframeRef = useRef<HTMLIFrameElement>(null)
   const logoInputRef = useRef<HTMLInputElement>(null)
 
-  // Reset local state safely when switching between websites
+  const showAdminSettingsTab = mode === 'admin' && !isPrimaryVtAuto
+
   useEffect(() => {
     setBrandIdentity(brandIdentityFromSite(site))
     setContact(contactFromSite(site))
@@ -149,68 +133,14 @@ export default function SiteManagementWorkspace({
     setIdentityError(null)
     setContactToast(null)
     setContactError(null)
-    setPreviewUrl(null)
-    setPreviewReady(false)
-    setPreviewError(null)
-  }, [site.id])
+    if (section === 'settings' && !showAdminSettingsTab) {
+      setSection('overview')
+    }
+  }, [site.id, showAdminSettingsTab, section])
 
   useEffect(() => {
     onDirtyChange?.(identityDirty || contactDirty)
   }, [identityDirty, contactDirty, onDirtyChange])
-
-  const loadPreviewTokenUrl = useCallback(async () => {
-    setPreviewLoading(true)
-    setPreviewError(null)
-    setPreviewReady(false)
-    try {
-      const url = await createSitePreviewUrl(mode, site, isPrimaryVtAuto)
-      setPreviewUrl(url)
-    } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Không thể khởi tạo phiên xem trước.')
-    } finally {
-      setPreviewLoading(false)
-    }
-  }, [mode, site, isPrimaryVtAuto])
-
-  useEffect(() => {
-    if (previewOpen && !previewUrl && !previewLoading) {
-      void loadPreviewTokenUrl()
-    }
-  }, [previewOpen, previewUrl, previewLoading, loadPreviewTokenUrl])
-
-  // Listen for preview iframe ready & auth error events
-  useEffect(() => {
-    function onMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin) return
-      const msg = event.data as { type?: string; status?: number } | null
-      if (!msg || typeof msg !== 'object') return
-      if (msg.type === 'vt:preview-ready') {
-        setPreviewReady(true)
-      } else if (msg.type === 'vt:preview-error' && (msg.status === 401 || msg.status === 403)) {
-        void loadPreviewTokenUrl()
-      }
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [loadPreviewTokenUrl])
-
-  // Live-stream unsaved brand identity & contact changes to preview iframe
-  useEffect(() => {
-    if (!previewOpen || !previewReady || !iframeRef.current?.contentWindow) return
-    iframeRef.current.contentWindow.postMessage(
-      {
-        type: 'vt:preview-branding',
-        branding: {
-          siteName: brandIdentity.siteName,
-          slogan: brandIdentity.slogan,
-          logoUrl: brandIdentity.logoUrl,
-          logoHeight: brandIdentity.logoHeight,
-          ...contact,
-        },
-      },
-      window.location.origin,
-    )
-  }, [previewOpen, previewReady, brandIdentity, contact])
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -287,13 +217,6 @@ export default function SiteManagementWorkspace({
     }
   }
 
-  const previewWidthClass =
-    previewDevice === 'mobile'
-      ? 'w-[390px] max-w-full'
-      : previewDevice === 'tablet'
-        ? 'w-[768px] max-w-full'
-        : 'w-full'
-
   const analyticsEndpoint =
     mode === 'partner'
       ? `/api/partner/sites/${encodeURIComponent(String(site.id))}/analytics`
@@ -303,6 +226,13 @@ export default function SiteManagementWorkspace({
     mode === 'partner'
       ? '/'
       : site.origin || (isPrimaryVtAuto ? '/?mode=public&primary=1' : '/')
+
+  const navItems: Array<{ id: SiteSection; label: string; icon: typeof BarChart3 }> = [
+    { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
+    { id: 'contact', label: 'Liên hệ & Mạng xã hội', icon: Phone },
+    { id: 'account', label: 'Tài khoản', icon: User },
+    ...(showAdminSettingsTab ? [{ id: 'settings' as const, label: 'Cài đặt', icon: Settings }] : []),
+  ]
 
   return (
     <div className={embedded ? 'space-y-4' : 'min-h-screen bg-slate-50'}>
@@ -339,14 +269,8 @@ export default function SiteManagementWorkspace({
             </div>
           </div>
 
-          <nav aria-label="Điều hướng quản trị website" className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
-            {(
-              [
-                { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
-                { id: 'contact', label: 'Liên hệ & Mạng xã hội', icon: Phone },
-                { id: 'account', label: 'Tài khoản', icon: User },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
+          <nav aria-label="Điều hướng quản trị website" className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+            {navItems.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
@@ -362,19 +286,6 @@ export default function SiteManagementWorkspace({
           </nav>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              data-testid="partner-global-preview-btn"
-              onClick={() => setPreviewOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                previewOpen
-                  ? 'border-blue-600 bg-blue-50 text-blue-700'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Eye size={13} />
-              <span>{previewOpen ? 'Đóng xem trước' : 'Xem trước'}</span>
-            </button>
             <a
               href={openWebsiteHref}
               target="_blank"
@@ -382,7 +293,7 @@ export default function SiteManagementWorkspace({
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <ExternalLink size={13} />
-              <span className="hidden sm:inline">Mở website</span>
+              <span>Mở website</span>
             </a>
             {!embedded && onLogout && (
               <button
@@ -398,115 +309,9 @@ export default function SiteManagementWorkspace({
         </div>
       </header>
 
-      {/* Always-available collapsible / fullscreen Preview Workspace */}
-      {previewOpen && (
-        <section
-          data-testid="partner-preview-workspace"
-          className={
-            previewFullscreen
-              ? 'fixed inset-0 z-50 flex flex-col bg-slate-100'
-              : embedded
-                ? ''
-                : 'mx-auto max-w-[1600px] px-4 pt-4'
-          }
-        >
-          <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-800">Xem trước trực tiếp</span>
-                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  Không ghi nhận thống kê & thông báo
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center rounded-lg bg-slate-100 p-0.5">
-                  {(
-                    [
-                      { id: 'mobile', label: 'Mobile', icon: Smartphone },
-                      { id: 'tablet', label: 'Tablet', icon: Tablet },
-                      { id: 'desktop', label: 'Desktop', icon: Monitor },
-                    ] as const
-                  ).map(({ id, label, icon: Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setPreviewDevice(id)}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${
-                        previewDevice === id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Icon size={12} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void loadPreviewTokenUrl()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <RefreshCw size={12} className={previewLoading ? 'animate-spin' : ''} />
-                  <span>Làm mới</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPreviewFullscreen((v) => !v)}
-                  title={previewFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  {previewFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewFullscreen(false)
-                    setPreviewOpen(false)
-                  }}
-                  aria-label="Đóng xem trước"
-                  className="inline-flex items-center rounded-lg border border-slate-200 p-1 text-slate-500 hover:bg-slate-50"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div className={`flex flex-1 justify-center bg-slate-100 p-3 ${previewFullscreen ? 'overflow-auto' : ''}`}>
-              {previewError ? (
-                <div className="my-auto rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-                  {previewError}
-                </div>
-              ) : previewLoading || !previewUrl ? (
-                <div className="flex h-[480px] items-center justify-center text-xs text-slate-500">
-                  <Loader2 size={18} className="mr-2 animate-spin" />
-                  Đang khởi tạo bản xem trước an toàn...
-                </div>
-              ) : (
-                <div
-                  className={`${previewWidthClass} ${
-                    previewFullscreen ? 'h-full min-h-[560px]' : 'h-[540px]'
-                  } overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg transition-all`}
-                >
-                  <iframe
-                    ref={iframeRef}
-                    src={previewUrl}
-                    title={`Xem trước ${site.name}`}
-                    className="h-full w-full border-0"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
       <div className={embedded ? 'space-y-6' : 'mx-auto max-w-[1600px] space-y-6 p-4'}>
         {section === 'overview' && (
           <>
-            {/* Brand Identity Card */}
             <form
               onSubmit={handleSaveBrandIdentity}
               className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs"
@@ -600,7 +405,6 @@ export default function SiteManagementWorkspace({
                   </div>
                 </div>
 
-                {/* Logo Preview, Upload & Delete */}
                 <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                   <div className="flex min-h-[88px] items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-white p-2">
                     {brandIdentity.logoUrl ? (
@@ -650,7 +454,6 @@ export default function SiteManagementWorkspace({
               </div>
             </form>
 
-            {/* Real First-Party Analytics Dashboard */}
             <WebsiteAnalyticsPanel
               key={`analytics-${site.id}`}
               endpointBase={analyticsEndpoint}
@@ -722,16 +525,9 @@ export default function SiteManagementWorkspace({
 
         {section === 'account' && (
           mode === 'admin' && !isPrimaryVtAuto ? (
-            <WhiteLabelSitesEditor
-              key={`partner-account-${site.id}`}
-              embedded
-              hideSiteList
-              forcedSiteId={String(site.id)}
-              initialTab="settings"
-              onSiteUpdated={() => {
-                onSiteUpdated?.(site)
-              }}
-            />
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+              <WebsiteManagersSection key={`managers-${site.id}`} siteId={String(site.id)} />
+            </div>
           ) : (
             <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
               <h2 className="text-base font-bold text-slate-900">
@@ -743,7 +539,7 @@ export default function SiteManagementWorkspace({
                   <dd className="font-semibold text-slate-900">{currentUser?.fullName || currentUser?.name}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
-                  <dt className="text-slate-500">Tài khoản / Email</dt>
+                  <dt className="text-slate-500">Email</dt>
                   <dd className="font-semibold text-slate-900">{currentUser?.email}</dd>
                 </div>
                 <div className="flex justify-between py-2.5">
@@ -772,6 +568,14 @@ export default function SiteManagementWorkspace({
               )}
             </div>
           )
+        )}
+
+        {section === 'settings' && showAdminSettingsTab && (
+          <SiteAdminSettingsPanel
+            key={`admin-settings-${site.id}`}
+            site={site}
+            onSiteUpdated={(updated) => onSiteUpdated?.(updated)}
+          />
         )}
       </div>
     </div>

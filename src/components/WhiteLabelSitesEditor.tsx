@@ -541,7 +541,7 @@ export function ImageUploadCard({
   )
 }
 
-function SiteTelegramSettingsSection({
+export function SiteTelegramSettingsSection({
   mode = 'admin',
   site,
   onSiteUpdated,
@@ -1956,7 +1956,7 @@ export function BrandingCmsEditor({
   )
 }
 
-function WebsiteManagersSection({ siteId }: { siteId: string }) {
+export function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [inviteEmail, setInviteEmail] = useState('')
   const [latestInviteLink, setLatestInviteLink] = useState('')
   const [latestInvitePin, setLatestInvitePin] = useState('')
