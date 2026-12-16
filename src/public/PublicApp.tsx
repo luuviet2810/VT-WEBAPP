@@ -154,7 +154,7 @@ function PublicAppShell() {
     const isHome = pathname === '/' || pathname === ''
     const returnedFromDetail = Boolean(prevPath && prevPath.startsWith('/xe/'))
 
-    if (!isHome || returnedFromDetail || sessionHandledRef.current || isPreview) {
+    if (!isHome || returnedFromDetail || sessionHandledRef.current || isPreview || window.self !== window.top) {
       return
     }
     if (!shouldAutoShowWelcomePopup(DEFAULT_WELCOME_POPUP_CONFIG)) {

@@ -13,30 +13,15 @@ export const DEFAULT_WELCOME_POPUP_CONFIG: WelcomePopupConfig = {
 
 export function shouldAutoShowWelcomePopup(
   config: WelcomePopupConfig = DEFAULT_WELCOME_POPUP_CONFIG,
-  nowMs: number = Date.now(),
 ): boolean {
-  if (!config.enabled) return false
-  try {
-    const raw = window.localStorage.getItem(config.storageKey)
-    if (!raw) return true
-    const dismissedAt = Number(raw)
-    if (!Number.isFinite(dismissedAt) || dismissedAt <= 0) return true
-    const cooldownMs = config.cooldownHours * 60 * 60 * 1000
-    return nowMs - dismissedAt >= cooldownMs
-  } catch {
-    return true
-  }
+  return config.enabled
 }
 
 export function markWelcomePopupDismissed(
-  config: WelcomePopupConfig = DEFAULT_WELCOME_POPUP_CONFIG,
-  nowMs: number = Date.now(),
+  _config: WelcomePopupConfig = DEFAULT_WELCOME_POPUP_CONFIG,
 ): void {
-  try {
-    window.localStorage.setItem(config.storageKey, String(nowMs))
-  } catch {
-    // Ignore storage quota/private mode errors gracefully
-  }
+  // Dismissal is tracked in React state/ref for the current page lifecycle only
+  // so refreshing or reopening the website shows the Welcome Popup again.
 }
 
 export type WelcomePopupEventName =

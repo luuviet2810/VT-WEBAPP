@@ -78,7 +78,7 @@ export default function WelcomePopup({
             type="button"
             onClick={onDismiss}
             aria-label="Đóng thông báo chào"
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)] active:scale-95"
           >
             <X size={20} />
           </button>
@@ -88,7 +88,7 @@ export default function WelcomePopup({
         <div className="overflow-y-auto px-4 pb-2 pt-2 sm:px-6">
           <h2
             id="welcome-popup-title"
-            className="text-[24px] font-bold leading-tight tracking-tight text-[#0F2744] sm:text-[26px]"
+            className="text-[24px] font-bold leading-tight tracking-tight text-[var(--public-secondary,#0F2744)] sm:text-[26px]"
           >
             Hôm nay bạn muốn làm gì?
           </h2>
@@ -99,13 +99,13 @@ export default function WelcomePopup({
               type="button"
               data-testid="welcome-choice-browse"
               onClick={onChooseBrowse}
-              className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-[16px] border-2 border-transparent bg-[#F5F7FA] p-4 text-left transition-colors hover:border-[#2684DF]/40 hover:bg-[#EFF5FD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-[0.985]"
+              className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-[16px] border-2 border-transparent bg-[#F5F7FA] p-4 text-left transition-colors hover:border-[var(--public-border-tint,rgba(38,132,223,0.4))] hover:bg-[var(--public-primary-soft,#EFF5FD)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)] active:scale-[0.985]"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[#1D6CD0] shadow-xs">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--public-primary,#1D6CD0)] shadow-xs">
                 <Car size={26} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[17px] font-bold leading-snug text-[#0F2744]">
+                <span className="block text-[17px] font-bold leading-snug text-[var(--public-secondary,#0F2744)]">
                   Lướt chơi chơi, thấy ưng thì mua
                 </span>
                 <span className="mt-0.5 block text-[14px] leading-snug text-slate-600 sm:text-[15px]">
@@ -120,20 +120,20 @@ export default function WelcomePopup({
               type="button"
               data-testid="welcome-choice-request"
               onClick={onChooseRequestCar}
-              className="group flex min-h-[88px] w-full items-center gap-3.5 rounded-[16px] border-2 border-[#2684DF] bg-[#E8F2FF] p-4 text-left transition-colors hover:bg-[#DCEBFE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-[0.985]"
+              className="group flex min-h-[88px] w-full items-center gap-3.5 rounded-[16px] border-2 border-[var(--public-primary,#2684DF)] bg-[var(--public-primary-soft,#E8F2FF)] p-4 text-left transition-colors hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)] active:scale-[0.985]"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-[#2684DF] text-white shadow-xs">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-[var(--public-primary,#2684DF)] text-white shadow-xs">
                 <Search size={25} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[17px] font-bold leading-snug text-[#0D4A9E]">
+                <span className="block text-[17px] font-bold leading-snug text-[var(--public-secondary,#0D4A9E)]">
                   Tìm xe theo yêu cầu
                 </span>
-                <span className="mt-0.5 block text-[14px] leading-snug text-[#1F4B85] sm:text-[15px]">
+                <span className="mt-0.5 block text-[14px] leading-snug text-[var(--public-secondary,#1F4B85)] opacity-85 sm:text-[15px]">
                   Bạn muốn tìm xe thế nào? Trả lời các câu hỏi này mình sẽ liên hệ lại cho bạn ngay!!!
                 </span>
               </span>
-              <ChevronRight size={20} className="shrink-0 text-[#1D6CD0]" aria-hidden="true" />
+              <ChevronRight size={20} className="shrink-0 text-[var(--public-primary,#1D6CD0)]" aria-hidden="true" />
             </button>
           </div>
 
@@ -142,7 +142,7 @@ export default function WelcomePopup({
             <button
               type="button"
               onClick={onDismiss}
-              className="min-h-[44px] rounded-xl px-5 text-[15px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
+              className="min-h-[44px] rounded-xl px-5 text-[15px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)]"
             >
               Bỏ qua
             </button>
