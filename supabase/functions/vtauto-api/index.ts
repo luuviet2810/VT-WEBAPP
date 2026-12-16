@@ -12426,10 +12426,11 @@ async function fetchPostgresUsage() {
   return { dbUsedBytes, tables, storageUsedBytes, storageBuckets };
 }
 async function fetchSupabaseManagementUsage() {
-  const token = process.env.SUPABASE_ACCESS_TOKEN?.trim() || process.env.SUPABASE_MANAGEMENT_TOKEN?.trim() || "";
+  const token = process.env.VT_SUPABASE_ACCESS_TOKEN?.trim() || process.env.SUPABASE_ACCESS_TOKEN?.trim() || process.env.SUPABASE_MANAGEMENT_TOKEN?.trim() || "";
   if (!token) {
     return {
       configured: false,
+      secretName: "VT_SUPABASE_ACCESS_TOKEN",
       planName: null,
       organizationId: null,
       region: null,
@@ -12439,15 +12440,23 @@ async function fetchSupabaseManagementUsage() {
       egressBytes: null,
       cachedEgressBytes: null,
       overageCostUsd: null,
+      diagnostics: {
+        status: "missing_token",
+        detail: "Ch\u01B0a c\u1EA5u h\xECnh secret VT_SUPABASE_ACCESS_TOKEN.",
+        apiCountsAvailable: false,
+        billingMetricsReason: "missing_token"
+      },
       error: null
     };
   }
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
   try {
-    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
     const projRes = await fetch(`https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}`, { headers });
     if (!projRes.ok) {
+      const statusReason = projRes.status === 401 || projRes.status === 403 ? "insufficient_permission" : "query_error";
       return {
         configured: true,
+        secretName: "VT_SUPABASE_ACCESS_TOKEN",
         planName: null,
         organizationId: null,
         region: null,
@@ -12457,38 +12466,89 @@ async function fetchSupabaseManagementUsage() {
         egressBytes: null,
         cachedEgressBytes: null,
         overageCostUsd: null,
+        diagnostics: {
+          status: statusReason,
+          detail: `Supabase Management API /projects tr\u1EA3 v\u1EC1 HTTP ${projRes.status}.`,
+          apiCountsAvailable: false,
+          billingMetricsReason: statusReason
+        },
         error: `Supabase Management API HTTP ${projRes.status}`
       };
     }
     const proj = await projRes.json();
     const orgId = proj?.organization_id ? String(proj.organization_id) : null;
     let planName = null;
+    let orgDetail = "";
     if (orgId) {
       const orgRes = await fetch(`https://api.supabase.com/v1/organizations/${encodeURIComponent(orgId)}`, { headers });
       if (orgRes.ok) {
         const org = await orgRes.json();
         if (org?.plan) planName = String(org.plan);
+      } else {
+        orgDetail = `Organization API HTTP ${orgRes.status}`;
       }
     }
     const now = /* @__PURE__ */ new Date();
     const billingPeriodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
     const billingPeriodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    let edgeInvocations = null;
+    let egressBytes = null;
+    let cachedEgressBytes = null;
+    let overageCostUsd = null;
+    let apiCountsAvailable = false;
+    let usageDetail = "";
+    try {
+      const countsRes = await fetch(
+        `https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/analytics/endpoints/usage.api-counts?interval=1day`,
+        { headers }
+      );
+      if (countsRes.ok) {
+        const countsJson = await countsRes.json();
+        const rows = Array.isArray(countsJson?.result) ? countsJson.result : [];
+        apiCountsAvailable = true;
+        const monthPrefix = billingPeriodStart.slice(0, 7);
+        let funcSum = 0;
+        let hasFuncField = false;
+        for (const r of rows) {
+          const ts = String(r?.timestamp || "");
+          if (ts && !ts.startsWith(monthPrefix)) continue;
+          if (r?.total_func_invocations != null) {
+            hasFuncField = true;
+            funcSum += Number(r.total_func_invocations || 0);
+          }
+        }
+        if (hasFuncField) edgeInvocations = funcSum;
+      } else {
+        usageDetail = `usage.api-counts HTTP ${countsRes.status}`;
+      }
+    } catch (e) {
+      usageDetail = e?.message || "usage.api-counts failed";
+    }
+    const billingMetricsReason = egressBytes == null || cachedEgressBytes == null || overageCostUsd == null ? "api_unsupported" : "ok";
     return {
       configured: true,
+      secretName: "VT_SUPABASE_ACCESS_TOKEN",
       planName,
       organizationId: orgId,
       region: proj?.region ? String(proj.region) : null,
       billingPeriodStart,
       billingPeriodEnd,
-      edgeInvocations: null,
-      egressBytes: null,
-      cachedEgressBytes: null,
-      overageCostUsd: null,
+      edgeInvocations,
+      egressBytes,
+      cachedEgressBytes,
+      overageCostUsd,
+      diagnostics: {
+        status: "ok",
+        detail: [orgDetail, usageDetail].filter(Boolean).join("; ") || "K\u1EBFt n\u1ED1i Supabase Management API th\xE0nh c\xF4ng.",
+        apiCountsAvailable,
+        billingMetricsReason
+      },
       error: null
     };
   } catch (err) {
     return {
       configured: true,
+      secretName: "VT_SUPABASE_ACCESS_TOKEN",
       planName: null,
       organizationId: null,
       region: null,
@@ -12498,6 +12558,12 @@ async function fetchSupabaseManagementUsage() {
       egressBytes: null,
       cachedEgressBytes: null,
       overageCostUsd: null,
+      diagnostics: {
+        status: "query_error",
+        detail: err?.message || "Supabase Management API error",
+        apiCountsAvailable: false,
+        billingMetricsReason: "query_error"
+      },
       error: err?.message || "Supabase Management API error"
     };
   }
@@ -12507,6 +12573,22 @@ function describeBucketPurpose(name) {
   if (name === process.env.R2_BUCKET_PHOTOS) return "\u1EA2nh checksheet";
   if (name === process.env.R2_BUCKET_DOCUMENTS) return "T\xE0i li\u1EC7u xe";
   return "Bucket R2";
+}
+async function runCloudflareGraphql(headers, queryText, variables) {
+  const res = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ query: queryText, variables })
+  });
+  const httpStatus = res.status;
+  let json = null;
+  try {
+    json = await res.json();
+  } catch {
+    return { data: null, errors: [`HTTP ${httpStatus} (non-JSON response)`], httpStatus };
+  }
+  const errors = Array.isArray(json?.errors) ? json.errors.map((e) => String(e?.message || JSON.stringify(e))) : !res.ok ? [`HTTP ${httpStatus}`] : [];
+  return { data: json?.data ?? null, errors, httpStatus };
 }
 async function fetchCloudflareR2Usage() {
   const accountId = extractCloudflareAccountId();
@@ -12528,6 +12610,12 @@ async function fetchCloudflareR2Usage() {
       classAOps: null,
       classBOps: null,
       overageCostUsd: null,
+      diagnostics: {
+        restStatus: "missing_token",
+        graphqlStorageStatus: "missing_token",
+        graphqlOpsStatus: "missing_token",
+        errors: []
+      },
       buckets: configuredBuckets.map((name) => ({
         name,
         purpose: describeBucketPurpose(name),
@@ -12546,15 +12634,19 @@ async function fetchCloudflareR2Usage() {
   };
   try {
     const now = /* @__PURE__ */ new Date();
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
     const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59));
     const billingPeriodStart = monthStart.toISOString().slice(0, 10);
     const billingPeriodEnd = monthEnd.toISOString().slice(0, 10);
+    const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+    const elapsedDays = Math.max(1 / 24, (now.getTime() - monthStart.getTime()) / 864e5);
     const listRes = await fetch(
       `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/r2/buckets`,
       { headers }
     );
     const bucketNames = new Set(configuredBuckets);
+    let restStatus = "ok";
+    const diagErrors = [];
     if (listRes.ok) {
       const listJson = await listRes.json();
       const rawBuckets = listJson?.result?.buckets || listJson?.result || [];
@@ -12563,6 +12655,9 @@ async function fetchCloudflareR2Usage() {
           if (b?.name) bucketNames.add(String(b.name));
         }
       }
+    } else {
+      restStatus = listRes.status === 401 || listRes.status === 403 ? "insufficient_permission" : "query_error";
+      diagErrors.push(`R2 REST /buckets HTTP ${listRes.status}`);
     }
     const bucketUsageEntries = await Promise.all(
       Array.from(bucketNames).map(async (name) => {
@@ -12587,16 +12682,23 @@ async function fetchCloudflareR2Usage() {
         }
       })
     );
-    const gqlQuery = `
-      query R2AccountUsage($accountTag: string!, $start: Time!, $end: Time!) {
+    const storageGql = `
+      query R2StorageUsage($accountTag: string!, $start: Time!, $end: Time!) {
         viewer {
           accounts(filter: { accountTag: $accountTag }) {
-            r2StorageAdaptiveGroups(limit: 1000, filter: { datetime_geq: $start, datetime_leq: $end }) {
-              dimensions { bucketName }
+            r2StorageAdaptiveGroups(limit: 5000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+              dimensions { bucketName date }
               max { payloadSize metadataSize }
-              avg { payloadSize metadataSize }
             }
-            r2OperationsAdaptiveGroups(limit: 1000, filter: { datetime_geq: $start, datetime_leq: $end }) {
+          }
+        }
+      }
+    `;
+    const opsGql = `
+      query R2OperationsUsage($accountTag: string!, $start: Time!, $end: Time!) {
+        viewer {
+          accounts(filter: { accountTag: $accountTag }) {
+            r2OperationsAdaptiveGroups(limit: 5000, filter: { datetime_geq: $start, datetime_leq: $end }) {
               dimensions { bucketName actionType }
               sum { requests }
             }
@@ -12604,24 +12706,49 @@ async function fetchCloudflareR2Usage() {
         }
       }
     `;
-    let totalClassA = null;
-    let totalClassB = null;
-    const opsByBucket = /* @__PURE__ */ new Map();
+    const vars = {
+      accountTag: accountId,
+      start: monthStart.toISOString(),
+      end: now.toISOString()
+    };
+    const [storageRes, opsRes] = await Promise.all([
+      runCloudflareGraphql(headers, storageGql, vars),
+      runCloudflareGraphql(headers, opsGql, vars)
+    ]);
+    const classifyGqlError = (errors, httpStatus) => {
+      if (httpStatus === 401 || httpStatus === 403) return "insufficient_permission";
+      const joined = errors.join(" ").toLowerCase();
+      if (joined.includes("not authorized") || joined.includes("permission") || joined.includes("auth")) {
+        return "insufficient_permission";
+      }
+      return "query_error";
+    };
     const gbMonthByBucket = /* @__PURE__ */ new Map();
-    const elapsedDays = Math.max(1, (now.getTime() - monthStart.getTime()) / 864e5);
-    const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
-    const gqlRes = await fetch("https://api.cloudflare.com/client/v4/graphql", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        query: gqlQuery,
-        variables: {
-          accountTag: accountId,
-          start: monthStart.toISOString(),
-          end: now.toISOString()
+    let graphqlStorageStatus = "ok";
+    if (storageRes.errors.length > 0) {
+      graphqlStorageStatus = classifyGqlError(storageRes.errors, storageRes.httpStatus);
+      diagErrors.push(`GraphQL r2StorageAdaptiveGroups: ${storageRes.errors.join(" | ")}`);
+    } else {
+      const storageRows = storageRes.data?.viewer?.accounts?.[0]?.r2StorageAdaptiveGroups;
+      if (Array.isArray(storageRows)) {
+        const dailyByBucket = /* @__PURE__ */ new Map();
+        for (const g of storageRows) {
+          const bName = String(g?.dimensions?.bucketName || "");
+          const day = String(g?.dimensions?.date || "");
+          const bytes = Number(g?.max?.payloadSize || 0) + Number(g?.max?.metadataSize || 0);
+          if (!bName) continue;
+          const dayMap = dailyByBucket.get(bName) || /* @__PURE__ */ new Map();
+          dayMap.set(day || "0", Math.max(dayMap.get(day || "0") || 0, bytes));
+          dailyByBucket.set(bName, dayMap);
         }
-      })
-    });
+        for (const [bName, dayMap] of dailyByBucket.entries()) {
+          const values = Array.from(dayMap.values());
+          const avgBytes = values.reduce((s, v) => s + v, 0) / Math.max(1, values.length);
+          const gbMonth = avgBytes / 1e9 * (elapsedDays / daysInMonth);
+          gbMonthByBucket.set(bName, Number(gbMonth.toFixed(4)));
+        }
+      }
+    }
     const CLASS_A_ACTIONS = /* @__PURE__ */ new Set([
       "PutObject",
       "CopyObject",
@@ -12636,48 +12763,46 @@ async function fetchCloudflareR2Usage() {
       "ListParts",
       "PutBucketCors",
       "PutBucketEncryption",
-      "PutBucketLifecycle"
+      "PutBucketLifecycle",
+      "CreateBucket",
+      "DeleteBucket"
     ]);
-    if (gqlRes.ok) {
-      const gqlJson = await gqlRes.json();
-      const acct = gqlJson?.data?.viewer?.accounts?.[0];
-      if (acct) {
-        if (Array.isArray(acct.r2OperationsAdaptiveGroups)) {
-          totalClassA = 0;
-          totalClassB = 0;
-          for (const g of acct.r2OperationsAdaptiveGroups) {
-            const bName = String(g?.dimensions?.bucketName || "");
-            const action = String(g?.dimensions?.actionType || "");
-            const count = Number(g?.sum?.requests || 0);
-            const cur = opsByBucket.get(bName) || { classA: 0, classB: 0 };
-            if (CLASS_A_ACTIONS.has(action)) {
-              cur.classA += count;
-              totalClassA += count;
-            } else {
-              cur.classB += count;
-              totalClassB += count;
-            }
-            opsByBucket.set(bName, cur);
+    let totalClassA = null;
+    let totalClassB = null;
+    const opsByBucket = /* @__PURE__ */ new Map();
+    let graphqlOpsStatus = "ok";
+    if (opsRes.errors.length > 0) {
+      graphqlOpsStatus = classifyGqlError(opsRes.errors, opsRes.httpStatus);
+      diagErrors.push(`GraphQL r2OperationsAdaptiveGroups: ${opsRes.errors.join(" | ")}`);
+    } else {
+      const opsRows = opsRes.data?.viewer?.accounts?.[0]?.r2OperationsAdaptiveGroups;
+      if (Array.isArray(opsRows)) {
+        totalClassA = 0;
+        totalClassB = 0;
+        for (const g of opsRows) {
+          const bName = String(g?.dimensions?.bucketName || "");
+          const action = String(g?.dimensions?.actionType || "");
+          const count = Number(g?.sum?.requests || 0);
+          const cur = opsByBucket.get(bName) || { classA: 0, classB: 0 };
+          if (CLASS_A_ACTIONS.has(action)) {
+            cur.classA += count;
+            totalClassA += count;
+          } else {
+            cur.classB += count;
+            totalClassB += count;
           }
-        }
-        if (Array.isArray(acct.r2StorageAdaptiveGroups)) {
-          for (const g of acct.r2StorageAdaptiveGroups) {
-            const bName = String(g?.dimensions?.bucketName || "");
-            const avgBytes = Number(g?.avg?.payloadSize || 0) + Number(g?.avg?.metadataSize || 0);
-            const gbMonth = avgBytes / 1e9 * (elapsedDays / daysInMonth);
-            gbMonthByBucket.set(bName, Number(gbMonth.toFixed(4)));
-          }
+          opsByBucket.set(bName, cur);
         }
       }
     }
     const currentStorageBytes = bucketUsageEntries.every((b) => b.currentBytes == null) ? null : bucketUsageEntries.reduce((s, b) => s + (b.currentBytes || 0), 0);
     const totalObjects = bucketUsageEntries.every((b) => b.objectCount == null) ? null : bucketUsageEntries.reduce((s, b) => s + (b.objectCount || 0), 0);
-    const gbMonthUsed = gbMonthByBucket.size > 0 ? Number(Array.from(gbMonthByBucket.values()).reduce((s, v) => s + v, 0).toFixed(4)) : currentStorageBytes != null ? Number((currentStorageBytes / 1e9 * (elapsedDays / daysInMonth)).toFixed(4)) : null;
+    const gbMonthUsed = gbMonthByBucket.size > 0 ? Number(Array.from(gbMonthByBucket.values()).reduce((s, v) => s + v, 0).toFixed(4)) : null;
     let overageCostUsd = null;
-    if (gbMonthUsed != null || totalClassA != null || totalClassB != null) {
-      const storageOver = Math.max(0, (gbMonthUsed || 0) - R2_FREE_TIER.storageGbMonth);
-      const classAOver = Math.max(0, (totalClassA || 0) - R2_FREE_TIER.classAOps);
-      const classBOver = Math.max(0, (totalClassB || 0) - R2_FREE_TIER.classBOps);
+    if (gbMonthUsed != null && totalClassA != null && totalClassB != null) {
+      const storageOver = Math.max(0, gbMonthUsed - R2_FREE_TIER.storageGbMonth);
+      const classAOver = Math.max(0, totalClassA - R2_FREE_TIER.classAOps);
+      const classBOver = Math.max(0, totalClassB - R2_FREE_TIER.classBOps);
       overageCostUsd = Number(
         (storageOver * R2_FREE_TIER.storageRatePerGbMonthUsd + classAOver / 1e6 * R2_FREE_TIER.classARatePerMillionUsd + classBOver / 1e6 * R2_FREE_TIER.classBRatePerMillionUsd).toFixed(4)
       );
@@ -12693,6 +12818,12 @@ async function fetchCloudflareR2Usage() {
       classAOps: totalClassA,
       classBOps: totalClassB,
       overageCostUsd,
+      diagnostics: {
+        restStatus,
+        graphqlStorageStatus,
+        graphqlOpsStatus,
+        errors: diagErrors
+      },
       buckets: bucketUsageEntries.map((b) => {
         const ops = opsByBucket.get(b.name);
         return {
@@ -12701,11 +12832,11 @@ async function fetchCloudflareR2Usage() {
           currentBytes: b.currentBytes,
           objectCount: b.objectCount,
           gbMonth: gbMonthByBucket.get(b.name) ?? null,
-          classAOps: ops ? ops.classA : null,
-          classBOps: ops ? ops.classB : null
+          classAOps: ops ? ops.classA : graphqlOpsStatus === "ok" ? 0 : null,
+          classBOps: ops ? ops.classB : graphqlOpsStatus === "ok" ? 0 : null
         };
       }),
-      error: null
+      error: diagErrors.length > 0 ? diagErrors.join(" ; ") : null
     };
   } catch (err) {
     return {
@@ -12719,6 +12850,12 @@ async function fetchCloudflareR2Usage() {
       classAOps: null,
       classBOps: null,
       overageCostUsd: null,
+      diagnostics: {
+        restStatus: "query_error",
+        graphqlStorageStatus: "query_error",
+        graphqlOpsStatus: "query_error",
+        errors: [err?.message || "Cloudflare R2 API error"]
+      },
       buckets: configuredBuckets.map((name) => ({
         name,
         purpose: describeBucketPurpose(name),
@@ -12759,6 +12896,7 @@ async function getStorageUsageReport(req, res) {
         projectRef: SUPABASE_PROJECT_REF,
         dashboardUrl: `https://supabase.com/dashboard/project/${SUPABASE_PROJECT_REF}`,
         managementConfigured: supaMgmt.configured,
+        secretName: supaMgmt.secretName,
         planName: supaMgmt.planName,
         organizationId: supaMgmt.organizationId,
         region: supaMgmt.region,
@@ -12777,6 +12915,7 @@ async function getStorageUsageReport(req, res) {
         cachedEgressQuotaBytes: quotas?.cachedEgressBytes ?? null,
         overageCostUsd: supaMgmt.overageCostUsd,
         tables: pg2.tables,
+        diagnostics: supaMgmt.diagnostics,
         error: supaMgmt.error
       },
       cloudflareR2: {

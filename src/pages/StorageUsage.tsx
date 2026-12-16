@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { apiGet } from '../services/api.client'
 
+type MetricStatusReason = 'ok' | 'missing_token' | 'insufficient_permission' | 'api_unsupported' | 'query_error'
+
 interface StorageUsageReport {
   fetchedAt: string
   cacheTtlMinutes: number
@@ -18,6 +20,7 @@ interface StorageUsageReport {
     projectRef: string
     dashboardUrl: string
     managementConfigured: boolean
+    secretName?: string
     planName: string | null
     organizationId: string | null
     region: string | null
@@ -36,6 +39,12 @@ interface StorageUsageReport {
     cachedEgressQuotaBytes: number | null
     overageCostUsd: number | null
     tables: Array<{ tableName: string; totalBytes: number; tableBytes: number; rowEstimate: number }>
+    diagnostics?: {
+      status: MetricStatusReason
+      detail: string
+      apiCountsAvailable: boolean
+      billingMetricsReason: MetricStatusReason
+    }
     error: string | null
   }
   cloudflareR2: {
@@ -57,6 +66,12 @@ interface StorageUsageReport {
       storageRatePerGbMonthUsd: number
       classARatePerMillionUsd: number
       classBRatePerMillionUsd: number
+    }
+    diagnostics?: {
+      restStatus: MetricStatusReason
+      graphqlStorageStatus: MetricStatusReason
+      graphqlOpsStatus: MetricStatusReason
+      errors: string[]
     }
     buckets: Array<{
       name: string
@@ -105,12 +120,16 @@ function ProgressRow({
   quotaLabel,
   usedValue,
   quotaValue,
+  isBytes = false,
+  note,
 }: {
   label: string
   usedLabel: string
   quotaLabel: string
   usedValue: number | null
   quotaValue: number | null
+  isBytes?: boolean
+  note?: string
 }) {
   const hasPct = usedValue != null && quotaValue != null && quotaValue > 0
   const pct = hasPct ? Math.min(100, Number(((usedValue / quotaValue) * 100).toFixed(1))) : null
@@ -137,13 +156,17 @@ function ProgressRow({
           <div className="h-full w-0 rounded-full bg-slate-300" />
         )}
       </div>
-      {hasPct && (
-        <div className="text-right text-[11px] text-slate-400">
-          Còn lại: {typeof usedValue === 'number' && typeof quotaValue === 'number' && label.includes('Database') || label.includes('Storage') || label.includes('Egress')
-            ? formatBytes(Math.max(0, quotaValue - usedValue))
-            : formatCount(Math.max(0, quotaValue - usedValue))}
-        </div>
-      )}
+      <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <span>{note || ''}</span>
+        {hasPct && (
+          <span>
+            Còn lại:{' '}
+            {isBytes
+              ? formatBytes(Math.max(0, quotaValue - usedValue))
+              : formatCount(Math.max(0, quotaValue - usedValue))}
+          </span>
+        )}
+      </div>
     </div>
   )
 }
@@ -161,7 +184,7 @@ export default function StorageUsage() {
     try {
       const data = await apiGet<StorageUsageReport>(
         force ? '/api/storage-usage?refresh=1' : '/api/storage-usage',
-        { timeoutMs: 20000 },
+        { timeoutMs: 25000 },
       )
       setReport(data)
     } catch (err) {
@@ -279,7 +302,7 @@ export default function StorageUsage() {
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">Supabase ({report.supabase.projectRef})</h2>
                   <p className="text-[11px] text-slate-500">
-                    Gói: <strong>{report.supabase.planName || 'Chưa có dữ liệu'}</strong>
+                    Gói: <strong className="uppercase">{report.supabase.planName || 'Chưa có dữ liệu'}</strong>
                     {report.supabase.billingPeriodStart && ` · Kỳ: ${report.supabase.billingPeriodStart} → ${report.supabase.billingPeriodEnd}`}
                   </p>
                 </div>
@@ -294,8 +317,14 @@ export default function StorageUsage() {
                 <Info size={14} className="mt-0.5 shrink-0 text-blue-600" />
                 <div>
                   Dung lượng Database & từng bảng đang đọc trực tiếp từ PostgreSQL. Để hiển thị gói dịch vụ và hạn mức chính thức, thêm secret{' '}
-                  <code className="rounded bg-white px-1 py-0.5 font-mono">SUPABASE_ACCESS_TOKEN</code> (quyền đọc Organization/Project) vào Supabase Secrets.
+                  <code className="rounded bg-white px-1 py-0.5 font-mono">VT_SUPABASE_ACCESS_TOKEN</code> (quyền đọc Organization/Project) vào Supabase Secrets.
                 </div>
+              </div>
+            )}
+
+            {report.supabase.error && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+                <strong>Lỗi Management API:</strong> {report.supabase.error}
               </div>
             )}
 
@@ -306,6 +335,7 @@ export default function StorageUsage() {
                 quotaLabel={formatBytes(report.supabase.dbQuotaBytes)}
                 usedValue={report.supabase.dbUsedBytes}
                 quotaValue={report.supabase.dbQuotaBytes}
+                isBytes
               />
               <ProgressRow
                 label="Supabase Storage"
@@ -313,6 +343,7 @@ export default function StorageUsage() {
                 quotaLabel={formatBytes(report.supabase.storageQuotaBytes)}
                 usedValue={report.supabase.storageUsedBytes}
                 quotaValue={report.supabase.storageQuotaBytes}
+                isBytes
               />
               <ProgressRow
                 label="Edge Function Invocations"
@@ -320,6 +351,11 @@ export default function StorageUsage() {
                 quotaLabel={formatCount(report.supabase.edgeInvocationsQuota)}
                 usedValue={report.supabase.edgeInvocations}
                 quotaValue={report.supabase.edgeInvocationsQuota}
+                note={
+                  report.supabase.edgeInvocations == null && report.supabase.managementConfigured
+                    ? 'Management API không trả về số liệu invocations cho project này'
+                    : undefined
+                }
               />
               <ProgressRow
                 label="Egress"
@@ -327,6 +363,12 @@ export default function StorageUsage() {
                 quotaLabel={formatBytes(report.supabase.egressQuotaBytes)}
                 usedValue={report.supabase.egressBytes}
                 quotaValue={report.supabase.egressQuotaBytes}
+                isBytes
+                note={
+                  report.supabase.egressBytes == null && report.supabase.managementConfigured
+                    ? 'Supabase Management API v1 chưa hỗ trợ đọc Egress công khai'
+                    : undefined
+                }
               />
               <ProgressRow
                 label="Cached Egress"
@@ -334,6 +376,12 @@ export default function StorageUsage() {
                 quotaLabel={formatBytes(report.supabase.cachedEgressQuotaBytes)}
                 usedValue={report.supabase.cachedEgressBytes}
                 quotaValue={report.supabase.cachedEgressQuotaBytes}
+                isBytes
+                note={
+                  report.supabase.cachedEgressBytes == null && report.supabase.managementConfigured
+                    ? 'Supabase Management API v1 chưa hỗ trợ đọc Cached Egress công khai'
+                    : undefined
+                }
               />
             </div>
 
@@ -382,7 +430,7 @@ export default function StorageUsage() {
                   <h2 className="text-sm font-bold text-slate-900">Cloudflare R2 Object Storage</h2>
                   <p className="text-[11px] text-slate-500">
                     Gói: <strong>Standard (Free Tier 10 GB-month)</strong>
-                    {report.cloudflareR2.billingPeriodStart && ` · Kỳ: ${report.cloudflareR2.billingPeriodStart} → ${report.cloudflareR2.billingPeriodEnd}`}
+                    {report.cloudflareR2.billingPeriodStart && ` · Kỳ UTC: ${report.cloudflareR2.billingPeriodStart} → ${report.cloudflareR2.billingPeriodEnd}`}
                   </p>
                 </div>
               </div>
@@ -399,6 +447,12 @@ export default function StorageUsage() {
                   <code className="rounded bg-white px-1 py-0.5 font-mono">CLOUDFLARE_API_TOKEN</code> (quyền đọc{' '}
                   <strong>Workers R2 Storage:Read</strong> & <strong>Account Analytics:Read</strong>) vào Supabase Secrets.
                 </div>
+              </div>
+            )}
+
+            {report.cloudflareR2.error && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+                <strong>Chi tiết truy vấn R2 GraphQL/API:</strong> {report.cloudflareR2.error}
               </div>
             )}
 
@@ -459,7 +513,8 @@ export default function StorageUsage() {
                       <th className="px-3 py-2 font-semibold">Bucket / Mục đích</th>
                       <th className="px-3 py-2 text-right font-semibold">Objects</th>
                       <th className="px-3 py-2 text-right font-semibold">Dung lượng</th>
-                      <th className="px-3 py-2 text-right font-semibold">GB-month</th>
+                      <th className="px-3 py-2 text-right font-semibold">GB-mo</th>
+                      <th className="px-3 py-2 text-right font-semibold">Class A / B</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -473,6 +528,11 @@ export default function StorageUsage() {
                         <td className="px-3 py-2 text-right font-semibold text-slate-900">{formatBytes(b.currentBytes)}</td>
                         <td className="px-3 py-2 text-right text-slate-600">
                           {b.gbMonth != null ? `${b.gbMonth.toFixed(3)}` : 'Chưa có dữ liệu'}
+                        </td>
+                        <td className="px-3 py-2 text-right text-slate-600">
+                          {b.classAOps != null && b.classBOps != null
+                            ? `${formatCount(b.classAOps)} / ${formatCount(b.classBOps)}`
+                            : 'Chưa có dữ liệu'}
                         </td>
                       </tr>
                     ))}
