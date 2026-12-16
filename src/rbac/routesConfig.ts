@@ -155,11 +155,21 @@ const PROTECTED_ROUTES: RouteConfig[] = [
     requiredPermissions: ['pricelist:read'],
   },
 
+  // Storage & Usage routes (Admin only)
+  {
+    path: '/luu-tru',
+    label: 'Lưu trữ',
+    component: 'StorageUsage',
+    layout: 'main',
+    allowedRoles: ['admin'],
+    requiredPermissions: ['settings:read'],
+  },
+
   // Settings routes (Admin only)
-  { 
-    path: '/cai-dat', 
-    label: 'Cài đặt', 
-    component: 'Settings', 
+  {
+    path: '/cai-dat',
+    label: 'Cài đặt',
+    component: 'Settings',
     layout: 'main',
     allowedRoles: ['admin'],
     requiredPermissions: ['settings:read'],

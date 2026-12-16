@@ -1,6 +1,6 @@
 // ====== SIDEBAR CONFIGURATION BY ROLE ======
 
-import { Home, Car, DollarSign, CheckSquare, MapPin, Clock, Users, Settings, User, Archive, Globe2, UserSearch } from 'lucide-react'
+import { Home, Car, DollarSign, CheckSquare, MapPin, Clock, Users, Database, User, Archive, Globe2, UserSearch } from 'lucide-react'
 import { UserRole } from './roles'
 
 export interface MenuItem {
@@ -32,7 +32,7 @@ export const SIDEBAR_CONFIG: Record<UserRole, SidebarConfig> = {
       { key: 'employees', label: 'Nhân viên', icon: <Users size={18} />, path: '/nhan-vien' },
     ],
     bottom: [
-      { key: 'settings', label: 'Cài đặt', icon: <Settings size={18} />, path: '/cai-dat' },
+      { key: 'storage', label: 'Lưu trữ', icon: <Database size={18} />, path: '/luu-tru' },
     ],
   },
 

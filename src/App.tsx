@@ -11,7 +11,8 @@ import VehicleList from './pages/VehicleList'
 import PriceList from './pages/PriceList'
 import SoldVehicles from './pages/SoldVehicles'
 import VehicleDetail from './pages/VehicleDetail'
-import PreWeb from './pages/PreWeb'
+const PreWeb = lazy(() => import('./pages/PreWeb'))
+const StorageUsage = lazy(() => import('./pages/StorageUsage'))
 import PartnerPortal from './pages/PartnerPortal'
 import PartnerAcceptInvite from './pages/PartnerAcceptInvite'
 import PartnerLogin from './pages/PartnerLogin'
@@ -277,6 +278,18 @@ export default function App() {
           <RoleGuard allowedRoles={['admin']}>
             <MainLayout>
               <SoldVehicles />
+            </MainLayout>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/luu-tru"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <MainLayout>
+              <Suspense fallback={<AppSkeleton />}>
+                <StorageUsage />
+              </Suspense>
             </MainLayout>
           </RoleGuard>
         }
