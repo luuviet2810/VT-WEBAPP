@@ -82,11 +82,11 @@ export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
     otherModels: ['QM6', 'XM3'],
   },
   {
-    id: 'ssangyong_kgm',
-    label: 'SSANGYONG / KGM',
-    shortLabel: 'KGM',
+    id: 'bmw',
+    label: 'BMW',
     popular: true,
-    models: ['Tivoli', 'Korando', 'Rexton', 'Torres', 'Actyon'],
+    models: ['3 Series', '5 Series', '7 Series', 'X3', 'X5', 'X6'],
+    otherModels: ['X1'],
   },
   {
     id: 'genesis',
@@ -102,11 +102,11 @@ export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
     models: ['A-Class', 'C-Class', 'E-Class', 'S-Class', 'GLA', 'GLC', 'GLE'],
   },
   {
-    id: 'bmw',
-    label: 'BMW',
+    id: 'ssangyong_kgm',
+    label: 'SSANGYONG / KGM',
+    shortLabel: 'KGM',
     popular: false,
-    models: ['3 Series', '5 Series', '7 Series', 'X3', 'X5', 'X6'],
-    otherModels: ['X1'],
+    models: ['Tivoli', 'Korando', 'Rexton', 'Torres', 'Actyon'],
   },
   {
     id: 'audi',
