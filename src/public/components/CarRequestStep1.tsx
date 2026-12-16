@@ -99,6 +99,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
   const [otherModelExpanded, setOtherModelExpanded] = useState(
     () => value.otherModel.trim().length > 0,
   )
+  const [expandedOtherByBrand, setExpandedOtherByBrand] = useState<Record<string, boolean>>({})
   const [modelSearch, setModelSearch] = useState('')
   const [downPaymentText, setDownPaymentText] = useState(() =>
     value.downPaymentKrw != null ? KRW_NUMBER_FORMATTER.format(value.downPaymentKrw) : '',
@@ -118,7 +119,11 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
   )
 
   const totalAvailableModels = useMemo(
-    () => selectedCatalogBrands.reduce((sum, b) => sum + b.models.length, 0),
+    () =>
+      selectedCatalogBrands.reduce(
+        (sum, b) => sum + b.models.length + (b.otherModels?.length ?? 0),
+        0,
+      ),
     [selectedCatalogBrands],
   )
 
@@ -430,18 +435,32 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                   const filteredModels = queryNorm
                     ? brand.models.filter((m) => m.toLowerCase().includes(queryNorm))
                     : brand.models
+                  const brandOtherModels = brand.otherModels ?? []
+                  const filteredOtherModels = queryNorm
+                    ? brandOtherModels.filter((m) => m.toLowerCase().includes(queryNorm))
+                    : brandOtherModels
+                  const selectedOtherCount = brandOtherModels.filter((m) =>
+                    value.models.includes(makeModelKey(brand.id, m)),
+                  ).length
+                  const isBrandOtherExpanded =
+                    Boolean(expandedOtherByBrand[brand.id]) ||
+                    (queryNorm.length > 0 && filteredOtherModels.length > 0)
+                  const isBrandOtherSelected =
+                    selectedOtherCount > 0 ||
+                    value.otherModel.trim().length > 0 ||
+                    value.models.includes('other')
 
                   return (
                     <div key={brand.id} data-testid={`model-group-${brand.id}`}>
                       <div className="mb-1.5 text-[13px] font-bold uppercase tracking-wide text-[#3B5575]">
                         {BRAND_BY_ID[brand.id]?.label}
                       </div>
-                      {filteredModels.length === 0 ? (
+                      {filteredModels.length === 0 && filteredOtherModels.length === 0 ? (
                         <div className="rounded-xl bg-white/80 px-3 py-2 text-[14px] text-slate-400">
                           Không có dòng xe nào khớp &ldquo;{modelSearch}&rdquo;.
                         </div>
-                      ) : (
-                        <div className="grid grid-cols-3 gap-2">
+                      ) : filteredModels.length > 0 ? (
+                        <div className="grid grid-cols-3 auto-rows-fr gap-2">
                           {filteredModels.map((modelName) => {
                             const key = makeModelKey(brand.id, modelName)
                             return (
@@ -455,6 +474,86 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                             )
                           })}
                         </div>
+                      ) : null}
+
+                      {/* Cuối mỗi hãng có 2 nút bằng nhau: Dòng xe khác | Không quan trọng */}
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <SelectionTile
+                          testId={`model-other-${brand.id}`}
+                          label="Dòng xe khác"
+                          expanded={isBrandOtherExpanded}
+                          selected={isBrandOtherSelected}
+                          badgeText={
+                            !isBrandOtherExpanded && selectedOtherCount > 0
+                              ? String(selectedOtherCount)
+                              : null
+                          }
+                          trailingIcon={
+                            <ChevronDown
+                              size={17}
+                              className={`transition-transform duration-200 ${isBrandOtherExpanded ? 'rotate-180' : ''}`}
+                            />
+                          }
+                          onSelect={() =>
+                            setExpandedOtherByBrand((prev) => ({
+                              ...prev,
+                              [brand.id]: !prev[brand.id],
+                            }))
+                          }
+                        />
+                        <SelectionTile
+                          testId={`model-any-${brand.id}`}
+                          label="Không quan trọng"
+                          selected={value.models.includes('any')}
+                          onSelect={() => handleToggleModel('any')}
+                        />
+                      </div>
+
+                      {isBrandOtherExpanded && (
+                        <div
+                          data-testid={`other-models-panel-${brand.id}`}
+                          className="mt-2 animate-fade-in space-y-3 rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
+                        >
+                          {filteredOtherModels.length > 0 && (
+                            <div className="grid grid-cols-3 auto-rows-fr gap-2">
+                              {filteredOtherModels.map((modelName) => {
+                                const key = makeModelKey(brand.id, modelName)
+                                return (
+                                  <SelectionTile
+                                    key={key}
+                                    testId={`model-${brand.id}-${modelName}`}
+                                    label={modelName}
+                                    selected={value.models.includes(key)}
+                                    onSelect={() => handleToggleModel(key)}
+                                  />
+                                )
+                              })}
+                            </div>
+                          )}
+
+                          <div>
+                            <label
+                              htmlFor={`other-model-input-${brand.id}`}
+                              className="block text-[15px] font-semibold text-[#0F2744]"
+                            >
+                              Nhập dòng xe bạn mong muốn
+                            </label>
+                            <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+                              Sai chính tả không sao đâu nha!
+                            </p>
+                            <input
+                              id={`other-model-input-${brand.id}`}
+                              data-testid="other-model-input"
+                              type="text"
+                              value={value.otherModel}
+                              maxLength={100}
+                              placeholder="Ví dụ: Stargazer, Odyssey..."
+                              onChange={(e) => handleOtherModelInputChange(e.target.value)}
+                              onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
+                              className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                            />
+                          </div>
+                        </div>
                       )}
                     </div>
                   )
@@ -463,55 +562,59 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
             </div>
           )}
 
-          {/* Hàng gồm Dòng xe khác ⌄ | Không quan trọng */}
-          <div className="grid grid-cols-2 gap-2">
-            <SelectionTile
-              testId="model-other"
-              label="Dòng xe khác"
-              expanded={otherModelExpanded}
-              selected={value.otherModel.trim().length > 0 || value.models.includes('other')}
-              trailingIcon={
-                <ChevronDown
-                  size={17}
-                  className={`transition-transform duration-200 ${otherModelExpanded ? 'rotate-180' : ''}`}
+          {selectedCatalogBrands.length === 0 && (
+            <>
+              {/* Hàng gồm Dòng xe khác ⌄ | Không quan trọng */}
+              <div className="grid grid-cols-2 gap-2">
+                <SelectionTile
+                  testId="model-other"
+                  label="Dòng xe khác"
+                  expanded={otherModelExpanded}
+                  selected={value.otherModel.trim().length > 0 || value.models.includes('other')}
+                  trailingIcon={
+                    <ChevronDown
+                      size={17}
+                      className={`transition-transform duration-200 ${otherModelExpanded ? 'rotate-180' : ''}`}
+                    />
+                  }
+                  onSelect={() => setOtherModelExpanded((prev) => !prev)}
                 />
-              }
-              onSelect={() => setOtherModelExpanded((prev) => !prev)}
-            />
-            <SelectionTile
-              testId="model-any"
-              label="Không quan trọng"
-              selected={value.models.includes('any')}
-              onSelect={() => handleToggleModel('any')}
-            />
-          </div>
+                <SelectionTile
+                  testId="model-any"
+                  label="Không quan trọng"
+                  selected={value.models.includes('any')}
+                  onSelect={() => handleToggleModel('any')}
+                />
+              </div>
 
-          {otherModelExpanded && (
-            <div
-              data-testid="other-models-panel"
-              className="animate-fade-in rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
-            >
-              <label
-                htmlFor="other-model-input"
-                className="block text-[15px] font-semibold text-[#0F2744]"
-              >
-                Nhập dòng xe bạn mong muốn
-              </label>
-              <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
-                Sai chính tả không sao đâu nha!
-              </p>
-              <input
-                id="other-model-input"
-                data-testid="other-model-input"
-                type="text"
-                value={value.otherModel}
-                maxLength={100}
-                placeholder="Ví dụ: Stargazer, Odyssey..."
-                onChange={(e) => handleOtherModelInputChange(e.target.value)}
-                onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-                className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
-              />
-            </div>
+              {otherModelExpanded && (
+                <div
+                  data-testid="other-models-panel"
+                  className="animate-fade-in rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
+                >
+                  <label
+                    htmlFor="other-model-input"
+                    className="block text-[15px] font-semibold text-[#0F2744]"
+                  >
+                    Nhập dòng xe bạn mong muốn
+                  </label>
+                  <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+                    Sai chính tả không sao đâu nha!
+                  </p>
+                  <input
+                    id="other-model-input"
+                    data-testid="other-model-input"
+                    type="text"
+                    value={value.otherModel}
+                    maxLength={100}
+                    placeholder="Ví dụ: Stargazer, Odyssey..."
+                    onChange={(e) => handleOtherModelInputChange(e.target.value)}
+                    onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
+                    className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       </QuestionCard>

@@ -27,11 +27,12 @@ export interface BrandConfigItem {
   shortLabel?: string
   popular: boolean
   models: string[]
+  otherModels?: string[]
 }
 
 /**
  * Cấu hình hãng xe và dòng xe dùng chung (Section 8.2, 8.3 & GĐ 1.1 Mục 4).
- * Thứ tự dòng xe giữ nguyên theo danh sách nghiệp vụ VT AUTO.
+ * Thứ tự dòng xe giữ nguyên theo danh sách nghiệp vụ VT AUTO (không sắp xếp alphabet).
  */
 export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
   {
@@ -39,52 +40,46 @@ export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
     label: 'KIA',
     popular: true,
     models: [
-      'Morning',
-      'Ray',
+      'Carnival',
       'K3',
       'K5',
       'K7',
-      'K8',
-      'K9',
-      'Sportage',
+      'Morning',
       'Sorento',
-      'Carnival',
+      'Sportage',
+      'Ray',
       'Seltos',
-      'Niro',
-      'Mohave',
     ],
+    otherModels: ['K8', 'K9', 'Niro', 'Mohave'],
   },
   {
     id: 'hyundai',
     label: 'HYUNDAI',
     popular: true,
     models: [
-      'Avante',
-      'Sonata',
       'Grandeur',
-      'Accent',
-      'Tucson',
+      'Sonata',
       'Santa Fe',
-      'Palisade',
-      'Kona',
-      'Casper',
+      'Tucson',
+      'Avante',
       'Starex',
-      'Staria',
-      'Venue',
     ],
+    otherModels: ['Accent', 'Palisade', 'Kona', 'Casper', 'Staria', 'Venue'],
   },
   {
     id: 'chevrolet',
     label: 'CHEVROLET',
     popular: true,
-    models: ['Spark', 'Cruze', 'Malibu', 'Trax', 'Orlando', 'Impala', 'Trailblazer'],
+    models: ['Cruze', 'Malibu', 'Orlando'],
+    otherModels: ['Spark', 'Trax', 'Impala', 'Trailblazer'],
   },
   {
     id: 'samsung_renault',
     label: 'SAMSUNG / RENAULT',
     shortLabel: 'SAMSUNG',
     popular: true,
-    models: ['SM3', 'SM5', 'SM6', 'SM7', 'QM3', 'QM5', 'QM6', 'XM3'],
+    models: ['SM3', 'SM5', 'SM6', 'SM7', 'QM3', 'QM5'],
+    otherModels: ['QM6', 'XM3'],
   },
   {
     id: 'ssangyong_kgm',
@@ -97,7 +92,7 @@ export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
     id: 'genesis',
     label: 'GENESIS',
     popular: true,
-    models: ['G70', 'G80', 'G90', 'GV70', 'GV80'],
+    models: ['G70', 'G80', 'G90', 'GV70', 'GV80', 'GV90'],
   },
   {
     id: 'mercedes',
@@ -110,7 +105,8 @@ export const CAR_BRAND_CATALOG: BrandConfigItem[] = [
     id: 'bmw',
     label: 'BMW',
     popular: false,
-    models: ['3 Series', '5 Series', '7 Series', 'X1', 'X3', 'X5'],
+    models: ['3 Series', '5 Series', '7 Series', 'X3', 'X5', 'X6'],
+    otherModels: ['X1'],
   },
   {
     id: 'audi',
