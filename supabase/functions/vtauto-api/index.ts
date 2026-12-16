@@ -1736,7 +1736,7 @@ async function authenticateJwt(req, res, next) {
   }
   try {
     const userRes = await query(
-      `SELECT id, name, email, role, status, disabled, phone, avatar
+      `SELECT id, name, email, role, status, disabled, phone, avatar, password_changed_at
        FROM users
        WHERE id = $1
        LIMIT 1;`,
@@ -1762,6 +1762,13 @@ async function authenticateJwt(req, res, next) {
         ok: false,
         error: "account_inactive",
         message: "T\xE0i kho\u1EA3n ch\u01B0a \u0111\u01B0\u1EE3c ph\xEA duy\u1EC7t ho\u1EB7c \u0111\xE3 b\u1ECB t\u1EEB ch\u1ED1i."
+      });
+    }
+    if (liveUser.password_changed_at && typeof decoded.iat === "number" && decoded.iat * 1e3 < new Date(liveUser.password_changed_at).getTime()) {
+      return res.status(401).json({
+        ok: false,
+        error: "token_expired",
+        message: "Phi\xEAn \u0111\u0103ng nh\u1EADp \u0111\xE3 h\u1EBFt h\u1EA1n do m\u1EADt kh\u1EA9u v\u1EEBa \u0111\u01B0\u1EE3c thay \u0111\u1ED5i. Vui l\xF2ng \u0111\u0103ng nh\u1EADp l\u1EA1i."
       });
     }
     req.user = {
@@ -10320,7 +10327,7 @@ var vehicleRequests_routes_default = router15;
 
 // gara-bot-server/src/routes/branding.routes.ts
 import { Router as Router16 } from "npm:express@4.21.2";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { z as z7 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/utils/siteActivityLog.ts
@@ -10393,7 +10400,8 @@ function buildSiteChangeEntries(previous, next, fields, options) {
 
 // gara-bot-server/src/routes/branding.routes.ts
 var router16 = Router16();
-var INVITE_TTL_HOURS = 72;
+var ACTIVATION_OTP_TTL_HOURS = 24;
+var RESET_OTP_TTL_MINUTES = 15;
 var siteBaseShape = {
   brand_key: z7.string().trim().min(1).max(120),
   origin: z7.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
@@ -10411,7 +10419,8 @@ var siteUpdateSchema = z7.object({
   ...concurrencyMetadataSchema.shape
 }).strict().refine(validateSiteLifecycle);
 var inviteSchema = z7.object({
-  email: z7.string().trim().email().max(200)
+  email: z7.string().trim().email().max(200),
+  purpose: z7.enum(["activation", "password_reset"]).optional()
 }).strict();
 function hashToken(rawToken) {
   return createHash("sha256").update(rawToken).digest("hex");
@@ -10419,8 +10428,11 @@ function hashToken(rawToken) {
 function generateInvitePin() {
   return String(randomInt(1e5, 1e6));
 }
-function hashInvitePin(pin, tokenHash) {
-  return createHash("sha256").update(`${pin}:${tokenHash}`).digest("hex");
+function hashOtp(siteId, email, purpose, otp) {
+  return createHmac("sha256", config.jwt.secret).update(`${siteId}:${email.toLowerCase()}:${purpose}:${otp}`).digest("hex");
+}
+function isPrimarySiteRow(row) {
+  return row.brand_key === "vtauto" || row.branding?.isPrimaryVtAuto === true;
 }
 async function logSiteActivity(siteId, actorUserId, actorEmail, action, details = {}) {
   await query(
@@ -10570,7 +10582,7 @@ router16.get("/sites/:id/managers", async (req, res, next) => {
     );
     const [invitations, members, activityLogs] = await Promise.all([
       query(
-        `SELECT id, site_id, email, status, expires_at, accepted_at, revoked_at, created_at
+        `SELECT id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, accepted_at, revoked_at, created_at
          FROM public.white_label_invitations
          WHERE site_id = $1
          ORDER BY created_at DESC
@@ -10613,11 +10625,22 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
   const parsed = inviteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ ok: false, error: "invalid_email" });
   const email = parsed.data.email.toLowerCase();
+  const purpose = parsed.data.purpose || "activation";
   try {
-    const siteCheck = await query("SELECT id, name FROM public.white_label_sites WHERE id = $1", [req.params.id]);
+    const siteCheck = await query(
+      "SELECT id, name, brand_key, branding FROM public.white_label_sites WHERE id = $1",
+      [req.params.id]
+    );
     if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    if (isPrimarySiteRow(siteCheck.rows[0])) {
+      return res.status(403).json({
+        ok: false,
+        error: "primary_site_forbidden",
+        message: "Kh\xF4ng m\u1EDF \u0111\u0103ng k\xFD ho\u1EB7c c\u1EA5p OTP Partner cho Web ch\xEDnh VT AUTO."
+      });
+    }
     const existingUserRes = await query(
-      "SELECT role, disabled FROM public.users WHERE lower(email) = $1 LIMIT 1",
+      "SELECT id, role, disabled FROM public.users WHERE lower(email) = $1 LIMIT 1",
       [email]
     );
     const existingUser = existingUserRes.rows[0] || null;
@@ -10628,36 +10651,61 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
         message: "T\xE0i kho\u1EA3n n\xE0y \u0111ang b\u1ECB v\xF4 hi\u1EC7u h\xF3a."
       });
     }
+    if (purpose === "password_reset") {
+      if (!existingUser) {
+        return res.status(404).json({
+          ok: false,
+          error: "user_not_found",
+          message: "Email n\xE0y ch\u01B0a c\xF3 t\xE0i kho\u1EA3n ho\u1EA1t \u0111\u1ED9ng tr\xEAn h\u1EC7 th\u1ED1ng."
+        });
+      }
+      const memberRes = await query(
+        `SELECT id FROM public.white_label_site_members
+         WHERE site_id = $1 AND user_id = $2 AND revoked_at IS NULL
+         LIMIT 1`,
+        [req.params.id, existingUser.id]
+      );
+      if (!memberRes.rows.length) {
+        return res.status(403).json({
+          ok: false,
+          error: "not_site_member",
+          message: "T\xE0i kho\u1EA3n n\xE0y kh\xF4ng c\xF3 quy\u1EC1n qu\u1EA3n l\xFD website n\xE0y."
+        });
+      }
+    }
     await query(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
-      [req.params.id, email]
+       WHERE site_id = $1 AND lower(email) = $2 AND COALESCE(purpose, 'activation') = $3 AND status = 'pending'`,
+      [req.params.id, email, purpose]
     );
     const rawToken = randomBytes(32).toString("hex");
     const tokenHash = hashToken(rawToken);
-    const invitePin = generateInvitePin();
-    const pinHash = hashInvitePin(invitePin, tokenHash);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1e3).toISOString();
+    const otp = generateInvitePin();
+    const pinHash = hashOtp(req.params.id, email, purpose, otp);
+    const ttlMs = purpose === "password_reset" ? RESET_OTP_TTL_MINUTES * 60 * 1e3 : ACTIVATION_OTP_TTL_HOURS * 3600 * 1e3;
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString();
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
-       RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null]
+      `INSERT INTO public.white_label_invitations (site_id, email, purpose, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, 0, 'pending', $6, $7)
+       RETURNING id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, created_at`,
+      [req.params.id, email, purpose, tokenHash, pinHash, expiresAt, req.user?.id || null]
     );
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_created", {
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, purpose === "password_reset" ? "reset_otp_created" : "activation_otp_created", {
       email,
+      purpose,
       targetRole: existingUser?.role || "partner",
       existingAccount: Boolean(existingUser)
     });
-    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        invitePin
+        otp,
+        invitePin: otp,
+        purpose,
+        expiresAt
       }
     });
   } catch (err) {
@@ -10670,7 +10718,7 @@ router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, ne
   }
   try {
     const existing = await query(
-      `SELECT i.id, i.email, i.status, s.name AS site_name
+      `SELECT i.id, i.email, COALESCE(i.purpose, 'activation') AS purpose, i.status, s.name AS site_name
        FROM public.white_label_invitations i
        JOIN public.white_label_sites s ON s.id = i.site_id
        WHERE i.id = $1 AND i.site_id = $2
@@ -10678,38 +10726,41 @@ router16.post("/sites/:id/invitations/:invitationId/resend", async (req, res, ne
       [req.params.invitationId, req.params.id]
     );
     if (!existing.rows.length) {
-      return res.status(404).json({ ok: false, error: "invitation_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y l\u1EDDi m\u1EDDi n\xE0y." });
+      return res.status(404).json({ ok: false, error: "invitation_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y m\xE3 OTP n\xE0y." });
     }
     if (existing.rows[0].status === "accepted") {
-      return res.status(409).json({ ok: false, error: "invitation_already_accepted", message: "L\u1EDDi m\u1EDDi n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c \u0111\u1ED1i t\xE1c ch\u1EA5p nh\u1EADn." });
+      return res.status(409).json({ ok: false, error: "invitation_already_accepted", message: "M\xE3 OTP n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng." });
     }
-    const email = existing.rows[0].email;
+    const email = existing.rows[0].email.toLowerCase();
+    const purpose = existing.rows[0].purpose === "password_reset" ? "password_reset" : "activation";
     await query(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
-      [req.params.id, email.toLowerCase()]
+       WHERE site_id = $1 AND lower(email) = $2 AND COALESCE(purpose, 'activation') = $3 AND status = 'pending'`,
+      [req.params.id, email, purpose]
     );
     const rawToken = randomBytes(32).toString("hex");
     const tokenHash = hashToken(rawToken);
-    const invitePin = generateInvitePin();
-    const pinHash = hashInvitePin(invitePin, tokenHash);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1e3).toISOString();
+    const otp = generateInvitePin();
+    const pinHash = hashOtp(req.params.id, email, purpose, otp);
+    const ttlMs = purpose === "password_reset" ? RESET_OTP_TTL_MINUTES * 60 * 1e3 : ACTIVATION_OTP_TTL_HOURS * 3600 * 1e3;
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString();
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
-       RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null]
+      `INSERT INTO public.white_label_invitations (site_id, email, purpose, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, 0, 'pending', $6, $7)
+       RETURNING id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, created_at`,
+      [req.params.id, email, purpose, tokenHash, pinHash, expiresAt, req.user?.id || null]
     );
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "invitation_resent", { email });
-    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "otp_regenerated", { email, purpose });
     res.setHeader("Cache-Control", "no-store");
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        invitePin
+        otp,
+        invitePin: otp,
+        purpose,
+        expiresAt
       }
     });
   } catch (err) {
@@ -11435,13 +11486,13 @@ var branding_assets_routes_default = createBrandingAssetsRouter({
 
 // gara-bot-server/src/routes/preview.routes.ts
 import { Router as Router18 } from "npm:express@4.21.2";
-import { createHmac } from "node:crypto";
+import { createHmac as createHmac2 } from "node:crypto";
 import jwt4 from "npm:jsonwebtoken@9.0.2";
 var router17 = Router18();
 var expiresIn = 900;
 function previewSecret() {
   const secret = config.jwt.secret;
-  return secret ? createHmac("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 router17.use((_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
@@ -11513,7 +11564,7 @@ var preview_routes_default = router17;
 
 // gara-bot-server/src/routes/partner.routes.ts
 import { Buffer as Buffer3 } from "node:buffer";
-import { createHash as createHash2, createHmac as createHmac2, randomUUID as randomUUID3, timingSafeEqual } from "node:crypto";
+import { createHash as createHash2, createHmac as createHmac3, randomUUID as randomUUID3, timingSafeEqual } from "node:crypto";
 import { Router as Router19 } from "npm:express@4.21.2";
 import bcrypt2 from "npm:bcryptjs@3.0.3";
 import jwt5 from "npm:jsonwebtoken@9.0.2";
@@ -11605,18 +11656,18 @@ var acceptInviteSchema = z9.object({
 function hashToken2(rawToken) {
   return createHash2("sha256").update(rawToken).digest("hex");
 }
-function hashInvitePin2(pin, tokenHash) {
+function hashInvitePin(pin, tokenHash) {
   return createHash2("sha256").update(`${pin}:${tokenHash}`).digest("hex");
 }
 function verifyInvitePin(pin, tokenHash, expectedPinHash) {
-  const actual = Buffer3.from(hashInvitePin2(pin, tokenHash), "hex");
+  const actual = Buffer3.from(hashInvitePin(pin, tokenHash), "hex");
   const expected = Buffer3.from(expectedPinHash, "hex");
   if (actual.length !== expected.length) return false;
   return timingSafeEqual(actual, expected);
 }
 function previewSecret2() {
   const secret = config.jwt.secret;
-  return secret ? createHmac2("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
+  return secret ? createHmac3("sha256", secret).update("white-label-preview-v1").digest("hex") : null;
 }
 async function logActivity2(siteId, actorUserId, actorEmail, action, details = {}) {
   await query(
@@ -11866,6 +11917,333 @@ router18.post("/invitations/accept", async (req, res, next) => {
         token: jwtToken,
         user: { id: userId, name: displayName, email: normalizedEmail, role: userRole, status: userStatus }
       }
+    });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+var partnerAuthAttempts = /* @__PURE__ */ new Map();
+function checkPartnerAuthRateLimit(req, email) {
+  const now = Date.now();
+  const ip = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.ip || "unknown";
+  const key = `${ip}:${email.toLowerCase()}`;
+  const entry = partnerAuthAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    partnerAuthAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1e3 });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= 10;
+}
+function hashOtp2(siteId, email, purpose, otp) {
+  return createHmac3("sha256", config.jwt.secret).update(`${siteId}:${email.toLowerCase()}:${purpose}:${otp}`).digest("hex");
+}
+function verifyOtpHash(siteId, email, purpose, otp, storedHash) {
+  const expected = hashOtp2(siteId, email, purpose, otp);
+  const a = Buffer3.from(expected, "hex");
+  const b = Buffer3.from(storedHash, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+async function resolvePartnerSiteFromRequest(req) {
+  const rawOrigin = typeof req.body?.origin === "string" && req.body.origin || req.get("origin") || req.get("referer") || "";
+  const candidates = originCandidates(rawOrigin);
+  if (!candidates.length) return null;
+  for (const c of candidates) {
+    if (isReservedPrimaryOrigin(c)) return null;
+  }
+  let site = null;
+  for (const c of candidates) {
+    site = await findEnabledSite(c);
+    if (site) break;
+  }
+  if (!site) return null;
+  if (site.brand_key === "vtauto" || site.branding?.isPrimaryVtAuto === true) {
+    return null;
+  }
+  return site;
+}
+var partnerRegisterSchema = z9.object({
+  name: z9.string().trim().min(1).max(120),
+  email: z9.string().trim().email().max(200),
+  otp: z9.string().trim().regex(/^\d{6}$/),
+  password: z9.string().min(1).max(200),
+  origin: z9.string().max(500).optional()
+}).strict();
+router18.post("/auth/register", async (req, res, next) => {
+  const parsed = partnerRegisterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_request",
+      message: "Vui l\xF2ng nh\u1EADp \u0111\u1EA7y \u0111\u1EE7 H\u1ECD t\xEAn, Email, m\xE3 OTP 6 ch\u1EEF s\u1ED1 v\xE0 M\u1EADt kh\u1EA9u."
+    });
+  }
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  if (!checkPartnerAuthRateLimit(req, normalizedEmail)) {
+    return res.status(429).json({
+      ok: false,
+      error: "rate_limited",
+      message: "Thao t\xE1c qu\xE1 nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau 15 ph\xFAt."
+    });
+  }
+  const site = await resolvePartnerSiteFromRequest(req);
+  if (!site) {
+    return res.status(403).json({
+      ok: false,
+      error: "invalid_site_origin",
+      message: "T\xEAn mi\u1EC1n n\xE0y kh\xF4ng h\u1ED7 tr\u1EE3 \u0111\u0103ng k\xFD t\xE0i kho\u1EA3n \u0111\u1ED1i t\xE1c."
+    });
+  }
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const lockedOtp = await client.query(
+      `SELECT id, pin_hash, COALESCE(pin_attempts, 0) AS pin_attempts
+       FROM public.white_label_invitations
+       WHERE site_id = $1
+         AND lower(email) = $2
+         AND COALESCE(purpose, 'activation') = 'activation'
+         AND status = 'pending'
+         AND expires_at > now()
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [site.id, normalizedEmail]
+    );
+    if (!lockedOtp.rows.length || !lockedOtp.rows[0].pin_hash) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        ok: false,
+        error: "otp_invalid_or_expired",
+        message: "Email ch\u01B0a \u0111\u01B0\u1EE3c c\u1EA5p quy\u1EC1n ho\u1EB7c m\xE3 OTP k\xEDch ho\u1EA1t kh\xF4ng h\u1EE3p l\u1EC7 / \u0111\xE3 h\u1EBFt h\u1EA1n."
+      });
+    }
+    const otpRow = lockedOtp.rows[0];
+    if (!verifyOtpHash(String(site.id), normalizedEmail, "activation", parsed.data.otp, otpRow.pin_hash)) {
+      const nextAttempts = Number(otpRow.pin_attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        await client.query(
+          `UPDATE public.white_label_invitations SET pin_attempts = $1, status = 'revoked', revoked_at = now() WHERE id = $2`,
+          [nextAttempts, otpRow.id]
+        );
+        await client.query("COMMIT");
+        return res.status(401).json({
+          ok: false,
+          error: "invalid_otp",
+          message: "M\xE3 OTP kh\xF4ng \u0111\xFAng. M\xE3 OTP \u0111\xE3 b\u1ECB v\xF4 hi\u1EC7u h\xF3a do nh\u1EADp sai qu\xE1 5 l\u1EA7n."
+        });
+      }
+      await client.query(`UPDATE public.white_label_invitations SET pin_attempts = $1 WHERE id = $2`, [nextAttempts, otpRow.id]);
+      await client.query("COMMIT");
+      return res.status(401).json({
+        ok: false,
+        error: "invalid_otp",
+        message: `M\xE3 OTP kh\xF4ng \u0111\xFAng. C\xF2n ${5 - nextAttempts} l\u1EA7n th\u1EED.`
+      });
+    }
+    const existingUser = await client.query(
+      "SELECT id, role, name, status, disabled, password_hash FROM public.users WHERE lower(email) = $1 FOR UPDATE",
+      [normalizedEmail]
+    );
+    let userId;
+    let displayName;
+    let userRole;
+    let userStatus;
+    if (existingUser.rows.length > 0) {
+      const existing = existingUser.rows[0];
+      if (existing.disabled) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ ok: false, error: "account_disabled", message: "T\xE0i kho\u1EA3n n\xE0y \u0111ang b\u1ECB v\xF4 hi\u1EC7u h\xF3a." });
+      }
+      const passwordOk = await bcrypt2.compare(parsed.data.password, existing.password_hash);
+      if (!passwordOk) {
+        await client.query("ROLLBACK");
+        return res.status(401).json({
+          ok: false,
+          error: "existing_account_password_mismatch",
+          message: "T\xE0i kho\u1EA3n \u0111\xE3 t\u1ED3n t\u1EA1i. Vui l\xF2ng nh\u1EADp \u0111\xFAng m\u1EADt kh\u1EA9u hi\u1EC7n t\u1EA1i \u0111\u1EC3 k\xEDch ho\u1EA1t quy\u1EC1n qu\u1EA3n l\xFD website n\xE0y."
+        });
+      }
+      userId = existing.id;
+      displayName = existing.name;
+      userRole = existing.role;
+      userStatus = existing.role === "partner" ? "approved" : existing.status;
+      if (existing.role === "partner") {
+        await client.query(`UPDATE public.users SET status = 'approved', disabled = false WHERE id = $1`, [userId]);
+      }
+    } else {
+      if (parsed.data.password.length < 8) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ ok: false, error: "password_too_short", message: "M\u1EADt kh\u1EA9u ph\u1EA3i c\xF3 \xEDt nh\u1EA5t 8 k\xFD t\u1EF1." });
+      }
+      const passwordHash = await bcrypt2.hash(parsed.data.password, 10);
+      displayName = parsed.data.name.trim();
+      userRole = "partner";
+      userStatus = "approved";
+      const created = await client.query(
+        `INSERT INTO public.users (id, name, email, password_hash, role, status, disabled)
+         VALUES ($1, $2, $3, $4, 'partner', 'approved', false)
+         RETURNING id`,
+        [randomUUID3(), displayName, normalizedEmail, passwordHash]
+      );
+      userId = created.rows[0].id;
+    }
+    await client.query(
+      `UPDATE public.white_label_invitations SET status = 'accepted', accepted_at = now(), accepted_by_user_id = $1 WHERE id = $2`,
+      [userId, otpRow.id]
+    );
+    await client.query(
+      `INSERT INTO public.white_label_site_members (site_id, user_id, role, status, accepted_at, revoked_at)
+       VALUES ($1, $2, 'partner_manager', 'active', now(), NULL)
+       ON CONFLICT (site_id, user_id)
+       DO UPDATE SET status = 'active', accepted_at = now(), revoked_at = NULL, updated_at = now()`,
+      [site.id, userId]
+    );
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_otp_activated', $4::jsonb)`,
+      [site.id, userId, normalizedEmail, JSON.stringify({ name: displayName, userRole, existingAccount: existingUser.rows.length > 0 })]
+    );
+    await client.query("COMMIT");
+    const jwtToken = jwt5.sign(
+      { id: userId, email: normalizedEmail, name: displayName, role: userRole },
+      config.jwt.secret,
+      { expiresIn: config.jwt.expiresIn }
+    );
+    return res.json({
+      ok: true,
+      data: {
+        token: jwtToken,
+        user: { id: userId, name: displayName, email: normalizedEmail, role: userRole, status: userStatus }
+      }
+    });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {
+    });
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+var partnerResetPasswordSchema = z9.object({
+  email: z9.string().trim().email().max(200),
+  otp: z9.string().trim().regex(/^\d{6}$/),
+  newPassword: z9.string().min(8).max(200),
+  origin: z9.string().max(500).optional()
+}).strict();
+router18.post("/auth/reset-password", async (req, res, next) => {
+  const parsed = partnerResetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_request",
+      message: "Vui l\xF2ng nh\u1EADp Email, m\xE3 OTP 6 ch\u1EEF s\u1ED1 v\xE0 m\u1EADt kh\u1EA9u m\u1EDBi t\u1ED1i thi\u1EC3u 8 k\xFD t\u1EF1."
+    });
+  }
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  if (!checkPartnerAuthRateLimit(req, normalizedEmail)) {
+    return res.status(429).json({
+      ok: false,
+      error: "rate_limited",
+      message: "Thao t\xE1c qu\xE1 nhi\u1EC1u l\u1EA7n. Vui l\xF2ng th\u1EED l\u1EA1i sau 15 ph\xFAt."
+    });
+  }
+  const site = await resolvePartnerSiteFromRequest(req);
+  if (!site) {
+    return res.status(403).json({
+      ok: false,
+      error: "invalid_site_origin",
+      message: "T\xEAn mi\u1EC1n n\xE0y kh\xF4ng h\u1ED7 tr\u1EE3 \u0111\u1EB7t l\u1EA1i m\u1EADt kh\u1EA9u \u0111\u1ED1i t\xE1c."
+    });
+  }
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query("BEGIN");
+    const lockedOtp = await client.query(
+      `SELECT id, pin_hash, COALESCE(pin_attempts, 0) AS pin_attempts
+       FROM public.white_label_invitations
+       WHERE site_id = $1
+         AND lower(email) = $2
+         AND COALESCE(purpose, 'activation') = 'password_reset'
+         AND status = 'pending'
+         AND expires_at > now()
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [site.id, normalizedEmail]
+    );
+    if (!lockedOtp.rows.length || !lockedOtp.rows[0].pin_hash) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        ok: false,
+        error: "otp_invalid_or_expired",
+        message: "M\xE3 OTP \u0111\u1EB7t l\u1EA1i m\u1EADt kh\u1EA9u kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 h\u1EBFt h\u1EA1n."
+      });
+    }
+    const otpRow = lockedOtp.rows[0];
+    if (!verifyOtpHash(String(site.id), normalizedEmail, "password_reset", parsed.data.otp, otpRow.pin_hash)) {
+      const nextAttempts = Number(otpRow.pin_attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        await client.query(
+          `UPDATE public.white_label_invitations SET pin_attempts = $1, status = 'revoked', revoked_at = now() WHERE id = $2`,
+          [nextAttempts, otpRow.id]
+        );
+        await client.query("COMMIT");
+        return res.status(401).json({
+          ok: false,
+          error: "invalid_otp",
+          message: "M\xE3 OTP kh\xF4ng \u0111\xFAng. M\xE3 OTP \u0111\xE3 b\u1ECB v\xF4 hi\u1EC7u h\xF3a do nh\u1EADp sai qu\xE1 5 l\u1EA7n."
+        });
+      }
+      await client.query(`UPDATE public.white_label_invitations SET pin_attempts = $1 WHERE id = $2`, [nextAttempts, otpRow.id]);
+      await client.query("COMMIT");
+      return res.status(401).json({
+        ok: false,
+        error: "invalid_otp",
+        message: `M\xE3 OTP kh\xF4ng \u0111\xFAng. C\xF2n ${5 - nextAttempts} l\u1EA7n th\u1EED.`
+      });
+    }
+    const userRes = await client.query(
+      `SELECT u.id, u.disabled
+       FROM public.users u
+       JOIN public.white_label_site_members m ON m.user_id = u.id
+       WHERE lower(u.email) = $1
+         AND m.site_id = $2
+         AND m.revoked_at IS NULL
+       LIMIT 1
+       FOR UPDATE OF u`,
+      [normalizedEmail, site.id]
+    );
+    if (!userRes.rows.length || userRes.rows[0].disabled) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({
+        ok: false,
+        error: "account_not_eligible",
+        message: "T\xE0i kho\u1EA3n kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c \u0111\xE3 b\u1ECB thu h\u1ED3i quy\u1EC1n qu\u1EA3n l\xFD website n\xE0y."
+      });
+    }
+    const newHash = await bcrypt2.hash(parsed.data.newPassword, 10);
+    await client.query(
+      `UPDATE public.users SET password_hash = $1, password_changed_at = now() WHERE id = $2`,
+      [newHash, userRes.rows[0].id]
+    );
+    await client.query(
+      `UPDATE public.white_label_invitations SET status = 'accepted', accepted_at = now(), accepted_by_user_id = $1 WHERE id = $2`,
+      [userRes.rows[0].id, otpRow.id]
+    );
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_password_reset', '{}'::jsonb)`,
+      [site.id, userRes.rows[0].id, normalizedEmail]
+    );
+    await client.query("COMMIT");
+    return res.json({
+      ok: true,
+      data: { message: "\u0110\u1EB7t l\u1EA1i m\u1EADt kh\u1EA9u th\xE0nh c\xF4ng. Vui l\xF2ng \u0111\u0103ng nh\u1EADp b\u1EB1ng m\u1EADt kh\u1EA9u m\u1EDBi." }
     });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {

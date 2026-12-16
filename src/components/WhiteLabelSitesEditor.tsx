@@ -2016,17 +2016,39 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     setError(null)
     setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string; invitePin?: string }>(
+      const res = await apiPost<{ otp?: string; invitePin?: string; purpose?: 'activation' | 'password_reset'; expiresAt?: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
-        { email },
+        { email, purpose: 'activation' },
       )
+      const otpCode = res.otp || res.invitePin || ''
       setInviteEmail('')
-      setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      setLatestInvitePin(res.invitePin || '')
-      setInviteNotice(`Đã tạo liên kết mời một lần và mã PIN kích hoạt (hiệu lực 72 giờ) cho ${email}. Vui lòng sao chép và gửi riêng liên kết + mã PIN.`)
+      setLatestInviteLink('')
+      setLatestInvitePin(otpCode)
+      setInviteNotice(`Đã cấp quyền email ${email} và tạo OTP kích hoạt (hiệu lực 24 giờ). Mã OTP chỉ hiển thị một lần, vui lòng sao chép gửi cho đối tác.`)
       await loadManagers()
     } catch (err) {
-      setError(formatManagerApiError(err, 'Không thể tạo liên kết mời đối tác.'))
+      setError(formatManagerApiError(err, 'Không thể cấp quyền và tạo OTP.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCreateResetOtp(email: string) {
+    setBusy(true)
+    setError(null)
+    setInviteNotice(null)
+    try {
+      const res = await apiPost<{ otp?: string; invitePin?: string }>(
+        `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
+        { email, purpose: 'password_reset' },
+      )
+      const otpCode = res.otp || res.invitePin || ''
+      setLatestInviteLink('')
+      setLatestInvitePin(otpCode)
+      setInviteNotice(`Đã tạo OTP đặt lại mật khẩu cho ${email} (hiệu lực 15 phút). Mã OTP chỉ hiển thị một lần.`)
+      await loadManagers()
+    } catch (err) {
+      setError(formatManagerApiError(err, 'Không thể tạo OTP đặt lại mật khẩu.'))
     } finally {
       setBusy(false)
     }
@@ -2037,15 +2059,20 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     setError(null)
     setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string; invitePin?: string }>(
+      const res = await apiPost<{ otp?: string; invitePin?: string; purpose?: 'activation' | 'password_reset' }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
       )
-      setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      setLatestInvitePin(res.invitePin || '')
-      setInviteNotice(`Đã tạo lại liên kết mời mới và mã PIN mới (hiệu lực 72 giờ) cho ${email}. Liên kết và PIN cũ đã bị vô hiệu hóa.`)
+      const otpCode = res.otp || res.invitePin || ''
+      setLatestInviteLink('')
+      setLatestInvitePin(otpCode)
+      setInviteNotice(
+        res.purpose === 'password_reset'
+          ? `Đã tạo lại OTP đặt lại mật khẩu mới (hiệu lực 15 phút) cho ${email}. OTP cũ đã bị vô hiệu hóa.`
+          : `Đã tạo lại OTP kích hoạt mới (hiệu lực 24 giờ) cho ${email}. OTP cũ đã bị vô hiệu hóa.`,
+      )
       await loadManagers()
     } catch (err) {
-      setError(formatManagerApiError(err, 'Không thể tạo lại liên kết mời.'))
+      setError(formatManagerApiError(err, 'Không thể tạo lại OTP.'))
       await loadManagers()
     } finally {
       setBusy(false)
@@ -2199,49 +2226,31 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           />
           <button type="submit" disabled={busy} className="btn-primary !min-h-[42px] shrink-0">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <MailPlus size={15} />}
-            Tạo liên kết mời
+            Cấp quyền & Tạo OTP
           </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Hệ thống tạo liên kết mời một lần và mã PIN 6 chữ số riêng biệt (hiệu lực 72 giờ). Có thể mời đối tác mới hoặc nhân viên hiện có (giữ nguyên vai trò và mật khẩu nhân viên).
+          Cấp phép email đăng ký tài khoản Partner bằng mã OTP 6 chữ số (hiệu lực 24 giờ, chỉ dùng một lần). Đối tác tự đăng ký tại trang /admin của website đối tác.
         </p>
 
-        {latestInviteLink && (
-          <div className="mt-2 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <input
-                readOnly
-                value={latestInviteLink}
-                aria-label="Liên kết mời đối tác"
-                className="w-full rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700"
-              />
+        {latestInvitePin && (
+          <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2 text-xs text-emerald-900">
+                <span className="font-semibold">Mã OTP 6 chữ số (hiển thị 1 lần):</span>
+                <code className="rounded border border-emerald-300 bg-white px-2.5 py-1 font-mono text-sm font-bold tracking-widest text-emerald-800">
+                  {latestInvitePin}
+                </code>
+              </div>
               <button
                 type="button"
-                onClick={() => void handleCopyLink()}
-                className="btn-secondary !min-h-[36px] shrink-0 text-xs"
+                onClick={() => void handleCopyPin()}
+                className="btn-secondary !min-h-[34px] shrink-0 text-xs"
               >
-                {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                {copied ? 'Đã sao chép' : 'Sao chép liên kết'}
+                {copiedPin ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                {copiedPin ? 'Đã sao chép OTP' : 'Sao chép OTP'}
               </button>
             </div>
-            {latestInvitePin && (
-              <div className="flex flex-col gap-2 border-t border-emerald-200/70 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 text-xs text-emerald-900">
-                  <span className="font-semibold">Mã PIN kích hoạt:</span>
-                  <code className="rounded border border-emerald-300 bg-white px-2.5 py-1 font-mono text-sm font-bold tracking-widest text-emerald-800">
-                    {latestInvitePin}
-                  </code>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyPin()}
-                  className="btn-secondary !min-h-[34px] shrink-0 text-xs"
-                >
-                  {copiedPin ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-                  {copiedPin ? 'Đã sao chép PIN' : 'Sao chép PIN'}
-                </button>
-              </div>
-            )}
           </div>
         )}
       </form>
@@ -2294,51 +2303,51 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                 <div className="space-y-2.5">
                   <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
                     <Clock size={14} />
-                    Lời mời đang chờ ({pendingInvitations.length})
+                    Email chờ kích hoạt / OTP đang hiệu lực ({pendingInvitations.length})
                   </h3>
                   {pendingInvitations.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-400">
-                      Không có lời mời nào đang chờ.
+                      Không có mã OTP nào đang chờ sử dụng.
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                      {pendingInvitations.map((inv) => (
+                      {pendingInvitations.map((inv: any) => (
                         <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                           <div className="min-w-0">
                             <div className="truncate text-sm font-medium text-slate-800">{inv.email}</div>
                             <div className="mt-0.5 text-[11px] text-slate-400">
-                              Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
+                              {inv.purpose === 'password_reset' ? 'OTP Đặt lại MK (15p)' : 'OTP Kích hoạt (24h)'} · Hết hạn: {new Date(inv.expires_at).toLocaleString('vi-VN')}
                             </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${INVITE_STATUS_META.pending.badge}`}>
-                              {INVITE_STATUS_META.pending.label}
+                              Chưa kích hoạt
                             </span>
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() => void handleResendInvitation(inv.id, inv.email)}
                               className="btn-secondary !min-h-[30px] !px-2 !py-1 text-[11px]"
-                              title="Tạo liên kết mới và thu hồi liên kết cũ"
+                              title="Tạo OTP mới và vô hiệu hóa OTP cũ"
                             >
                               <RotateCw size={11} />
-                              Tạo lại liên kết
+                              Tạo lại OTP
                             </button>
                             <button
                               type="button"
                               disabled={busy}
                               onClick={() =>
                                 setConfirmAction({
-                                  title: 'Thu hồi lời mời đối tác?',
-                                  description: `Liên kết mời gửi tới ${inv.email} sẽ bị vô hiệu hóa ngay lập tức.`,
-                                  confirmLabel: 'Xác nhận thu hồi lời mời',
+                                  title: 'Vô hiệu hóa mã OTP?',
+                                  description: `Mã OTP cho ${inv.email} sẽ bị vô hiệu hóa ngay lập tức.`,
+                                  confirmLabel: 'Xác nhận vô hiệu hóa',
                                   tone: 'danger',
                                   run: () => runRevokeInvitation(inv.id),
                                 })
                               }
                               className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
                             >
-                              Thu hồi lời mời
+                              Vô hiệu hóa OTP
                             </button>
                           </div>
                         </div>
@@ -2379,23 +2388,34 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                               {m.status === 'active' ? 'Đang hoạt động' : 'Đã thu hồi'}
                             </span>
                             {m.status === 'active' ? (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  setConfirmAction({
-                                    title: 'Thu hồi quyền truy cập website?',
-                                    description: `Đối tác ${m.user_email} sẽ mất quyền chỉnh sửa và xem trước website này ngay lập tức. Dữ liệu website và hình ảnh vẫn được giữ nguyên.`,
-                                    confirmLabel: 'Xác nhận thu hồi quyền',
-                                    tone: 'danger',
-                                    run: () => runRevokeMember(m.id),
-                                  })
-                                }
-                                className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
-                              >
-                                <ShieldBan size={12} />
-                                Thu hồi quyền
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleCreateResetOtp(m.user_email)}
+                                  className="btn-secondary !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                                >
+                                  <RotateCw size={12} />
+                                  Tạo OTP đặt lại MK
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      title: 'Thu hồi quyền truy cập website?',
+                                      description: `Đối tác ${m.user_email} sẽ mất quyền chỉnh sửa và xem trước website này ngay lập tức. Dữ liệu website và hình ảnh vẫn được giữ nguyên.`,
+                                      confirmLabel: 'Xác nhận thu hồi quyền',
+                                      tone: 'danger',
+                                      run: () => runRevokeMember(m.id),
+                                    })
+                                  }
+                                  className="btn-danger !min-h-[30px] !px-2.5 !py-1 text-[11px]"
+                                >
+                                  <ShieldBan size={12} />
+                                  Thu hồi quyền
+                                </button>
+                              </>
                             ) : (
                               <>
                                 <button

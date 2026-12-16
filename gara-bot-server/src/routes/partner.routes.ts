@@ -12,7 +12,9 @@ import {
   canonicalOrigin,
   concurrencyMetadataSchema,
   findConflictingSiteByOrigin,
+  findEnabledSite,
   isReservedPrimaryOrigin,
+  originCandidates,
 } from '../middleware/white-label.middleware.js';
 import { detectBrandingImage } from './branding-assets.routes.js';
 import { generatePresignedDownloadUrl, generatePresignedUploadUrl, isR2Configured } from '../storage/r2.service.js';
@@ -444,6 +446,389 @@ router.post('/invitations/accept', async (req, res, next) => {
         token: jwtToken,
         user: { id: userId, name: displayName, email: normalizedEmail, role: userRole, status: userStatus },
       },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+
+// Simple per-IP+email rate limiter for Partner OTP auth endpoints (10 attempts / 15 min)
+const partnerAuthAttempts = new Map<string, { count: number; resetAt: number }>();
+function checkPartnerAuthRateLimit(req: Request, email: string): boolean {
+  const now = Date.now();
+  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+  const key = `${ip}:${email.toLowerCase()}`;
+  const entry = partnerAuthAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    partnerAuthAttempts.set(key, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= 10;
+}
+
+function hashOtp(siteId: string, email: string, purpose: 'activation' | 'password_reset', otp: string): string {
+  return createHmac('sha256', config.jwt.secret)
+    .update(`${siteId}:${email.toLowerCase()}:${purpose}:${otp}`)
+    .digest('hex');
+}
+
+function verifyOtpHash(siteId: string, email: string, purpose: 'activation' | 'password_reset', otp: string, storedHash: string): boolean {
+  const expected = hashOtp(siteId, email, purpose, otp);
+  const a = Buffer.from(expected, 'hex');
+  const b = Buffer.from(storedHash, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function resolvePartnerSiteFromRequest(req: Request) {
+  const rawOrigin =
+    (typeof req.body?.origin === 'string' && req.body.origin) ||
+    req.get('origin') ||
+    req.get('referer') ||
+    '';
+  const candidates = originCandidates(rawOrigin);
+  if (!candidates.length) return null;
+  for (const c of candidates) {
+    if (isReservedPrimaryOrigin(c)) return null;
+  }
+  let site = null;
+  for (const c of candidates) {
+    site = await findEnabledSite(c);
+    if (site) break;
+  }
+  if (!site) return null;
+  if (site.brand_key === 'vtauto' || (site.branding as any)?.isPrimaryVtAuto === true) {
+    return null;
+  }
+  return site;
+}
+
+const partnerRegisterSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().max(200),
+  otp: z.string().trim().regex(/^\d{6}$/),
+  password: z.string().min(1).max(200),
+  origin: z.string().max(500).optional(),
+}).strict();
+
+router.post('/auth/register', async (req, res, next) => {
+  const parsed = partnerRegisterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_request',
+      message: 'Vui lòng nhập đầy đủ Họ tên, Email, mã OTP 6 chữ số và Mật khẩu.',
+    });
+  }
+
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  if (!checkPartnerAuthRateLimit(req, normalizedEmail)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'rate_limited',
+      message: 'Thao tác quá nhiều lần. Vui lòng thử lại sau 15 phút.',
+    });
+  }
+
+  const site = await resolvePartnerSiteFromRequest(req);
+  if (!site) {
+    return res.status(403).json({
+      ok: false,
+      error: 'invalid_site_origin',
+      message: 'Tên miền này không hỗ trợ đăng ký tài khoản đối tác.',
+    });
+  }
+
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query('BEGIN');
+
+    const lockedOtp = await client.query<{
+      id: string;
+      pin_hash: string | null;
+      pin_attempts: number;
+    }>(
+      `SELECT id, pin_hash, COALESCE(pin_attempts, 0) AS pin_attempts
+       FROM public.white_label_invitations
+       WHERE site_id = $1
+         AND lower(email) = $2
+         AND COALESCE(purpose, 'activation') = 'activation'
+         AND status = 'pending'
+         AND expires_at > now()
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [site.id, normalizedEmail],
+    );
+
+    if (!lockedOtp.rows.length || !lockedOtp.rows[0].pin_hash) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        ok: false,
+        error: 'otp_invalid_or_expired',
+        message: 'Email chưa được cấp quyền hoặc mã OTP kích hoạt không hợp lệ / đã hết hạn.',
+      });
+    }
+
+    const otpRow = lockedOtp.rows[0];
+    if (!verifyOtpHash(String(site.id), normalizedEmail, 'activation', parsed.data.otp, otpRow.pin_hash!)) {
+      const nextAttempts = Number(otpRow.pin_attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        await client.query(
+          `UPDATE public.white_label_invitations SET pin_attempts = $1, status = 'revoked', revoked_at = now() WHERE id = $2`,
+          [nextAttempts, otpRow.id],
+        );
+        await client.query('COMMIT');
+        return res.status(401).json({
+          ok: false,
+          error: 'invalid_otp',
+          message: 'Mã OTP không đúng. Mã OTP đã bị vô hiệu hóa do nhập sai quá 5 lần.',
+        });
+      }
+      await client.query(`UPDATE public.white_label_invitations SET pin_attempts = $1 WHERE id = $2`, [nextAttempts, otpRow.id]);
+      await client.query('COMMIT');
+      return res.status(401).json({
+        ok: false,
+        error: 'invalid_otp',
+        message: `Mã OTP không đúng. Còn ${5 - nextAttempts} lần thử.`,
+      });
+    }
+
+    const existingUser = await client.query<{
+      id: string;
+      role: string;
+      name: string;
+      status: string;
+      disabled: boolean;
+      password_hash: string;
+    }>(
+      'SELECT id, role, name, status, disabled, password_hash FROM public.users WHERE lower(email) = $1 FOR UPDATE',
+      [normalizedEmail],
+    );
+
+    let userId: string;
+    let displayName: string;
+    let userRole: string;
+    let userStatus: string;
+
+    if (existingUser.rows.length > 0) {
+      const existing = existingUser.rows[0];
+      if (existing.disabled) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ ok: false, error: 'account_disabled', message: 'Tài khoản này đang bị vô hiệu hóa.' });
+      }
+      const passwordOk = await bcrypt.compare(parsed.data.password, existing.password_hash);
+      if (!passwordOk) {
+        await client.query('ROLLBACK');
+        return res.status(401).json({
+          ok: false,
+          error: 'existing_account_password_mismatch',
+          message: 'Tài khoản đã tồn tại. Vui lòng nhập đúng mật khẩu hiện tại để kích hoạt quyền quản lý website này.',
+        });
+      }
+      userId = existing.id;
+      displayName = existing.name;
+      userRole = existing.role;
+      userStatus = existing.role === 'partner' ? 'approved' : existing.status;
+      if (existing.role === 'partner') {
+        await client.query(`UPDATE public.users SET status = 'approved', disabled = false WHERE id = $1`, [userId]);
+      }
+    } else {
+      if (parsed.data.password.length < 8) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'password_too_short', message: 'Mật khẩu phải có ít nhất 8 ký tự.' });
+      }
+      const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+      displayName = parsed.data.name.trim();
+      userRole = 'partner';
+      userStatus = 'approved';
+      const created = await client.query<{ id: string }>(
+        `INSERT INTO public.users (id, name, email, password_hash, role, status, disabled)
+         VALUES ($1, $2, $3, $4, 'partner', 'approved', false)
+         RETURNING id`,
+        [randomUUID(), displayName, normalizedEmail, passwordHash],
+      );
+      userId = created.rows[0].id;
+    }
+
+    await client.query(
+      `UPDATE public.white_label_invitations SET status = 'accepted', accepted_at = now(), accepted_by_user_id = $1 WHERE id = $2`,
+      [userId, otpRow.id],
+    );
+
+    await client.query(
+      `INSERT INTO public.white_label_site_members (site_id, user_id, role, status, accepted_at, revoked_at)
+       VALUES ($1, $2, 'partner_manager', 'active', now(), NULL)
+       ON CONFLICT (site_id, user_id)
+       DO UPDATE SET status = 'active', accepted_at = now(), revoked_at = NULL, updated_at = now()`,
+      [site.id, userId],
+    );
+
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_otp_activated', $4::jsonb)`,
+      [site.id, userId, normalizedEmail, JSON.stringify({ name: displayName, userRole, existingAccount: existingUser.rows.length > 0 })],
+    );
+
+    await client.query('COMMIT');
+
+    const jwtToken = jwt.sign(
+      { id: userId, email: normalizedEmail, name: displayName, role: userRole },
+      config.jwt.secret,
+      { expiresIn: config.jwt.expiresIn as jwt.SignOptions['expiresIn'] },
+    );
+
+    return res.json({
+      ok: true,
+      data: {
+        token: jwtToken,
+        user: { id: userId, name: displayName, email: normalizedEmail, role: userRole, status: userStatus },
+      },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(err);
+  } finally {
+    client.release();
+  }
+});
+
+const partnerResetPasswordSchema = z.object({
+  email: z.string().trim().email().max(200),
+  otp: z.string().trim().regex(/^\d{6}$/),
+  newPassword: z.string().min(8).max(200),
+  origin: z.string().max(500).optional(),
+}).strict();
+
+router.post('/auth/reset-password', async (req, res, next) => {
+  const parsed = partnerResetPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_request',
+      message: 'Vui lòng nhập Email, mã OTP 6 chữ số và mật khẩu mới tối thiểu 8 ký tự.',
+    });
+  }
+
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  if (!checkPartnerAuthRateLimit(req, normalizedEmail)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'rate_limited',
+      message: 'Thao tác quá nhiều lần. Vui lòng thử lại sau 15 phút.',
+    });
+  }
+
+  const site = await resolvePartnerSiteFromRequest(req);
+  if (!site) {
+    return res.status(403).json({
+      ok: false,
+      error: 'invalid_site_origin',
+      message: 'Tên miền này không hỗ trợ đặt lại mật khẩu đối tác.',
+    });
+  }
+
+  const client = await getDatabasePool().connect();
+  try {
+    await client.query('BEGIN');
+
+    const lockedOtp = await client.query<{
+      id: string;
+      pin_hash: string | null;
+      pin_attempts: number;
+    }>(
+      `SELECT id, pin_hash, COALESCE(pin_attempts, 0) AS pin_attempts
+       FROM public.white_label_invitations
+       WHERE site_id = $1
+         AND lower(email) = $2
+         AND COALESCE(purpose, 'activation') = 'password_reset'
+         AND status = 'pending'
+         AND expires_at > now()
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [site.id, normalizedEmail],
+    );
+
+    if (!lockedOtp.rows.length || !lockedOtp.rows[0].pin_hash) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        ok: false,
+        error: 'otp_invalid_or_expired',
+        message: 'Mã OTP đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+      });
+    }
+
+    const otpRow = lockedOtp.rows[0];
+    if (!verifyOtpHash(String(site.id), normalizedEmail, 'password_reset', parsed.data.otp, otpRow.pin_hash!)) {
+      const nextAttempts = Number(otpRow.pin_attempts || 0) + 1;
+      if (nextAttempts >= 5) {
+        await client.query(
+          `UPDATE public.white_label_invitations SET pin_attempts = $1, status = 'revoked', revoked_at = now() WHERE id = $2`,
+          [nextAttempts, otpRow.id],
+        );
+        await client.query('COMMIT');
+        return res.status(401).json({
+          ok: false,
+          error: 'invalid_otp',
+          message: 'Mã OTP không đúng. Mã OTP đã bị vô hiệu hóa do nhập sai quá 5 lần.',
+        });
+      }
+      await client.query(`UPDATE public.white_label_invitations SET pin_attempts = $1 WHERE id = $2`, [nextAttempts, otpRow.id]);
+      await client.query('COMMIT');
+      return res.status(401).json({
+        ok: false,
+        error: 'invalid_otp',
+        message: `Mã OTP không đúng. Còn ${5 - nextAttempts} lần thử.`,
+      });
+    }
+
+    const userRes = await client.query<{ id: string; disabled: boolean }>(
+      `SELECT u.id, u.disabled
+       FROM public.users u
+       JOIN public.white_label_site_members m ON m.user_id = u.id
+       WHERE lower(u.email) = $1
+         AND m.site_id = $2
+         AND m.revoked_at IS NULL
+       LIMIT 1
+       FOR UPDATE OF u`,
+      [normalizedEmail, site.id],
+    );
+
+    if (!userRes.rows.length || userRes.rows[0].disabled) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({
+        ok: false,
+        error: 'account_not_eligible',
+        message: 'Tài khoản không hợp lệ hoặc đã bị thu hồi quyền quản lý website này.',
+      });
+    }
+
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    await client.query(
+      `UPDATE public.users SET password_hash = $1, password_changed_at = now() WHERE id = $2`,
+      [newHash, userRes.rows[0].id],
+    );
+
+    await client.query(
+      `UPDATE public.white_label_invitations SET status = 'accepted', accepted_at = now(), accepted_by_user_id = $1 WHERE id = $2`,
+      [userRes.rows[0].id, otpRow.id],
+    );
+
+    await client.query(
+      `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
+       VALUES ($1, $2, $3, 'partner_password_reset', '{}'::jsonb)`,
+      [site.id, userRes.rows[0].id, normalizedEmail],
+    );
+
+    await client.query('COMMIT');
+
+    return res.json({
+      ok: true,
+      data: { message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.' },
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

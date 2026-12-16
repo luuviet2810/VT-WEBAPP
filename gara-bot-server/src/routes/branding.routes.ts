@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt } from 'node:crypto';
 import { z } from 'zod';
+import { config } from '../config/index.js';
 import { getDatabasePool, query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
@@ -18,7 +19,8 @@ import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivity
 import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
 
 const router = Router();
-const INVITE_TTL_HOURS = 72;
+const ACTIVATION_OTP_TTL_HOURS = 24;
+const RESET_OTP_TTL_MINUTES = 15;
 
 const siteBaseShape = {
   brand_key: z.string().trim().min(1).max(120),
@@ -45,6 +47,7 @@ export const siteUpdateSchema = z.object({
 
 const inviteSchema = z.object({
   email: z.string().trim().email().max(200),
+  purpose: z.enum(['activation', 'password_reset']).optional(),
 }).strict();
 
 function hashToken(rawToken: string): string {
@@ -55,8 +58,14 @@ function generateInvitePin(): string {
   return String(randomInt(100000, 1000000));
 }
 
-function hashInvitePin(pin: string, tokenHash: string): string {
-  return createHash('sha256').update(`${pin}:${tokenHash}`).digest('hex');
+function hashOtp(siteId: string, email: string, purpose: 'activation' | 'password_reset', otp: string): string {
+  return createHmac('sha256', config.jwt.secret)
+    .update(`${siteId}:${email.toLowerCase()}:${purpose}:${otp}`)
+    .digest('hex');
+}
+
+function isPrimarySiteRow(row: { brand_key?: string | null; branding?: any }): boolean {
+  return row.brand_key === 'vtauto' || row.branding?.isPrimaryVtAuto === true;
 }
 
 async function logSiteActivity(
@@ -227,7 +236,7 @@ router.get('/sites/:id/managers', async (req, res, next) => {
 
     const [invitations, members, activityLogs] = await Promise.all([
       query(
-        `SELECT id, site_id, email, status, expires_at, accepted_at, revoked_at, created_at
+        `SELECT id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, accepted_at, revoked_at, created_at
          FROM public.white_label_invitations
          WHERE site_id = $1
          ORDER BY created_at DESC
@@ -271,12 +280,23 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'invalid_email' });
 
   const email = parsed.data.email.toLowerCase();
+  const purpose: 'activation' | 'password_reset' = parsed.data.purpose || 'activation';
   try {
-    const siteCheck = await query('SELECT id, name FROM public.white_label_sites WHERE id = $1', [req.params.id]);
+    const siteCheck = await query<{ id: string; name: string; brand_key: string; branding: any }>(
+      'SELECT id, name, brand_key, branding FROM public.white_label_sites WHERE id = $1',
+      [req.params.id],
+    );
     if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+    if (isPrimarySiteRow(siteCheck.rows[0])) {
+      return res.status(403).json({
+        ok: false,
+        error: 'primary_site_forbidden',
+        message: 'Không mở đăng ký hoặc cấp OTP Partner cho Web chính VT AUTO.',
+      });
+    }
 
-    const existingUserRes = await query<{ role: string; disabled: boolean }>(
-      'SELECT role, disabled FROM public.users WHERE lower(email) = $1 LIMIT 1',
+    const existingUserRes = await query<{ id: string; role: string; disabled: boolean }>(
+      'SELECT id, role, disabled FROM public.users WHERE lower(email) = $1 LIMIT 1',
       [email],
     );
     const existingUser = existingUserRes.rows[0] || null;
@@ -288,41 +308,67 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
       });
     }
 
-    // Revoke any previous pending invitations for the same site + email
+    if (purpose === 'password_reset') {
+      if (!existingUser) {
+        return res.status(404).json({
+          ok: false,
+          error: 'user_not_found',
+          message: 'Email này chưa có tài khoản hoạt động trên hệ thống.',
+        });
+      }
+      const memberRes = await query(
+        `SELECT id FROM public.white_label_site_members
+         WHERE site_id = $1 AND user_id = $2 AND revoked_at IS NULL
+         LIMIT 1`,
+        [req.params.id, existingUser.id],
+      );
+      if (!memberRes.rows.length) {
+        return res.status(403).json({
+          ok: false,
+          error: 'not_site_member',
+          message: 'Tài khoản này không có quyền quản lý website này.',
+        });
+      }
+    }
+
+    // Revoke any previous pending OTPs for the same site + email + purpose
     await query(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
-      [req.params.id, email],
+       WHERE site_id = $1 AND lower(email) = $2 AND COALESCE(purpose, 'activation') = $3 AND status = 'pending'`,
+      [req.params.id, email, purpose],
     );
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
-    const invitePin = generateInvitePin();
-    const pinHash = hashInvitePin(invitePin, tokenHash);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
+    const otp = generateInvitePin();
+    const pinHash = hashOtp(req.params.id, email, purpose, otp);
+    const ttlMs = purpose === 'password_reset' ? RESET_OTP_TTL_MINUTES * 60 * 1000 : ACTIVATION_OTP_TTL_HOURS * 3600 * 1000;
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
-       RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null],
+      `INSERT INTO public.white_label_invitations (site_id, email, purpose, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, 0, 'pending', $6, $7)
+       RETURNING id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, created_at`,
+      [req.params.id, email, purpose, tokenHash, pinHash, expiresAt, req.user?.id || null],
     );
 
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', {
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, purpose === 'password_reset' ? 'reset_otp_created' : 'activation_otp_created', {
       email,
+      purpose,
       targetRole: existingUser?.role || 'partner',
       existingAccount: Boolean(existingUser),
     });
 
-    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        invitePin,
+        otp,
+        invitePin: otp,
+        purpose,
+        expiresAt,
       },
     });
   } catch (err) { return next(err); }
@@ -333,8 +379,8 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
     return res.status(400).json({ ok: false, error: 'invalid_request', message: 'Yêu cầu không hợp lệ.' });
   }
   try {
-    const existing = await query<{ id: string; email: string; status: string; site_name: string }>(
-      `SELECT i.id, i.email, i.status, s.name AS site_name
+    const existing = await query<{ id: string; email: string; purpose: string; status: string; site_name: string }>(
+      `SELECT i.id, i.email, COALESCE(i.purpose, 'activation') AS purpose, i.status, s.name AS site_name
        FROM public.white_label_invitations i
        JOIN public.white_label_sites s ON s.id = i.site_id
        WHERE i.id = $1 AND i.site_id = $2
@@ -342,43 +388,46 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
       [req.params.invitationId, req.params.id],
     );
     if (!existing.rows.length) {
-      return res.status(404).json({ ok: false, error: 'invitation_not_found', message: 'Không tìm thấy lời mời này.' });
+      return res.status(404).json({ ok: false, error: 'invitation_not_found', message: 'Không tìm thấy mã OTP này.' });
     }
     if (existing.rows[0].status === 'accepted') {
-      return res.status(409).json({ ok: false, error: 'invitation_already_accepted', message: 'Lời mời này đã được đối tác chấp nhận.' });
+      return res.status(409).json({ ok: false, error: 'invitation_already_accepted', message: 'Mã OTP này đã được sử dụng.' });
     }
 
-    const email = existing.rows[0].email;
+    const email = existing.rows[0].email.toLowerCase();
+    const purpose: 'activation' | 'password_reset' = existing.rows[0].purpose === 'password_reset' ? 'password_reset' : 'activation';
     await query(
       `UPDATE public.white_label_invitations
        SET status = 'revoked', revoked_at = now()
-       WHERE site_id = $1 AND lower(email) = $2 AND status = 'pending'`,
-      [req.params.id, email.toLowerCase()],
+       WHERE site_id = $1 AND lower(email) = $2 AND COALESCE(purpose, 'activation') = $3 AND status = 'pending'`,
+      [req.params.id, email, purpose],
     );
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
-    const invitePin = generateInvitePin();
-    const pinHash = hashInvitePin(invitePin, tokenHash);
-    const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
+    const otp = generateInvitePin();
+    const pinHash = hashOtp(req.params.id, email, purpose, otp);
+    const ttlMs = purpose === 'password_reset' ? RESET_OTP_TTL_MINUTES * 60 * 1000 : ACTIVATION_OTP_TTL_HOURS * 3600 * 1000;
+    const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
-       RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null],
+      `INSERT INTO public.white_label_invitations (site_id, email, purpose, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, 0, 'pending', $6, $7)
+       RETURNING id, site_id, email, COALESCE(purpose, 'activation') AS purpose, status, expires_at, created_at`,
+      [req.params.id, email, purpose, tokenHash, pinHash, expiresAt, req.user?.id || null],
     );
 
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_resent', { email });
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'otp_regenerated', { email, purpose });
 
-    const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
     res.setHeader('Cache-Control', 'no-store');
     return res.status(201).json({
       ok: true,
       data: {
         invitation: inserted.rows[0],
-        invitePath,
-        invitePin,
+        otp,
+        invitePin: otp,
+        purpose,
+        expiresAt,
       },
     });
   } catch (err) { return next(err); }

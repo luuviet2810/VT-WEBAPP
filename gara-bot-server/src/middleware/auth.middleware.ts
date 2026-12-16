@@ -7,6 +7,7 @@ export interface JwtTokenPayload {
   id: string;
   email: string;
   name: string;
+  iat?: number;
 }
 
 export interface AuthUser {
@@ -77,7 +78,7 @@ export async function authenticateJwt(req: Request, res: Response, next: NextFun
   // Luôn đối chiếu trạng thái thực tế mới nhất từ Neon PostgreSQL
   try {
     const userRes = await query<any>(
-      `SELECT id, name, email, role, status, disabled, phone, avatar
+      `SELECT id, name, email, role, status, disabled, phone, avatar, password_changed_at
        FROM users
        WHERE id = $1
        LIMIT 1;`,
@@ -108,6 +109,18 @@ export async function authenticateJwt(req: Request, res: Response, next: NextFun
         ok: false,
         error: 'account_inactive',
         message: 'Tài khoản chưa được phê duyệt hoặc đã bị từ chối.',
+      });
+    }
+
+    if (
+      liveUser.password_changed_at &&
+      typeof decoded.iat === 'number' &&
+      decoded.iat * 1000 < new Date(liveUser.password_changed_at).getTime()
+    ) {
+      return res.status(401).json({
+        ok: false,
+        error: 'token_expired',
+        message: 'Phiên đăng nhập đã hết hạn do mật khẩu vừa được thay đổi. Vui lòng đăng nhập lại.',
       });
     }
 
