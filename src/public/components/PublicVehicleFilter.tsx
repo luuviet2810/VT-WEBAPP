@@ -37,10 +37,11 @@ interface PublicVehicleFilterProps {
   searchValue?: string
   onSearchChange?: (value: string) => void
   mobileSearchInHeader?: boolean
+  searchBarStyle?: React.CSSProperties
 }
 
 export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehicleFilterProps>(
-  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, mobileSearchInHeader = false }, ref) {
+  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, mobileSearchInHeader = false, searchBarStyle }, ref) {
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
@@ -268,6 +269,17 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Tìm tên xe, hãng xe, dòng xe..."
+              style={{
+                backgroundColor: searchBarStyle?.backgroundColor,
+                borderColor: searchBarStyle?.borderColor,
+                borderWidth: searchBarStyle?.borderWidth,
+                borderStyle: searchBarStyle?.borderStyle,
+                borderRadius: searchBarStyle?.borderRadius,
+                color: searchBarStyle?.color,
+                fontSize: searchBarStyle?.fontSize,
+                fontFamily: searchBarStyle?.fontFamily,
+                opacity: searchBarStyle?.opacity,
+              }}
               className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-[var(--public-primary,#14243e)] focus:outline-none focus:ring-2 focus:ring-[var(--public-primary-soft,#e6ebf1)] sm:h-12 sm:text-base"
             />
             {searchInput && (

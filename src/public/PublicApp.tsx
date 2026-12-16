@@ -57,7 +57,7 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
-  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl } = useBranding()
+  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, isPreview } = useBranding()
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -148,7 +148,7 @@ function PublicAppShell() {
     const isHome = pathname === '/' || pathname === ''
     const returnedFromDetail = Boolean(prevPath && prevPath.startsWith('/xe/'))
 
-    if (!isHome || returnedFromDetail || sessionHandledRef.current) {
+    if (!isHome || returnedFromDetail || sessionHandledRef.current || isPreview) {
       return
     }
     if (!shouldAutoShowWelcomePopup(DEFAULT_WELCOME_POPUP_CONFIG)) {
@@ -169,7 +169,7 @@ function PublicAppShell() {
     return () => {
       clearTimeout(timer)
     }
-  }, [pathname, carRequestFeatureOn])
+  }, [pathname, carRequestFeatureOn, isPreview])
 
   const handleBrowseFromWelcome = useCallback(() => {
     sessionHandledRef.current = true

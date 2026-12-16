@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Check,
@@ -79,6 +79,33 @@ export default function WebsiteBuilderWorkspace({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [savedLogs, setSavedLogs] = useState<DesignActivityLogEntry[]>(() => getDesignHistoryLogs())
+  const [showLayers, setShowLayers] = useState(true)
+  const [showInspector, setShowInspector] = useState(true)
+  const [leftWidth, setLeftWidth] = useState(248)
+  const [rightWidth, setRightWidth] = useState(308)
+  const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startW: number } | null>(null)
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const d = dragRef.current
+      if (!d) return
+      const delta = e.clientX - d.startX
+      if (d.side === 'left') {
+        setLeftWidth(Math.min(380, Math.max(190, d.startW + delta)))
+      } else {
+        setRightWidth(Math.min(440, Math.max(260, d.startW - delta)))
+      }
+    }
+    const onUp = () => {
+      dragRef.current = null
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+  }, [])
 
   const selectedSite = useMemo(
     () => sites.find((s) => s.id === selectedSiteId) || sites[0] || null,
@@ -420,25 +447,39 @@ export default function WebsiteBuilderWorkspace({
             />
           </div>
         ) : store.activeTab === 'layout' ? (
-          /* 3-Panel Visual Layout Editor */
-          <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)_300px]">
-            {!store.previewOnly && (
-              <div className="hidden overflow-hidden border-r border-slate-200 lg:block">
-                <LayerTree
-                  designConfig={store.designConfig}
-                  activeDevice={store.activeDevice}
-                  selectedElementId={store.selectedElementId}
-                  onSelectElement={store.setSelectedElementId}
-                  onHoverElement={store.setHoveredElementId}
-                  onToggleHidden={(id, hidden) => store.updateElementStyle(id, { hidden }, store.activeDevice)}
-                  onResetElement={(id) => store.resetElement(id, store.activeDevice)}
-                  onReorderFooterColumns={store.reorderFooterColumns}
-                  onReorderSections={store.reorderSections}
+          /* 3-Panel Visual Layout Editor (Collapsible & Resizable) */
+          <div className="flex flex-1 overflow-hidden">
+            {!store.previewOnly && showLayers && (
+              <>
+                <div
+                  className="hidden shrink-0 overflow-hidden border-r border-slate-200 lg:block"
+                  style={{ width: `${leftWidth}px` }}
+                >
+                  <LayerTree
+                    designConfig={store.designConfig}
+                    activeDevice={store.activeDevice}
+                    selectedElementId={store.selectedElementId}
+                    onSelectElement={store.setSelectedElementId}
+                    onHoverElement={store.setHoveredElementId}
+                    onToggleHidden={(id, hidden) => store.updateElementStyle(id, { hidden }, store.activeDevice)}
+                    onResetElement={(id) => store.resetElement(id, store.activeDevice)}
+                    onReorderFooterColumns={store.reorderFooterColumns}
+                    onReorderSections={store.reorderSections}
+                  />
+                </div>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  onPointerDown={(e) => {
+                    dragRef.current = { side: 'left', startX: e.clientX, startW: leftWidth }
+                  }}
+                  title="Kéo để thay đổi độ rộng"
+                  className="hidden w-1 cursor-col-resize bg-slate-200/60 transition-colors hover:bg-blue-400 lg:block"
                 />
-              </div>
+              </>
             )}
 
-            <div className={`overflow-hidden ${store.previewOnly ? 'lg:col-span-3' : ''}`}>
+            <div className="min-w-0 flex-1 overflow-hidden">
               <LiveCanvas
                 previewUrl={previewUrl}
                 liveUrl={selectedSite?.origin || null}
@@ -448,7 +489,10 @@ export default function WebsiteBuilderWorkspace({
                 activeDevice={store.activeDevice}
                 onChangeDevice={store.setActiveDevice}
                 selectedElementId={store.selectedElementId}
-                onSelectElement={store.setSelectedElementId}
+                onSelectElement={(id) => {
+                  store.setSelectedElementId(id)
+                  setShowInspector(true)
+                }}
                 builderInteractive={true}
                 previewOnly={store.previewOnly}
                 onTogglePreviewOnly={() => store.setPreviewOnly((v) => !v)}
@@ -457,22 +501,41 @@ export default function WebsiteBuilderWorkspace({
                 zoom={store.zoom}
                 onChangeZoom={store.setZoom}
                 onRefreshPreview={() => selectedSite && loadPreviewToken(selectedSite)}
+                showLayers={showLayers}
+                onToggleLayers={() => setShowLayers((v) => !v)}
+                showInspector={showInspector}
+                onToggleInspector={() => setShowInspector((v) => !v)}
               />
             </div>
 
-            {!store.previewOnly && (
-              <div className="hidden overflow-hidden border-l border-slate-200 lg:block">
-                <PropertyInspector
-                  designConfig={store.designConfig}
-                  activeDevice={store.activeDevice}
-                  selectedElementId={store.selectedElementId}
-                  onUpdateElement={store.updateElementStyle}
-                  onResetElement={store.resetElement}
-                  onResetSection={store.resetSection}
-                  onChangeHeaderAlignment={store.setHeaderAlignment}
-                  onUpdateCustomText={store.updateCustomText}
+            {!store.previewOnly && showInspector && (
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  onPointerDown={(e) => {
+                    dragRef.current = { side: 'right', startX: e.clientX, startW: rightWidth }
+                  }}
+                  title="Kéo để thay đổi độ rộng"
+                  className="hidden w-1 cursor-col-resize bg-slate-200/60 transition-colors hover:bg-blue-400 lg:block"
                 />
-              </div>
+                <div
+                  className="hidden shrink-0 overflow-hidden border-l border-slate-200 lg:block"
+                  style={{ width: `${rightWidth}px` }}
+                >
+                  <PropertyInspector
+                    designConfig={store.designConfig}
+                    brand={store.brand}
+                    activeDevice={store.activeDevice}
+                    selectedElementId={store.selectedElementId}
+                    onUpdateElement={store.updateElementStyle}
+                    onResetElement={store.resetElement}
+                    onResetSection={store.resetSection}
+                    onChangeHeaderAlignment={store.setHeaderAlignment}
+                    onUpdateCustomText={store.updateCustomText}
+                  />
+                </div>
+              </>
             )}
           </div>
         ) : (

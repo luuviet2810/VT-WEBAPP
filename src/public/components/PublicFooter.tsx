@@ -171,7 +171,18 @@ export default function PublicFooter() {
             ))}
           </div>
         )}
-        <div id="vt-footer-panel" className="public-theme-footer-panel bg-white px-5 pt-5 text-[var(--public-secondary,#14243e)] md:rounded-xl md:px-10 md:pt-7">
+        <div
+          id="vt-footer-panel"
+          style={{
+            backgroundColor: footerStyle.backgroundColor,
+            color: footerStyle.color,
+            textAlign: footerStyle.textAlign,
+            fontFamily: footerStyle.fontFamily,
+          }}
+          className={`public-theme-footer-panel px-5 pt-5 md:rounded-xl md:px-10 md:pt-7 ${
+            footerStyle.backgroundColor ? '' : 'bg-white'
+          } ${footerStyle.color ? '' : 'text-[var(--public-secondary,#14243e)]'}`}
+        >
           <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
             {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
@@ -185,7 +196,7 @@ export default function PublicFooter() {
                       <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
                     </div>
                     {subtitle && (
-                      <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 md:text-left">
+                      <p className={`mt-2 text-center text-xs font-semibold tracking-wide md:text-left ${contactStyle.color || footerStyle.color ? '' : 'text-slate-600'}`}>
                         {subtitle}
                       </p>
                     )}
@@ -212,12 +223,12 @@ export default function PublicFooter() {
                               rel="noreferrer"
                               aria-label={`${l.label}: ${l.shortText}`}
                               title={l.href}
-                              className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[var(--public-secondary,#14243e)]"
+                              className={`group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight transition-colors ${contactStyle.color || footerStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'}`}
                             >
                               <ContactPlatformIcon
                                 platform={l.key}
                                 size={15}
-                                className="shrink-0 text-[var(--public-secondary,#14243e)]"
+                                className={contactStyle.color || footerStyle.color ? 'shrink-0' : 'shrink-0 text-[var(--public-secondary,#14243e)]'}
                               />
                               <span className="truncate font-medium">{l.shortText}</span>
                             </a>
@@ -233,11 +244,13 @@ export default function PublicFooter() {
                     style={{ ...addressStyle, order: colOrderIndex('addresses') }}
                     className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0"
                   >
-                    <h3 className="flex items-center justify-center gap-2 text-sm font-bold md:justify-start">
+                    <h3 className={`flex items-center justify-center gap-2 text-sm font-bold ${
+                      addressStyle.textAlign === 'center' ? 'md:justify-center' : addressStyle.textAlign === 'right' ? 'md:justify-end' : 'md:justify-start'
+                    }`}>
                       <MapPin size={18} /> {customText.footerAddressHeading?.trim() || 'Địa chỉ văn phòng'}
                     </h3>
                     {addresses.map((a) => (
-                      <p key={a} className="break-words text-sm leading-relaxed text-slate-600">
+                      <p key={a} className={`break-words text-sm leading-relaxed ${addressStyle.color || footerStyle.color ? '' : 'text-slate-600'}`}>
                         {a}
                       </p>
                     ))}
@@ -264,7 +277,7 @@ export default function PublicFooter() {
                           <span className="public-theme-social-icon flex h-11 w-11 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-white shadow-sm">
                             <ContactPlatformIcon platform={l.key} size={20} />
                           </span>
-                          <span className="text-[11px] font-medium leading-tight text-slate-700">
+                          <span className={`text-[11px] font-medium leading-tight ${socialStyle.color || footerStyle.color ? '' : 'text-slate-700'}`}>
                             {l.label}
                           </span>
                         </a>

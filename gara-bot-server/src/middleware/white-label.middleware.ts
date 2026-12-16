@@ -65,7 +65,7 @@ const elementStyleSchema = z.object({
   iconSize: z.number().min(12).max(48).optional(),
   hidden: z.boolean().optional(),
 }).strict();
-const elementStyleMapSchema = z.record(elementIdEnum, elementStyleSchema);
+const elementStyleMapSchema = z.partialRecord(elementIdEnum, elementStyleSchema);
 const designConfigSchema = z.object({
   version: z.literal(1),
   layout: z.object({
@@ -117,6 +117,15 @@ const brandingFields = {
   kakaoUrl: webUrl, zaloUrl: webUrl, tiktokUrl: webUrl, tiktokDisplay: text(120), facebookUrl: webUrl, messengerUrl: webUrl,
 };
 export const brandingSchema = z.object(brandingFields).partial().strict();
+
+export const concurrencyMetadataSchema = z
+  .object({
+    baseUpdatedAt: z.string().max(64).nullable().optional(),
+    baseBranding: z.record(z.string(), z.unknown()).nullable().optional(),
+    baseName: z.string().max(120).nullable().optional(),
+    forceOverwrite: z.boolean().optional(),
+  })
+  .strict();
 
 // Database rows may predate validation or be written outside the admin API.
 export function publicBranding(value: unknown): Record<string, unknown> {

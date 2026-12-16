@@ -105,17 +105,24 @@ export function useBuilderStore(initialBrand: BuilderBrandState, initialDesign: 
   const updateElementStyle = useCallback(
     (elementId: ElementId, patch: Partial<ElementStyleProps>, device: BuilderDevice = activeDevice) => {
       const nextDesign = cloneDesignConfig(designConfig)
-      if (device === 'desktop') {
-        nextDesign.layout.elements[elementId] = {
-          ...(nextDesign.layout.elements[elementId] || {}),
-          ...patch,
+      const targetMap =
+        device === 'desktop'
+          ? nextDesign.layout.elements
+          : (nextDesign.layout.responsive[device] = nextDesign.layout.responsive[device] || {})
+      const merged: Record<string, unknown> = {
+        ...(targetMap[elementId] || {}),
+      }
+      for (const [key, val] of Object.entries(patch)) {
+        if (val === undefined || val === null || val === '') {
+          delete merged[key]
+        } else {
+          merged[key] = val
         }
+      }
+      if (Object.keys(merged).length === 0) {
+        delete targetMap[elementId]
       } else {
-        nextDesign.layout.responsive[device] = nextDesign.layout.responsive[device] || {}
-        nextDesign.layout.responsive[device]![elementId] = {
-          ...(nextDesign.layout.responsive[device]![elementId] || {}),
-          ...patch,
-        }
+        targetMap[elementId] = merged as ElementStyleProps
       }
       const elLabel = ELEMENT_REGISTRY[elementId]?.label || elementId
       pushHistory(brand, nextDesign, `Sửa ${elLabel} (${device})`)

@@ -64,7 +64,7 @@ function sanitizeElementStyleMap(raw: unknown): Partial<Record<ElementId, Elemen
       'objectFit',
       'objectPosition',
     ] as const) {
-      if (typeof src[key] === 'string' && src[key].length <= 300) {
+      if (typeof src[key] === 'string' && src[key].trim() !== '' && src[key].length <= 300) {
         ;(clean as Record<string, unknown>)[key] = src[key]
       }
     }
@@ -203,4 +203,27 @@ export function hasElementOverrides(config: WebsiteDesignConfig, id: ElementId):
       (tab && Object.keys(tab).length > 0) ||
       (mob && Object.keys(mob).length > 0),
   )
+}
+
+export type PropertySource = 'custom' | 'inherited' | 'default'
+
+export function getElementPropertySource(
+  config: WebsiteDesignConfig,
+  id: ElementId,
+  prop: keyof ElementStyleProps,
+  device: BuilderDevice,
+): PropertySource {
+  if (device === 'desktop') {
+    return config.layout.elements[id]?.[prop] !== undefined ? 'custom' : 'default'
+  }
+  if (config.layout.responsive[device]?.[id]?.[prop] !== undefined) {
+    return 'custom'
+  }
+  if (device === 'mobile' && config.layout.responsive.tablet?.[id]?.[prop] !== undefined) {
+    return 'inherited'
+  }
+  if (config.layout.elements[id]?.[prop] !== undefined) {
+    return 'inherited'
+  }
+  return 'default'
 }

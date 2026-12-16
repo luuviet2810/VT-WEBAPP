@@ -9354,7 +9354,7 @@ var elementStyleSchema = z4.object({
   iconSize: z4.number().min(12).max(48).optional(),
   hidden: z4.boolean().optional()
 }).strict();
-var elementStyleMapSchema = z4.record(elementIdEnum, elementStyleSchema);
+var elementStyleMapSchema = z4.partialRecord(elementIdEnum, elementStyleSchema);
 var designConfigSchema = z4.object({
   version: z4.literal(1),
   layout: z4.object({
@@ -9417,6 +9417,12 @@ var brandingFields = {
   messengerUrl: webUrl
 };
 var brandingSchema = z4.object(brandingFields).partial().strict();
+var concurrencyMetadataSchema = z4.object({
+  baseUpdatedAt: z4.string().max(64).nullable().optional(),
+  baseBranding: z4.record(z4.string(), z4.unknown()).nullable().optional(),
+  baseName: z4.string().max(120).nullable().optional(),
+  forceOverwrite: z4.boolean().optional()
+}).strict();
 function publicBranding(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const source = value;
@@ -9881,14 +9887,22 @@ function buildSiteChangeEntries(previous, next, fields, options) {
 // gara-bot-server/src/routes/branding.routes.ts
 var router16 = Router16();
 var INVITE_TTL_HOURS = 72;
-var siteSchema = z6.object({
+var siteBaseShape = {
   brand_key: z6.string().trim().min(1).max(120),
   origin: z6.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
   name: z6.string().trim().min(1).max(120),
   enabled: z6.boolean().optional(),
   status: z6.enum(["draft", "active", "disabled"]).optional(),
   branding: brandingSchema
-}).strict().refine((site) => (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active")));
+};
+function validateSiteLifecycle(site) {
+  return (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active"));
+}
+var siteSchema = z6.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+var siteUpdateSchema = z6.object({
+  ...siteBaseShape,
+  ...concurrencyMetadataSchema.shape
+}).strict().refine(validateSiteLifecycle);
 var inviteSchema = z6.object({
   email: z6.string().trim().email().max(200)
 }).strict();
@@ -9944,9 +9958,16 @@ router16.post("/sites", async (req, res, next) => {
   }
 });
 router16.put("/sites/:id", async (req, res, next) => {
-  const parsed = siteSchema.safeParse(req.body);
-  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: "invalid_site" });
-  const { brand_key, origin, name, branding } = parsed.data;
+  const parsed = siteUpdateSchema.safeParse(req.body);
+  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_site",
+      message: "D\u1EEF li\u1EC7u website kh\xF4ng h\u1EE3p l\u1EC7.",
+      details: parsed.success ? [{ path: "id", message: "Invalid site ID" }] : parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
+    });
+  }
+  const { brand_key, origin, name, branding, baseUpdatedAt, baseBranding, baseName, forceOverwrite } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
     if (origin) {
@@ -9964,12 +9985,11 @@ router16.put("/sites/:id", async (req, res, next) => {
     );
     if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
     const prev = prevRes.rows[0];
-    const bodyMeta = req.body;
     let finalName = name;
     let finalBranding = branding;
     let autoMergedFields = [];
-    if (bodyMeta?.baseUpdatedAt) {
-      const allKeys = Array.from(/* @__PURE__ */ new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {}), ...Object.keys(bodyMeta.baseBranding || {})]));
+    if (baseUpdatedAt) {
+      const allKeys = Array.from(/* @__PURE__ */ new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {}), ...Object.keys(baseBranding || {})]));
       const { mergeConcurrentBranding: mergeConcurrentBranding2 } = await Promise.resolve().then(() => (init_brandingMerge(), brandingMerge_exports));
       const mergeRes = mergeConcurrentBranding2({
         currentName: prev.name,
@@ -9977,11 +9997,11 @@ router16.put("/sites/:id", async (req, res, next) => {
         currentUpdatedAt: prev.updated_at,
         incomingName: name,
         incomingBranding: finalBranding,
-        baseUpdatedAt: bodyMeta.baseUpdatedAt,
-        baseBranding: bodyMeta.baseBranding,
-        baseName: bodyMeta.baseName,
+        baseUpdatedAt,
+        baseBranding,
+        baseName,
         allowedKeys: allKeys,
-        forceOverwrite: bodyMeta.forceOverwrite
+        forceOverwrite
       });
       if (!mergeRes.ok) {
         return res.status(409).json({
@@ -11019,10 +11039,7 @@ var partnerBrandingUpdateSchema = z8.object({
   siteName: z8.string().trim().min(1).max(120),
   origin: z8.string().max(500).nullable().optional(),
   branding: brandingSchema,
-  baseUpdatedAt: z8.string().max(64).nullable().optional(),
-  baseBranding: z8.record(z8.string(), z8.unknown()).nullable().optional(),
-  baseName: z8.string().max(120).nullable().optional(),
-  forceOverwrite: z8.boolean().optional()
+  ...concurrencyMetadataSchema.shape
 }).strict();
 var partnerTelegramConfigSchema = z8.object({
   telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
@@ -11370,7 +11387,12 @@ router18.get("/sites/:siteId/history", authenticateJwt, requirePartnerSiteAccess
 router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
   const parsed = partnerBrandingUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ ok: false, error: "invalid_branding", message: "D\u1EEF li\u1EC7u th\u01B0\u01A1ng hi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7." });
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_branding",
+      message: "D\u1EEF li\u1EC7u th\u01B0\u01A1ng hi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7.",
+      details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
+    });
   }
   try {
     const currentRes = await query(

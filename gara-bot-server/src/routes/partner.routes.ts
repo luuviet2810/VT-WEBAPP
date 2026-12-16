@@ -10,6 +10,7 @@ import { authenticateJwt } from '../middleware/auth.middleware.js';
 import {
   brandingSchema,
   canonicalOrigin,
+  concurrencyMetadataSchema,
   findConflictingSiteByOrigin,
   isReservedPrimaryOrigin,
 } from '../middleware/white-label.middleware.js';
@@ -96,10 +97,7 @@ const partnerBrandingUpdateSchema = z
     siteName: z.string().trim().min(1).max(120),
     origin: z.string().max(500).nullable().optional(),
     branding: brandingSchema,
-    baseUpdatedAt: z.string().max(64).nullable().optional(),
-    baseBranding: z.record(z.string(), z.unknown()).nullable().optional(),
-    baseName: z.string().max(120).nullable().optional(),
-    forceOverwrite: z.boolean().optional(),
+    ...concurrencyMetadataSchema.shape,
   })
   .strict();
 
@@ -517,7 +515,12 @@ router.get('/sites/:siteId/history', authenticateJwt, requirePartnerSiteAccess, 
 router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
   const parsed = partnerBrandingUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
-    return res.status(400).json({ ok: false, error: 'invalid_branding', message: 'Dữ liệu thương hiệu không hợp lệ.' });
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_branding',
+      message: 'Dữ liệu thương hiệu không hợp lệ.',
+      details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
   }
   try {
     const currentRes = await query<{ id: string; name: string; origin: string | null; status: string; branding: Record<string, unknown>; updated_at: string }>(

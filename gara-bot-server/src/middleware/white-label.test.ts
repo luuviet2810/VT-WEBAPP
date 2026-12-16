@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import { brandingSchema, canonicalOrigin, publicBranding, requirePublicSite, rejectPreviewCredentials, requireLegacyVehicleRequestOrigin, isAllowedLegacyRequestOrigin } from './white-label.middleware.js';
-import { siteSchema } from '../routes/branding.routes.js';
+import { siteSchema, siteUpdateSchema } from '../routes/branding.routes.js';
 
 test('site validation accepts provisional origins and requires a brand key', () => {
   const site = { brand_key: 't-auto', origin: null, name: 'T-auto', enabled: false, branding: {} };
@@ -27,6 +27,63 @@ test('branding rejects unknown, invalid, oversized and unsafe values', () => {
     assert.equal(brandingSchema.safeParse(branding).success, false);
   }
   assert.deepEqual(publicBranding({ siteName: 'T-auto', secret: 'private', logoUrl: 'javascript:alert(1)', phoneRaw: 42 }), { siteName: 'T-auto' });
+});
+
+test('siteUpdateSchema accepts Website Builder payload with concurrency metadata and rejects unknown keys', () => {
+  const payload = {
+    brand_key: 't_auto',
+    origin: 'https://www.tauto.fun',
+    name: 'TUAN AUTO',
+    status: 'active',
+    branding: {
+      siteName: 'TUAN AUTO',
+      slogan: 'Xe cũ tại Hàn Quốc',
+      logoUrl: '',
+      themePreset: 'neon-sport',
+      primaryColor: '#2563EB',
+      themeSecondaryColor: '#10132f',
+      themeAccentColor: '#7C3AED',
+      themePageBackground: '#ffffff',
+      themeFooterBackground: '#10132f',
+      bgDesktopUrl: '',
+      bgMobileUrl: '',
+      bgHeaderUrl: '',
+      bgFooterUrl: '',
+      bgOpacity: 100,
+      bgSize: 'cover',
+      bgPosition: 'center',
+      bgOverlayColor: '#000000',
+      bgOverlayOpacity: 0,
+      bgBlur: 0,
+      bgAttachment: 'scroll',
+      bgHeaderOpacity: 100,
+      bgFooterOpacity: 100,
+      designConfig: {
+        version: 1,
+        layout: {
+          sectionOrder: ['search-filter', 'vehicle-listing'],
+          footerColumnOrder: ['brand-contact', 'addresses', 'social'],
+          headerAlignment: 'spread',
+          elements: {
+            header: { backgroundColor: '#10132f' },
+            'vehicle-name': { fontSize: '18px' },
+          },
+          responsive: {
+            mobile: {
+              'vehicle-price': { color: '#2563EB' },
+            },
+          },
+          customText: { listingHeading: 'Danh sách xe' },
+        },
+      },
+    },
+    baseUpdatedAt: '2026-12-16T10:00:00.000Z',
+    baseBranding: { primaryColor: '#1f59a8' },
+    baseName: 'TUAN AUTO',
+    forceOverwrite: false,
+  };
+  assert.equal(siteUpdateSchema.safeParse(payload).success, true);
+  assert.equal(siteUpdateSchema.safeParse({ ...payload, unknownField: 123 }).success, false);
 });
 
 test('origins must be canonical HTTP origins without paths or credentials', () => {

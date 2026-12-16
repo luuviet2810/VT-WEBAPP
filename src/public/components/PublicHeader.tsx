@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Menu, Phone, Search, X } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
 
-export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }) {
+export function PublicLogo({ className = 'h-10 w-auto', style }: { className?: string; style?: CSSProperties }) {
   const { name, tagline, slogan, logoUrl } = useBranding()
   const subtitle = tagline || slogan
   if (logoUrl) {
@@ -12,13 +12,29 @@ export function PublicLogo({ className = 'h-10 w-auto' }: { className?: string }
       <img
         src={logoUrl}
         alt={subtitle ? `${name} — ${subtitle}` : name}
+        style={{
+          height: style?.height,
+          width: style?.width,
+          objectFit: style?.objectFit,
+          objectPosition: style?.objectPosition,
+        }}
         className={`${className} max-w-full object-contain`}
       />
     )
   }
   return (
     <div className="text-center">
-      <div className="text-xl font-bold text-[var(--public-secondary,#14243e)]">{name}</div>
+      <div
+        style={{
+          color: style?.color,
+          fontSize: style?.fontSize,
+          fontWeight: style?.fontWeight,
+          fontFamily: style?.fontFamily,
+        }}
+        className={style?.color ? 'text-xl font-bold' : 'text-xl font-bold text-[var(--public-secondary,#14243e)]'}
+      >
+        {name}
+      </div>
       {subtitle && <div className="text-xs text-slate-500">{subtitle}</div>}
     </div>
   )
@@ -81,7 +97,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
       <div className="relative z-10 md:hidden">
         <div className="flex min-h-[58px] items-center justify-center px-4 py-2">
           <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
-            <PublicLogo className="h-10 w-auto" />
+            <PublicLogo className="h-10 w-auto" style={logoStyle} />
           </a>
         </div>
         <div className="public-theme-header-bar relative flex items-center gap-3 bg-[var(--public-secondary,#14243e)] px-3 py-2">
@@ -170,17 +186,26 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
       {/* Desktop giữ nguyên điều hướng đã duyệt. */}
       <div className={`relative z-10 mx-auto hidden max-w-7xl items-center ${desktopJustify} px-6 py-3 md:flex`}>
         <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
-          <PublicLogo className="h-14 w-auto" />
+          <PublicLogo className="h-14 w-auto" style={logoStyle} />
         </a>
         <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-          <a href="#available-vehicles" className="public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 border-[var(--public-secondary,#14243e)] py-2">
+          <a
+            href="#available-vehicles"
+            style={{ color: navStyle.color || undefined }}
+            className={`public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 py-2 ${
+              navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'
+            }`}
+          >
             Danh sách xe
           </a>
           {onOpenCarRequest && (
             <button
               type="button"
               onClick={onOpenCarRequest}
-              className="flex min-h-11 items-center whitespace-nowrap py-2 text-slate-600 transition-colors hover:text-[var(--public-secondary,#14243e)]"
+              style={{ color: navStyle.color || undefined }}
+              className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
+                navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+              }`}
             >
               Tìm xe
             </button>

@@ -7,6 +7,7 @@ import { requireAdmin } from '../middleware/rbac.middleware.js';
 import {
   brandingSchema,
   canonicalOrigin,
+  concurrencyMetadataSchema,
   findConflictingSiteByOrigin,
   isReservedPrimaryOrigin,
 } from '../middleware/white-label.middleware.js';
@@ -18,17 +19,28 @@ import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivity
 const router = Router();
 const INVITE_TTL_HOURS = 72;
 
-export const siteSchema = z.object({
+const siteBaseShape = {
   brand_key: z.string().trim().min(1).max(120),
   origin: z.string().max(500).refine(value => canonicalOrigin(value) !== null).nullable(),
   name: z.string().trim().min(1).max(120),
   enabled: z.boolean().optional(),
   status: z.enum(['draft', 'active', 'disabled']).optional(),
   branding: brandingSchema,
-}).strict().refine(site => (site.status !== undefined || site.enabled !== undefined)
-  && (site.status !== 'active' || site.origin !== null)
-  && (site.enabled !== true || site.origin !== null)
-  && (site.status === undefined || site.enabled === undefined || site.enabled === (site.status === 'active')));
+};
+
+function validateSiteLifecycle(site: { status?: string; enabled?: boolean; origin: string | null }) {
+  return (site.status !== undefined || site.enabled !== undefined)
+    && (site.status !== 'active' || site.origin !== null)
+    && (site.enabled !== true || site.origin !== null)
+    && (site.status === undefined || site.enabled === undefined || site.enabled === (site.status === 'active'));
+}
+
+export const siteSchema = z.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+
+export const siteUpdateSchema = z.object({
+  ...siteBaseShape,
+  ...concurrencyMetadataSchema.shape,
+}).strict().refine(validateSiteLifecycle);
 
 const inviteSchema = z.object({
   email: z.string().trim().email().max(200),
@@ -97,9 +109,18 @@ router.post('/sites', async (req, res, next) => {
 });
 
 router.put('/sites/:id', async (req, res, next) => {
-  const parsed = siteSchema.safeParse(req.body);
-  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: 'invalid_site' });
-  const { brand_key, origin, name, branding } = parsed.data;
+  const parsed = siteUpdateSchema.safeParse(req.body);
+  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_site',
+      message: 'Dữ liệu website không hợp lệ.',
+      details: parsed.success
+        ? [{ path: 'id', message: 'Invalid site ID' }]
+        : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  const { brand_key, origin, name, branding, baseUpdatedAt, baseBranding, baseName, forceOverwrite } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
     if (origin) {
@@ -118,13 +139,12 @@ router.put('/sites/:id', async (req, res, next) => {
     if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
     const prev = prevRes.rows[0];
 
-    const bodyMeta = req.body as { baseUpdatedAt?: string; baseBranding?: Record<string, unknown>; baseName?: string; forceOverwrite?: boolean };
     let finalName = name;
     let finalBranding: Record<string, unknown> = branding as Record<string, unknown>;
     let autoMergedFields: string[] = [];
 
-    if (bodyMeta?.baseUpdatedAt) {
-      const allKeys = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {}), ...Object.keys(bodyMeta.baseBranding || {})]));
+    if (baseUpdatedAt) {
+      const allKeys = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {}), ...Object.keys(baseBranding || {})]));
       const { mergeConcurrentBranding } = await import('../utils/brandingMerge.js');
       const mergeRes = mergeConcurrentBranding({
         currentName: prev.name,
@@ -132,11 +152,11 @@ router.put('/sites/:id', async (req, res, next) => {
         currentUpdatedAt: prev.updated_at,
         incomingName: name,
         incomingBranding: finalBranding,
-        baseUpdatedAt: bodyMeta.baseUpdatedAt,
-        baseBranding: bodyMeta.baseBranding,
-        baseName: bodyMeta.baseName,
+        baseUpdatedAt,
+        baseBranding,
+        baseName,
         allowedKeys: allKeys,
-        forceOverwrite: bodyMeta.forceOverwrite,
+        forceOverwrite,
       });
       if (!mergeRes.ok) {
         return res.status(409).json({

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -67,6 +67,29 @@ export default function LayerTree({
 }: LayerTreeProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [dragFooterCol, setDragFooterCol] = useState<FooterColumnKey | null>(null)
+
+  useEffect(() => {
+    if (!selectedElementId) return
+    const ancestors: string[] = []
+    let cur = ELEMENT_REGISTRY[selectedElementId]?.parentId
+    while (cur) {
+      ancestors.push(cur)
+      cur = ELEMENT_REGISTRY[cur]?.parentId ?? null
+    }
+    if (ancestors.length > 0) {
+      setCollapsed((prev) => {
+        const next = { ...prev }
+        let changed = false
+        for (const a of ancestors) {
+          if (next[a]) {
+            next[a] = false
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    }
+  }, [selectedElementId])
 
   const renderNode = (id: ElementId, depth = 0) => {
     const meta = ELEMENT_REGISTRY[id]

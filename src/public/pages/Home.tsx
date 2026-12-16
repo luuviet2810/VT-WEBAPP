@@ -36,6 +36,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           <img
             src={cover.thumbnail || cover.url}
             alt={v.model}
+            style={{ objectFit: imageStyle.objectFit, objectPosition: imageStyle.objectPosition }}
             className="h-full w-full object-cover"
             loading="lazy"
             decoding="async"
@@ -67,11 +68,11 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
         )}
         {/* Dòng 2: Nhiên liệu (trái) + Km (phải) trên CÙNG hàng */}
         <div data-wb-id="vehicle-specs" style={specsStyle} className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
-          <span className="min-w-0 truncate text-[11px] text-slate-600 sm:text-sm">
+          <span className={`min-w-0 truncate text-[11px] sm:text-sm ${specsStyle.color ? '' : 'text-slate-600'}`}>
             {fuelLabel(v.fuelType) ?? '—'}
           </span>
           {v.mileage && (
-            <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-500 sm:text-sm">
+            <span className={`shrink-0 whitespace-nowrap text-[11px] sm:text-sm ${specsStyle.color ? '' : 'text-slate-500'}`}>
               {v.mileage} vạn
             </span>
           )}
@@ -186,7 +187,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
 
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
-          <div data-wb-id="search-bar" style={searchBarStyle}>
+          <div data-wb-id="search-bar" style={{ margin: searchBarStyle.margin, padding: searchBarStyle.padding }}>
             <PublicVehicleFilter
               ref={filterRef}
               vehicles={availableVehicles}
@@ -197,6 +198,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
               searchValue={searchInput}
               onSearchChange={setSearchInput}
               mobileSearchInHeader
+              searchBarStyle={searchBarStyle}
             />
           </div>
         )}
@@ -205,22 +207,48 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
         {availableVehicles !== null && !loadError && (
           <div
             data-wb-id="filter-section"
-            style={filterSectionStyle}
+            style={{
+              gap: filterSectionStyle.gap,
+              padding: filterSectionStyle.padding,
+              margin: filterSectionStyle.margin,
+            }}
             role="group"
             aria-label="Lọc nhanh theo nhiên liệu"
             className="mb-4 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-2.5"
           >
-            {QUICK_FUEL_OPTIONS.map(({ value, label }) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={selectedFuel === value}
-                onClick={() => setSelectedFuel(value)}
-                className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-primary,#14243e)] sm:min-w-28 sm:px-5 sm:text-sm ${selectedFuel === value ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-secondary,#14243e)] text-white' : 'border-slate-200 bg-white text-[var(--public-secondary,#14243e)] hover:border-[var(--public-primary,#14243e)] hover:bg-slate-100'}`}
-              >
-                {label}
-              </button>
-            ))}
+            {QUICK_FUEL_OPTIONS.map(({ value, label }) => {
+              const isSelected = selectedFuel === value
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedFuel(value)}
+                  style={
+                    isSelected
+                      ? {
+                          borderRadius: filterSectionStyle.borderRadius,
+                          fontSize: filterSectionStyle.fontSize,
+                          fontWeight: filterSectionStyle.fontWeight,
+                          fontFamily: filterSectionStyle.fontFamily,
+                        }
+                      : {
+                          backgroundColor: filterSectionStyle.backgroundColor,
+                          color: filterSectionStyle.color,
+                          borderColor: filterSectionStyle.borderColor,
+                          borderRadius: filterSectionStyle.borderRadius,
+                          fontSize: filterSectionStyle.fontSize,
+                          fontWeight: filterSectionStyle.fontWeight,
+                          fontFamily: filterSectionStyle.fontFamily,
+                          opacity: filterSectionStyle.opacity,
+                        }
+                  }
+                  className={`min-h-11 min-w-0 touch-manipulation whitespace-nowrap rounded-lg border px-1 text-[12px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--public-primary,#14243e)] sm:min-w-28 sm:px-5 sm:text-sm ${isSelected ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-secondary,#14243e)] text-white' : 'border-slate-200 bg-white text-[var(--public-secondary,#14243e)] hover:border-[var(--public-primary,#14243e)] hover:bg-slate-100'}`}
+                >
+                  {label}
+                </button>
+              )
+            })}
           </div>
         )}
 

@@ -5,6 +5,8 @@ import {
   Maximize2,
   Minimize2,
   Monitor,
+  PanelLeft,
+  PanelRight,
   RefreshCw,
   Smartphone,
   Tablet,
@@ -32,6 +34,10 @@ interface LiveCanvasProps {
   zoom: number | 'fit'
   onChangeZoom: (z: number | 'fit') => void
   onRefreshPreview: () => void
+  showLayers?: boolean
+  onToggleLayers?: () => void
+  showInspector?: boolean
+  onToggleInspector?: () => void
 }
 
 const DEVICE_DIMENSIONS: Record<BuilderDevice, { width: number; height: number; label: string }> = {
@@ -58,6 +64,10 @@ export default function LiveCanvas({
   zoom,
   onChangeZoom,
   onRefreshPreview,
+  showLayers,
+  onToggleLayers,
+  showInspector,
+  onToggleInspector,
 }: LiveCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const iframeRef = useRef<HTMLIFrameElement>(null)
@@ -80,12 +90,10 @@ export default function LiveCanvas({
 
   const effectiveScale = useMemo(() => {
     if (typeof zoom === 'number') return zoom
-    const availW = Math.max(280, containerSize.width - 36)
-    const availH = Math.max(320, containerSize.height - 36)
+    const availW = Math.max(280, containerSize.width - 32)
     const scaleW = availW / deviceDim.width
-    const scaleH = availH / deviceDim.height
-    return Math.min(1, Math.max(0.35, Math.min(scaleW, scaleH)))
-  }, [zoom, containerSize.width, containerSize.height, deviceDim.width, deviceDim.height])
+    return Math.min(1, Math.max(0.35, scaleW))
+  }, [zoom, containerSize.width, deviceDim.width])
 
   const sendSyncMessages = () => {
     const win = iframeRef.current?.contentWindow
@@ -160,27 +168,41 @@ export default function LiveCanvas({
     <div className="flex h-full flex-col overflow-hidden bg-slate-100">
       {/* Canvas Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2">
-        {/* Device switcher */}
-        <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-          {(
-            [
-              { id: 'desktop', icon: Monitor, label: 'Desktop' },
-              { id: 'tablet', icon: Tablet, label: 'Tablet' },
-              { id: 'mobile', icon: Smartphone, label: 'Mobile' },
-            ] as const
-          ).map(({ id, icon: Icon, label }) => (
+        {/* Left sidebar toggle + Device switcher */}
+        <div className="flex items-center gap-1.5">
+          {onToggleLayers && (
             <button
-              key={id}
               type="button"
-              onClick={() => onChangeDevice(id)}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                activeDevice === id ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              onClick={onToggleLayers}
+              title={showLayers ? 'Ẩn cây thành phần' : 'Hiện cây thành phần'}
+              className={`hidden rounded-lg border p-1.5 transition-colors lg:inline-flex ${
+                showLayers ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
-              <Icon size={14} />
-              <span className="hidden sm:inline">{label}</span>
+              <PanelLeft size={14} />
             </button>
-          ))}
+          )}
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+            {(
+              [
+                { id: 'desktop', icon: Monitor, label: 'Desktop' },
+                { id: 'tablet', icon: Tablet, label: 'Tablet' },
+                { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+              ] as const
+            ).map(({ id, icon: Icon, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChangeDevice(id)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  activeDevice === id ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon size={14} />
+                <span className="hidden sm:inline">{label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Zoom & Viewport badge */}
@@ -259,11 +281,23 @@ export default function LiveCanvas({
               <span className="hidden lg:inline">Mở web thật</span>
             </a>
           )}
+          {onToggleInspector && (
+            <button
+              type="button"
+              onClick={onToggleInspector}
+              title={showInspector ? 'Ẩn bảng thuộc tính' : 'Hiện bảng thuộc tính'}
+              className={`hidden rounded-lg border p-1.5 transition-colors lg:inline-flex ${
+                showInspector ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <PanelRight size={14} />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Scaled Viewport Area */}
-      <div ref={containerRef} className="relative flex flex-1 items-center justify-center overflow-auto p-4">
+      <div ref={containerRef} className="relative flex flex-1 items-start justify-center overflow-auto p-4">
         {loadingPreview || !previewUrl ? (
           <div className="flex flex-col items-center gap-2 text-sm text-slate-500">
             <div className="h-7 w-7 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
