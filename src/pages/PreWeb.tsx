@@ -135,7 +135,7 @@ function VehicleRowInner({
     ? { transform: CSS.Translate.toString(dragProps.transform), transition: dragProps.transition }
     : undefined
 
-  const currentWebStatus: WebStatus = v.isComingSoon ? 'coming_soon' : 'visible'
+  const currentWebStatus: WebStatus = v.isPublic ? 'visible' : 'coming_soon'
 
   return (
     <div
@@ -165,11 +165,6 @@ function VehicleRowInner({
           <div className="flex items-baseline gap-1.5">
             <span className="truncate text-[13px] font-bold leading-tight text-slate-900">{v.model}</span>
             {v.year != null && <span className="shrink-0 text-[11px] font-medium text-slate-500">{v.year}</span>}
-            {v.isComingSoon && v.isPublic && (
-              <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-700">
-                SẮP VỀ
-              </span>
-            )}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] leading-tight">
             <span className="truncate font-semibold text-brand-600">{v.plate || 'Chưa có biển số'}</span>
@@ -179,7 +174,7 @@ function VehicleRowInner({
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-slate-600">
             {mileageLabel(v.mileage) && <span className="shrink-0">{mileageLabel(v.mileage)}</span>}
             <span className="font-semibold text-brand-600">
-              {v.isComingSoon ? `${formatKRW(v.sellPrice)} (Liên hệ)` : formatKRW(v.sellPrice)}
+              {formatKRW(v.sellPrice)}
             </span>
           </div>
         </div>
@@ -617,14 +612,14 @@ function PreWebVehicleManager({
   const visible = useMemo(
     () =>
       inStock
-        .filter((v) => v.isPublic && !v.isComingSoon)
+        .filter((v) => Boolean(v.isPublic))
         .sort((a, b) => (a.publicSortOrder ?? ORDER_TAIL) - (b.publicSortOrder ?? ORDER_TAIL)),
     [inStock]
   )
   const comingSoon = useMemo(
     () =>
       inStock
-        .filter((v) => v.isPublic && v.isComingSoon)
+        .filter((v) => !v.isPublic)
         .sort((a, b) => (a.publicSortOrder ?? ORDER_TAIL) - (b.publicSortOrder ?? ORDER_TAIL)),
     [inStock]
   )
@@ -650,20 +645,16 @@ function PreWebVehicleManager({
     const v = useStore.getState().vehicles.find((x) => x.id === id)
     if (!v) return
 
-    let patch: { isPublic: boolean; isComingSoon: boolean }
-    if (targetStatus === 'visible') {
-      patch = { isPublic: true, isComingSoon: false }
-    } else if (targetStatus === 'coming_soon') {
-      patch = { isPublic: true, isComingSoon: true }
-    } else {
-      patch = { isPublic: false, isComingSoon: false }
-    }
+    const patch: { isPublic: boolean; isComingSoon: boolean } =
+      targetStatus === 'visible'
+        ? { isPublic: true, isComingSoon: false }
+        : { isPublic: false, isComingSoon: false }
 
     try {
       await updateVehicle(id, patch)
       const after = useStore.getState().vehicles.find((x) => x.id === id)
       if (after?.isPublic === patch.isPublic && Boolean(after?.isComingSoon) === patch.isComingSoon) {
-        if (targetStatus === 'hidden') {
+        if (!patch.isPublic) {
           await renumberVisible(id)
         }
         showToast('success', 'Đã cập nhật website')
