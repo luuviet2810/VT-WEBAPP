@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { requireAdmin, requireStaffOrAdmin } from '../middleware/rbac.middleware.js';
-import partnerRoutes, { requirePartnerSiteAccess } from './partner.routes.js';
+import partnerRoutes, { createRequirePartnerSiteAccess, requirePartnerSiteAccess } from './partner.routes.js';
 import brandingRoutes from './branding.routes.js';
 import previewRoutes from './preview.routes.js';
 import { query } from '../database/index.js';
@@ -37,23 +37,52 @@ test('RBAC middleware blocks partner role from admin and staff endpoints', () =>
   }
 });
 
-test('requirePartnerSiteAccess rejects unauthenticated, non-partner roles, and invalid siteId', async () => {
+test('requirePartnerSiteAccess rejects unauthenticated, non-partner/unauthorized roles, and invalid siteId while allowing active staff membership', async () => {
   {
     const res = mockRes();
     await requirePartnerSiteAccess({ params: { siteId: '1' } } as unknown as express.Request, res, () => {});
     assert.equal(res.statusCode, 401);
   }
-  for (const role of ['admin', 'staff'] as const) {
+  {
     const res = mockRes();
     await requirePartnerSiteAccess(
       {
-        user: { id: '1', name: 'Internal', email: 'i@test.local', role, status: 'approved', disabled: false },
+        user: { id: '1', name: 'Internal', email: 'i@test.local', role: 'admin', status: 'approved', disabled: false },
         params: { siteId: '1' },
       } as unknown as express.Request,
       res,
       () => {},
     );
     assert.equal(res.statusCode, 403);
+  }
+  {
+    const deniedGuard = createRequirePartnerSiteAccess((async () => ({ rows: [] })) as unknown as typeof query);
+    const res = mockRes();
+    let nextCalled = false;
+    await deniedGuard(
+      {
+        user: { id: 'staff-1', name: 'Staff', email: 's@test.local', role: 'staff', status: 'approved', disabled: false },
+        params: { siteId: '1' },
+      } as unknown as express.Request,
+      res,
+      () => { nextCalled = true; },
+    );
+    assert.equal(nextCalled, false);
+    assert.equal(res.statusCode, 403);
+  }
+  {
+    const allowedGuard = createRequirePartnerSiteAccess((async () => ({ rows: [{ id: 'm1' }] })) as unknown as typeof query);
+    const res = mockRes();
+    let nextCalled = false;
+    await allowedGuard(
+      {
+        user: { id: 'staff-1', name: 'Staff', email: 's@test.local', role: 'staff', status: 'approved', disabled: false },
+        params: { siteId: '1' },
+      } as unknown as express.Request,
+      res,
+      () => { nextCalled = true; },
+    );
+    assert.equal(nextCalled, true);
   }
   {
     const res = mockRes();

@@ -161,38 +161,51 @@ export default function PublicFooter() {
           <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
             {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
-                <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:justify-between md:gap-5">
-                  <div className="flex shrink-0 flex-col items-center sm:items-start">
+                <div className="flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between md:gap-5">
+                  <div className="flex shrink-0 flex-col items-center md:items-start">
                     <div className="public-theme-footer-logo">
                       <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
                     </div>
                     {subtitle && (
-                      <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 sm:text-left">
+                      <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 md:text-left">
                         {subtitle}
                       </p>
                     )}
                   </div>
                   {links.length > 0 && (
-                    <ul className="min-w-0 space-y-1.5 text-left" aria-label="Thông tin liên hệ nhanh">
-                      {links.map((l) => (
-                        <li key={l.key} className="min-w-0">
-                          <a
-                            href={l.href}
-                            target={l.href.startsWith('tel:') ? undefined : '_blank'}
-                            rel="noreferrer"
-                            aria-label={`${l.label}: ${l.shortText}`}
-                            title={l.href}
-                            className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[#14243e]"
+                    <ul
+                      className={`grid w-full max-w-xs min-w-0 gap-x-4 gap-y-2 text-left md:block md:w-auto md:max-w-none md:space-y-1.5 ${
+                        links.length === 1 ? 'grid-cols-1 justify-items-center' : 'grid-cols-2'
+                      }`}
+                      aria-label="Thông tin liên hệ nhanh"
+                    >
+                      {links.map((l, idx) => {
+                        const isOddLast = links.length > 1 && links.length % 2 === 1 && idx === links.length - 1
+                        return (
+                          <li
+                            key={l.key}
+                            className={`min-w-0 ${
+                              isOddLast ? 'col-span-2 justify-self-center md:col-span-1 md:justify-self-auto' : ''
+                            }`}
                           >
-                            <ContactPlatformIcon
-                              platform={l.key}
-                              size={15}
-                              className="shrink-0 text-[#14243e]"
-                            />
-                            <span className="truncate font-medium">{l.shortText}</span>
-                          </a>
-                        </li>
-                      ))}
+                            <a
+                              href={l.href}
+                              target={l.href.startsWith('tel:') ? undefined : '_blank'}
+                              rel="noreferrer"
+                              aria-label={`${l.label}: ${l.shortText}`}
+                              title={l.href}
+                              className="group inline-flex max-w-full items-center gap-2 text-[12.5px] leading-tight text-slate-600 transition-colors hover:text-[#14243e]"
+                            >
+                              <ContactPlatformIcon
+                                platform={l.key}
+                                size={15}
+                                className="shrink-0 text-[#14243e]"
+                              />
+                              <span className="truncate font-medium">{l.shortText}</span>
+                            </a>
+                          </li>
+                        )
+                      })}
                     </ul>
                   )}
                 </div>

@@ -303,7 +303,7 @@ test('per-website Telegram routing, attribution security, test notification, cop
     assert.equal(tgCalls[0].reply_markup, undefined);
 
     // 7. Submit VT AUTO primary request (should route ONLY to VT AUTO hub chat -1009990001111 topic 22)
-    tgCalls.length = 0;
+    tgCalls.splice(0, tgCalls.length);
     const vtSubmitRes = await originalFetch(`${baseUrl}/api/public/vehicle-requests`, {
       method: 'POST',
       headers: {
@@ -324,7 +324,7 @@ test('per-website Telegram routing, attribution security, test notification, cop
     assert.equal(tgCalls[0].message_thread_id, 22);
     assert.doesNotMatch(tgCalls[0].text, /Nguồn website/);
     assert.doesNotMatch(tgCalls[0].text, /Nguyen Van Test|010-1234-5678|01012345678|E-7|Call after 18:00/);
-    assert.ok(tgCalls[0].reply_markup?.inline_keyboard?.[0]?.[0]?.url?.includes(`/khach-hang-tim-xe/${vtRequestId}`));
+    assert.ok((tgCalls[0] as { reply_markup?: { inline_keyboard?: Array<Array<{ url?: string }>> } })?.reply_markup?.inline_keyboard?.[0]?.[0]?.url?.includes(`/khach-hang-tim-xe/${vtRequestId}`));
 
     // 8. Partner B has NO Telegram configured -> request is retained in DB, outbox skips, NEVER routes to VT AUTO
     const sBBrandingRes = await originalFetch(`${baseUrl}/api/public/branding?origin=${encodeURIComponent(sBOrigin)}`, {
@@ -332,7 +332,7 @@ test('per-website Telegram routing, attribution security, test notification, cop
     });
     const sBToken = ((await sBBrandingRes.json()) as any).data.siteAttributionToken as string;
 
-    tgCalls.length = 0;
+    tgCalls.splice(0, tgCalls.length);
     const sBSubmitRes = await originalFetch(`${baseUrl}/api/public/vehicle-requests`, {
       method: 'POST',
       headers: {
@@ -358,7 +358,7 @@ test('per-website Telegram routing, attribution security, test notification, cop
 
     // 9. T-auto with telegram_copy_primary = true sends BOTH to T-auto AND VT AUTO hub
     await query(`UPDATE public.white_label_sites SET telegram_copy_primary = true WHERE id = $1`, [siteAId]);
-    tgCalls.length = 0;
+    tgCalls.splice(0, tgCalls.length);
     const tAutoCopyRes = await originalFetch(`${baseUrl}/api/public/vehicle-requests`, {
       method: 'POST',
       headers: {

@@ -154,29 +154,36 @@ async function logActivity(
   );
 }
 
-export async function requirePartnerSiteAccess(req: Request, res: Response, next: NextFunction) {
-  if (!req.user) {
-    return res.status(401).json({ ok: false, error: 'unauthorized' });
-  }
-  const siteId = req.params.siteId;
-  if (!/^[1-9]\d{0,17}$/.test(siteId)) {
-    return res.status(400).json({ ok: false, error: 'invalid_site' });
-  }
-  try {
-    const member = await query<{ id: string }>(
-      `SELECT id FROM public.white_label_site_members
-       WHERE site_id = $1 AND user_id = $2 AND status = 'active'
-       LIMIT 1`,
-      [siteId, req.user.id],
-    );
-    if (!member.rows.length) {
-      return res.status(403).json({ ok: false, error: 'site_access_denied' });
+export function createRequirePartnerSiteAccess(dbQuery: typeof query = query) {
+  return async function requirePartnerSiteAccess(req: Request, res: Response, next: NextFunction) {
+    if (!req.user) {
+      return res.status(401).json({ ok: false, error: 'unauthorized' });
     }
-    return next();
-  } catch (err) {
-    return next(err);
-  }
+    if (req.user.role !== 'partner' && req.user.role !== 'staff') {
+      return res.status(403).json({ ok: false, error: 'partner_role_required' });
+    }
+    const siteId = req.params.siteId;
+    if (!/^[1-9]\d{0,17}$/.test(siteId)) {
+      return res.status(400).json({ ok: false, error: 'invalid_site' });
+    }
+    try {
+      const member = await dbQuery<{ id: string }>(
+        `SELECT id FROM public.white_label_site_members
+         WHERE site_id = $1 AND user_id = $2 AND status = 'active'
+         LIMIT 1`,
+        [siteId, req.user.id],
+      );
+      if (!member.rows.length) {
+        return res.status(403).json({ ok: false, error: 'site_access_denied' });
+      }
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
 }
+
+export const requirePartnerSiteAccess = createRequirePartnerSiteAccess();
 
 router.use((_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
