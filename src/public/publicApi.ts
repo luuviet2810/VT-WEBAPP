@@ -24,6 +24,7 @@ export interface PublicVehicle {
   options?: string[] | null
   publicSortOrder?: number | null
   isComingSoon?: boolean
+  cover?: PublicVehicleImage | null
   updatedAt: string
 }
 
@@ -50,6 +51,7 @@ function mapVehicle(r: Row): PublicVehicle {
     options: (r.options as string[]) ?? null,
     publicSortOrder: (r.publicSortOrder != null ? Number(r.publicSortOrder) : (r.public_sort_order != null ? Number(r.public_sort_order) : null)),
     isComingSoon: Boolean(r.isComingSoon ?? r.is_coming_soon ?? false),
+    cover: r.cover ? mapImage(r.cover as Row) : null,
     updatedAt: (r.updatedAt || r.updated_at) as string ?? '',
   }
 }
@@ -70,6 +72,16 @@ export async function getPublicVehicles(): Promise<PublicVehicle[]> {
     return (data ?? []).map((r) => mapVehicle(r as Row))
   } catch (err) {
     console.error('[PublicApi] getPublicVehicles failed:', err)
+    return []
+  }
+}
+
+export async function getPublicUpcomingVehicles(): Promise<PublicVehicle[]> {
+  try {
+    const data = await apiGet<any[]>('/api/public/upcoming-vehicles')
+    return (data ?? []).map((r) => mapVehicle(r as Row))
+  } catch (err) {
+    console.error('[PublicApi] getPublicUpcomingVehicles failed:', err)
     return []
   }
 }

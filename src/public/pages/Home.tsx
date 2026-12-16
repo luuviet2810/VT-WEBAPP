@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { Car, RotateCcw } from 'lucide-react'
-import { getAllPublicImages, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
+import { Car, PhoneCall, RotateCcw } from 'lucide-react'
+import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
 import PublicHeader from '../components/PublicHeader'
 import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatKRW, fuelLabel } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
+import { useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 
 const QUICK_FUEL_OPTIONS: { value: QuickFuel; label: string }[] = [
@@ -86,6 +87,104 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
   )
 }
 
+function UpcomingVehicleCard({
+  vehicle: v,
+  cover,
+  onOpenCarRequest,
+}: {
+  vehicle: PublicVehicle
+  cover?: PublicVehicleImage | null
+  onOpenCarRequest?: () => void
+}) {
+  const [imgError, setImgError] = useState(false)
+  const siteSettings = useSiteSettings()
+  const cardStyle = useBuilderElementStyle('vehicle-card')
+  const imageStyle = useBuilderElementStyle('vehicle-image')
+  const nameStyle = useBuilderElementStyle('vehicle-name')
+  const specsStyle = useBuilderElementStyle('vehicle-specs')
+  const priceStyle = useBuilderElementStyle('vehicle-price')
+  const effectiveCover = cover || v.cover || null
+
+  return (
+    <article
+      data-testid={`upcoming-vehicle-card-${v.id}`}
+      data-wb-id="vehicle-card"
+      style={cardStyle}
+      className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-300 hover:shadow-md"
+    >
+      <div data-wb-id="vehicle-image" style={imageStyle} className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
+        {effectiveCover && !imgError ? (
+          <img
+            src={effectiveCover.thumbnail || effectiveCover.url}
+            alt={v.model}
+            style={{ objectFit: imageStyle.objectFit, objectPosition: imageStyle.objectPosition }}
+            className="h-full w-full object-cover"
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgError(true)}
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-slate-400">
+            <Car size={28} className="text-slate-300" />
+            <span className="text-[10px] font-medium leading-tight text-slate-400 sm:text-xs">Đang cập nhật ảnh</span>
+          </div>
+        )}
+        <div className="absolute left-1.5 top-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-xs backdrop-blur-xs sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+          Sắp về
+        </div>
+      </div>
+      <div className="public-card-accent" aria-hidden="true" />
+      <div className="flex flex-1 flex-col justify-between space-y-1.5 p-1.5 sm:p-3.5">
+        <div className="space-y-1">
+          <div className="flex min-h-[2rem] flex-col justify-start gap-0.5 sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-1">
+            <span data-wb-id="vehicle-name" style={nameStyle} className="min-w-0 truncate text-[12px] font-bold leading-tight text-slate-900 sm:text-base" title={v.model}>
+              {v.model}
+            </span>
+            {v.year != null && (
+              <span className="shrink-0 whitespace-nowrap text-[11px] leading-tight text-slate-500 sm:text-sm">{v.year}</span>
+            )}
+          </div>
+          {v.brand && (
+            <div className="truncate text-[11px] leading-tight text-slate-500 sm:text-sm">{v.brand}</div>
+          )}
+          <div data-wb-id="vehicle-specs" style={specsStyle} className="flex flex-wrap items-baseline justify-between gap-x-1 gap-y-0">
+            <span className={`min-w-0 truncate text-[11px] sm:text-sm ${specsStyle.color ? '' : 'text-slate-600'}`}>
+              {fuelLabel(v.fuelType) ?? '—'}
+            </span>
+            {v.mileage && (
+              <span className={`shrink-0 whitespace-nowrap text-[11px] sm:text-sm ${specsStyle.color ? '' : 'text-slate-500'}`}>
+                {v.mileage} vạn
+              </span>
+            )}
+          </div>
+          <div data-wb-id="vehicle-price" style={priceStyle} className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-lg">
+            {v.sellPrice != null ? formatKRW(v.sellPrice) : 'Liên hệ'}
+          </div>
+        </div>
+
+        {onOpenCarRequest ? (
+          <button
+            type="button"
+            onClick={onOpenCarRequest}
+            className="public-theme-action inline-flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] sm:rounded-lg sm:py-2 sm:text-xs"
+          >
+            <PhoneCall size={12} />
+            <span>Liên hệ tư vấn</span>
+          </button>
+        ) : (
+          <a
+            href={siteSettings.phoneRaw ? `tel:${siteSettings.phoneRaw}` : '#footer-contact'}
+            className="public-theme-action inline-flex w-full items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 active:scale-[0.99] sm:rounded-lg sm:py-2 sm:text-xs"
+          >
+            <PhoneCall size={12} />
+            <span>Liên hệ tư vấn</span>
+          </a>
+        )}
+      </div>
+    </article>
+  )
+}
+
 /**
  * Trang chính Public Web:
  * - Banner carousel
@@ -94,6 +193,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
  */
 export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => void }) {
   const [vehicles, setVehicles] = useState<PublicVehicle[] | null>(null)
+  const [upcomingList, setUpcomingList] = useState<PublicVehicle[]>([])
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
   const [hasActiveFilters, setHasActiveFilters] = useState(false)
   const [selectedFuel, setSelectedFuel] = useState<QuickFuel>('')
@@ -110,9 +210,14 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     let cancelled = false
     async function load() {
       try {
-        const [vs, imgs] = await Promise.all([getPublicVehicles(), getAllPublicImages()])
+        const [vs, upcoming, imgs] = await Promise.all([
+          getPublicVehicles(),
+          getPublicUpcomingVehicles(),
+          getAllPublicImages(),
+        ])
         if (cancelled) return
         setVehicles(vs)
+        setUpcomingList(upcoming)
         // Chỉ khởi tạo filteredVehicles cho danh sách xe đang có (không tính xe sắp về)
         const avail = vs.filter((v) => !v.isComingSoon)
         setFilteredVehicles(avail)
@@ -133,9 +238,11 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
   }, [vehicles])
 
   const upcomingVehicles = useMemo(() => {
-    if (!vehicles) return []
-    return vehicles.filter((v) => Boolean(v.isComingSoon))
-  }, [vehicles])
+    const legacyComingSoon = vehicles ? vehicles.filter((v) => Boolean(v.isComingSoon)) : []
+    if (upcomingList.length === 0) return legacyComingSoon
+    const seen = new Set(upcomingList.map((v) => v.id))
+    return [...upcomingList, ...legacyComingSoon.filter((v) => !seen.has(v.id))]
+  }, [vehicles, upcomingList])
 
   const handleFilteredChange = useCallback((filtered: PublicVehicle[], active: boolean) => {
     setFilteredVehicles(filtered)
@@ -318,18 +425,33 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
         {/* SECTION 2: XE SẮP VỀ (UPCOMING / COMING SOON VEHICLES) */}
         {/* ======================================================== */}
         {!loadError && upcomingVehicles.length > 0 && (
-          <section id="upcoming-vehicles" className="mt-12 border-t border-slate-200/80 pt-8">
+          <section id="upcoming-vehicles" data-testid="upcoming-vehicles-section" className="mt-12 border-t border-slate-200/80 pt-8">
             <div className="mb-4">
-              <h2 className="text-xl font-extrabold text-slate-900">XE SẮP VỀ</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-extrabold text-[var(--public-secondary,#14243e)] sm:text-xl">
+                  Xe sắp về
+                </h2>
+                <span
+                  data-testid="upcoming-vehicles-count"
+                  className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800"
+                >
+                  {upcomingVehicles.length} xe
+                </span>
+              </div>
               <p className="mt-1 text-xs text-slate-500 sm:text-sm">
                 Những mẫu xe đang chuẩn bị về. Liên hệ với chúng tôi để được tư vấn và cập nhật lịch xe về.
               </p>
             </div>
 
-            {/* CATALOGUE XE SẮP VỀ (3 CỘT) */}
+            {/* CATALOGUE XE SẮP VỀ (3 CỘT / 4 CỘT) */}
             <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
               {upcomingVehicles.map((v) => (
-                <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
+                <UpcomingVehicleCard
+                  key={v.id}
+                  vehicle={v}
+                  cover={coverByVehicle.get(v.id)}
+                  onOpenCarRequest={onOpenCarRequest}
+                />
               ))}
             </div>
           </section>

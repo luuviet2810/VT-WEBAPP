@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   getPublicVehicles,
+  getPublicUpcomingVehicles,
   getPublicVehicleById,
   getAllPublicImages,
   getPublicVehicleImages,
@@ -21,6 +22,7 @@ const router = Router();
 
 // Các endpoint công khai phục vụ Public Web (không yêu cầu JWT token)
 router.get('/vehicles', getPublicVehicles);
+router.get('/upcoming-vehicles', getPublicUpcomingVehicles);
 router.get('/vehicles/:id', getPublicVehicleById);
 router.get('/images', getAllPublicImages);
 router.get('/vehicles/:id/images', getPublicVehicleImages);

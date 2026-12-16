@@ -6575,6 +6575,68 @@ async function getPublicVehicles(req, res) {
     });
   }
 }
+async function getPublicUpcomingVehicles(req, res) {
+  try {
+    const result = await query(
+      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, updated_at
+       FROM vehicles
+       WHERE status = 'available'
+         AND COALESCE(is_public, false) = false
+       ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
+    );
+    const coverByVehicle = /* @__PURE__ */ new Map();
+    if (result.rows.length > 0) {
+      const vehicleIds = result.rows.map((r) => r.id);
+      const imgResult = await query(
+        `SELECT id, vehicle_id, url, thumbnail, sort_order
+         FROM vehicle_images
+         WHERE vehicle_id = ANY($1)
+           AND category = 'website'
+         ORDER BY vehicle_id, sort_order ASC, id ASC`,
+        [vehicleIds]
+      );
+      const firstRowByVehicle = /* @__PURE__ */ new Map();
+      for (const imgRow of imgResult.rows) {
+        if (isThumbnailRow2(imgRow)) continue;
+        if (!firstRowByVehicle.has(imgRow.vehicle_id)) {
+          firstRowByVehicle.set(imgRow.vehicle_id, imgRow);
+        }
+      }
+      const signedCovers = await Promise.all(
+        Array.from(firstRowByVehicle.entries()).map(async ([vid, row]) => [vid, await signPublicImage(row)])
+      );
+      for (const [vid, signed] of signedCovers) {
+        coverByVehicle.set(vid, signed);
+      }
+    }
+    const data = result.rows.map((r) => ({
+      id: r.id,
+      model: r.model || "",
+      brand: r.brand ?? null,
+      year: r.year ? Number(r.year) : null,
+      fuelType: r.fuel_type ?? null,
+      mileage: r.mileage ?? null,
+      color: r.color ?? null,
+      sellPrice: r.sell_price != null ? Number(r.sell_price) : null,
+      options: r.options ?? null,
+      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+      isComingSoon: true,
+      cover: coverByVehicle.get(r.id) ?? null,
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+    }));
+    return res.status(200).json({
+      ok: true,
+      data
+    });
+  } catch (err) {
+    console.error("[Public Controller] getPublicUpcomingVehicles error:", err);
+    return res.status(500).json({
+      ok: false,
+      error: "internal_error",
+      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe s\u1EAFp v\u1EC1"
+    });
+  }
+}
 async function getPublicVehicleById(req, res) {
   try {
     const { id } = req.params;
@@ -9630,6 +9692,7 @@ async function resolveVehicleRequestSite(req, res, next) {
 // gara-bot-server/src/routes/public.routes.ts
 var router14 = Router14();
 router14.get("/vehicles", getPublicVehicles);
+router14.get("/upcoming-vehicles", getPublicUpcomingVehicles);
 router14.get("/vehicles/:id", getPublicVehicleById);
 router14.get("/images", getAllPublicImages);
 router14.get("/vehicles/:id/images", getPublicVehicleImages);
