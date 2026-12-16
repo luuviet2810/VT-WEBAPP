@@ -5,15 +5,16 @@ import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
 
 export function PublicLogo({ className = 'h-10 w-auto', style }: { className?: string; style?: CSSProperties }) {
-  const { name, tagline, slogan, logoUrl } = useBranding()
+  const { name, tagline, slogan, logoUrl, logoHeight } = useBranding()
   const subtitle = tagline || slogan
   if (logoUrl) {
+    const resolvedHeight = style?.height || (logoHeight ? `${logoHeight}px` : undefined)
     return (
       <img
         src={logoUrl}
         alt={subtitle ? `${name} — ${subtitle}` : name}
         style={{
-          height: style?.height,
+          height: resolvedHeight,
           width: style?.width,
           objectFit: style?.objectFit,
           objectPosition: style?.objectPosition,

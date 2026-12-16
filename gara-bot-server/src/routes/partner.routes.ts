@@ -954,7 +954,13 @@ router.post('/sites/:siteId/preview-token', authenticateJwt, requirePartnerSiteA
   if (!secret) return res.status(503).json({ ok: false, error: 'preview_unavailable' });
   try {
     const token = jwt.sign(
-      { siteId: req.params.siteId, scope: 'white-label-preview', partnerUserId: req.user!.id },
+      {
+        siteId: req.params.siteId,
+        scope: 'white-label-preview',
+        ...(req.user!.role === 'admin'
+          ? { adminUserId: req.user!.id }
+          : { partnerUserId: req.user!.id }),
+      },
       secret,
       { algorithm: 'HS256', expiresIn: 900, audience: 'white-label-preview' },
     );

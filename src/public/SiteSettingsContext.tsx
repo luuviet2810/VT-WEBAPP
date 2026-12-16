@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
@@ -6,7 +6,7 @@ import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
@@ -23,6 +23,7 @@ function brandingFromPayload(
     tagline: text(b.tagline),
     slogan: text(b.slogan),
     logoUrl: webUrl(b.logoUrl ?? b.logo_url),
+    logoHeight: typeof b.logoHeight === 'number' && Number.isFinite(b.logoHeight) ? b.logoHeight : undefined,
     faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url),
     primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
     theme: deriveThemeFromBranding(b),
@@ -57,6 +58,7 @@ function webUrl(value: unknown): string {
 export function SiteSettingsProvider({ children }: { children: React.ReactNode }) {
   const [branding, setBranding] = useState<Branding | null>(null)
   const [failed, setFailed] = useState(false)
+  const rawBrandingRef = useRef<Record<string, unknown>>({})
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
@@ -102,8 +104,16 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         })
         const result = await response.json()
         const site = result?.data
-        if (!response.ok || result?.ok !== true || !site || (isPreview ? site.preview !== true : site.enabled !== true || site.origin !== window.location.origin) || !text(site.name) || !site.branding || typeof site.branding !== 'object' || Array.isArray(site.branding)) throw new Error('Invalid branding')
+        if (!response.ok || result?.ok !== true || !site || (isPreview ? site.preview !== true : site.enabled !== true || site.origin !== window.location.origin) || !text(site.name) || !site.branding || typeof site.branding !== 'object' || Array.isArray(site.branding)) {
+          if (isPreview && window.parent !== window) {
+            try {
+              window.parent.postMessage({ type: 'vt:preview-error', status: response.status }, window.location.origin)
+            } catch { /* ignore */ }
+          }
+          throw new Error('Invalid branding')
+        }
         const b = site.branding
+        rawBrandingRef.current = { ...(b as Record<string, unknown>) }
         setBranding(
           brandingFromPayload(text(site.name), b, {
             siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
@@ -127,9 +137,14 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
       const msg = event.data
       if (!msg || typeof msg !== 'object' || msg.type !== 'vt:preview-branding') return
       if (!msg.branding || typeof msg.branding !== 'object' || Array.isArray(msg.branding)) return
+      const mergedRaw = {
+        ...rawBrandingRef.current,
+        ...(msg.branding as Record<string, unknown>),
+      }
+      rawBrandingRef.current = mergedRaw
       setBranding((prev) => {
         if (!prev?.isPreview) return prev
-        return brandingFromPayload(prev.name, msg.branding as Record<string, unknown>, {
+        return brandingFromPayload(prev.name, mergedRaw, {
           siteAttributionToken: prev.siteAttributionToken,
           isPreview: true,
           carRequestEnabled: prev.settings.carRequestEnabled !== false,

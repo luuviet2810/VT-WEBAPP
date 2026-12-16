@@ -146,6 +146,8 @@ export default function WebsiteBuilderWorkspace({
 
   const store = useBuilderStore(defaultBrand, DEFAULT_DESIGN_CONFIG)
 
+  const lastPreviewRecoveryRef = useRef<number>(0)
+
   const loadPreviewToken = useCallback(
     async (site: BuilderSiteSummary) => {
       setLoadingPreview(true)
@@ -160,6 +162,14 @@ export default function WebsiteBuilderWorkspace({
     },
     [mode],
   )
+
+  const handlePreviewAuthError = useCallback(() => {
+    if (!selectedSite) return
+    const now = Date.now()
+    if (now - lastPreviewRecoveryRef.current < 15000) return
+    lastPreviewRecoveryRef.current = now
+    void loadPreviewToken(selectedSite)
+  }, [selectedSite, loadPreviewToken])
 
   useEffect(() => {
     let cancelled = false
@@ -501,6 +511,7 @@ export default function WebsiteBuilderWorkspace({
                 zoom={store.zoom}
                 onChangeZoom={store.setZoom}
                 onRefreshPreview={() => selectedSite && loadPreviewToken(selectedSite)}
+                onPreviewAuthError={handlePreviewAuthError}
                 showLayers={showLayers}
                 onToggleLayers={() => setShowLayers((v) => !v)}
                 showInspector={showInspector}
@@ -589,6 +600,7 @@ export default function WebsiteBuilderWorkspace({
                 zoom={store.zoom}
                 onChangeZoom={store.setZoom}
                 onRefreshPreview={() => selectedSite && loadPreviewToken(selectedSite)}
+                onPreviewAuthError={handlePreviewAuthError}
               />
             </div>
           </div>

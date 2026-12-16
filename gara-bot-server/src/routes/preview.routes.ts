@@ -32,21 +32,32 @@ router.get('/branding', async (req, res, next) => {
   const match = /^Bearer ([^\s]+)$/.exec(req.get('Authorization') || '');
   let siteId: string;
   let partnerUserId: string | null = null;
+  let adminUserId: string | null = null;
   try {
     const payload = jwt.verify(match?.[1] || '', secret, { algorithms: ['HS256'], audience: 'white-label-preview' });
     if (typeof payload === 'string' || payload.scope !== 'white-label-preview' || typeof payload.siteId !== 'string' || !/^[1-9]\d{0,17}$/.test(payload.siteId)) throw new Error('invalid');
     siteId = payload.siteId;
-    if (typeof payload.partnerUserId === 'string' && payload.partnerUserId) {
+    if (typeof payload.adminUserId === 'string' && payload.adminUserId) {
+      adminUserId = payload.adminUserId;
+    } else if (typeof payload.partnerUserId === 'string' && payload.partnerUserId) {
       partnerUserId = payload.partnerUserId;
     }
   } catch { return res.status(401).json({ ok: false, error: 'invalid_preview_token' }); }
   try {
-    if (partnerUserId) {
+    if (adminUserId) {
+      const adminAccess = await query(
+        `SELECT 1 FROM public.users WHERE id = $1 AND role = 'admin' AND disabled = false LIMIT 1`,
+        [adminUserId],
+      );
+      if (!adminAccess.rows.length) {
+        return res.status(401).json({ ok: false, error: 'preview_access_revoked' });
+      }
+    } else if (partnerUserId) {
       const access = await query(
         `SELECT 1
          FROM public.white_label_site_members m
          JOIN public.users u ON u.id = m.user_id
-         WHERE m.site_id = $1 AND m.user_id = $2 AND m.status = 'active' AND u.role = 'partner' AND u.disabled = false
+         WHERE m.site_id = $1 AND m.user_id = $2 AND m.status = 'active' AND u.role IN ('partner', 'staff') AND u.disabled = false
          LIMIT 1`,
         [siteId, partnerUserId],
       );

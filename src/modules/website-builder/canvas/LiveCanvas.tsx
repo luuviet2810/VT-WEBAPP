@@ -34,6 +34,7 @@ interface LiveCanvasProps {
   zoom: number | 'fit'
   onChangeZoom: (z: number | 'fit') => void
   onRefreshPreview: () => void
+  onPreviewAuthError?: () => void
   showLayers?: boolean
   onToggleLayers?: () => void
   showInspector?: boolean
@@ -64,6 +65,7 @@ export default function LiveCanvas({
   zoom,
   onChangeZoom,
   onRefreshPreview,
+  onPreviewAuthError,
   showLayers,
   onToggleLayers,
   showInspector,
@@ -103,15 +105,17 @@ export default function LiveCanvas({
       {
         type: 'vt:preview-branding',
         branding: {
+          siteName: brand.name || undefined,
           tagline: brand.tagline || null,
+          slogan: brand.tagline || null,
           logoUrl: brand.logoUrl || null,
           logoHeight: brand.logoHeight,
           themePreset: brand.themePreset,
           primaryColor: brand.primaryColor,
-          secondaryColor: brand.secondaryColor,
-          accentColor: brand.accentColor,
-          pageBackground: brand.pageBackground,
-          footerBackground: brand.footerBackground,
+          themeSecondaryColor: brand.secondaryColor,
+          themeAccentColor: brand.accentColor,
+          themePageBackground: brand.pageBackground,
+          themeFooterBackground: brand.footerBackground,
           bgHeaderUrl: brand.bgHeaderUrl || null,
           bgHeaderOpacity: brand.bgHeaderOpacity,
           bgDesktopUrl: brand.bgDesktopUrl || null,
@@ -149,6 +153,9 @@ export default function LiveCanvas({
       if (event.data.type === 'vt:preview-ready') {
         setIframeReady(true)
         sendSyncMessages()
+      } else if (event.data.type === 'vt:preview-error') {
+        setIframeReady(false)
+        onPreviewAuthError?.()
       } else if (event.data.type === 'vt:element-select' && typeof event.data.elementId === 'string') {
         onSelectElement(event.data.elementId as ElementId)
       }

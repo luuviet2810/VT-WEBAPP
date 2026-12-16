@@ -120,7 +120,7 @@ function PublicAppShell() {
     }
     if (primaryColor || theme) {
       const style = document.createElement('style')
-      style.textContent = `:root { --public-primary: ${theme.primary}; --public-secondary: ${theme.secondary}; --public-accent: ${theme.accent}; --public-page-bg: ${theme.pageBackground}; --public-footer-bg: ${theme.footerBackground}; --public-text: ${theme.text}; --public-gradient: ${theme.gradient}; } .text-brand-600 { color: var(--public-primary) } .bg-brand-600 { background-color: var(--public-primary) } .border-brand-600 { border-color: var(--public-primary) }`
+      style.textContent = `:root { --public-primary: ${theme.primary}; --public-secondary: ${theme.secondary}; --public-accent: ${theme.accent}; --public-page-bg: ${theme.pageBackground}; --public-footer-bg: ${theme.footerBackground}; --public-text: ${theme.text}; --public-gradient: ${theme.gradient}; --public-primary-dark: ${theme.primaryDark}; --public-primary-soft: ${theme.primarySoft}; --public-accent-soft: ${theme.accentSoft}; --public-border-tint: ${theme.borderTint}; } .text-brand-600 { color: var(--public-primary) } .bg-brand-600 { background-color: var(--public-primary) } .border-brand-600 { border-color: var(--public-primary) }`
 
       document.head.appendChild(style)
       nodes.push(style)
