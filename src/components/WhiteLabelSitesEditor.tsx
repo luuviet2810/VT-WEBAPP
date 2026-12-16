@@ -122,7 +122,7 @@ const PRESET_THEMES = {
   },
   neon: {
     label: 'Neon Sport', primary: '#06d6f2', secondary: '#312e81', accent: '#8b5cf6',
-    page: '#eef7ff', footer: '#111044', text: '#101336', gradient: 'linear-gradient(135deg, #06d6f2 0%, #2563eb 48%, #8b5cf6 100%)',
+    page: '#f4f6ff', footer: '#10132f', text: '#10132f', gradient: 'linear-gradient(135deg, #06d6f2 0%, #2563eb 50%, #8b5cf6 100%)',
   },
 } as const
 

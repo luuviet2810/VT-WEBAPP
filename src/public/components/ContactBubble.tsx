@@ -54,7 +54,7 @@ export default function ContactBubble() {
         aria-label="Liên hệ"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-[#14243e] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
+        className="public-theme-chat-btn flex h-12 w-12 items-center justify-center rounded-full bg-[#14243e] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
       >
         {open ? <X size={24} /> : <MessageCircle size={24} />}
       </button>

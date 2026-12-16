@@ -33,12 +33,12 @@ function themeFromBranding(value: Record<string, unknown>): PublicTheme {
     primary: color('primaryColor', neon ? '#06d6f2' : DEFAULT_THEME.primary),
     secondary: color('themeSecondaryColor', neon ? '#312e81' : DEFAULT_THEME.secondary),
     accent: color('themeAccentColor', neon ? '#8b5cf6' : DEFAULT_THEME.accent),
-    pageBackground: color('themePageBackground', neon ? '#eef7ff' : DEFAULT_THEME.pageBackground),
-    footerBackground: color('themeFooterBackground', neon ? '#111044' : DEFAULT_THEME.footerBackground),
-    text: color('themeTextColor', neon ? '#101336' : DEFAULT_THEME.text),
+    pageBackground: color('themePageBackground', neon ? '#f4f6ff' : DEFAULT_THEME.pageBackground),
+    footerBackground: color('themeFooterBackground', neon ? '#10132f' : DEFAULT_THEME.footerBackground),
+    text: color('themeTextColor', neon ? '#10132f' : DEFAULT_THEME.text),
     gradient: typeof value.themeGradient === 'string' && value.themeGradient.trim()
       ? value.themeGradient.trim()
-      : neon ? 'linear-gradient(135deg, #06d6f2 0%, #2563eb 48%, #8b5cf6 100%)' : DEFAULT_THEME.gradient,
+      : neon ? 'linear-gradient(135deg, #06d6f2 0%, #2563eb 50%, #8b5cf6 100%)' : DEFAULT_THEME.gradient,
   }
 }
 

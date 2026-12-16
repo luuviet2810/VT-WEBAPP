@@ -44,6 +44,7 @@ function VehicleCard({ vehicle: v, cover }: { vehicle: PublicVehicle; cover?: Pu
           </div>
         )}
       </div>
+      <div className="public-card-accent" aria-hidden="true" />
       <div className="space-y-1 p-1.5 sm:p-3.5">
         {/* Dòng 1: Tên xe (trái, bold, truncate) + Năm (phải, không xuống dòng) */}
         <div className="flex min-h-[2rem] flex-col justify-start gap-0.5 sm:min-h-0 sm:flex-row sm:items-center sm:justify-between sm:gap-1">
@@ -155,7 +156,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     <>
     <div id="top" />
     <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} onOpenCarRequest={onOpenCarRequest} />
-    <main className="bg-[#f5f7f9]">
+    <main className="public-theme-main bg-[#f5f7f9]">
       {/* BANNER */}
       {PUBLIC_BANNER_ENABLED && bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
 

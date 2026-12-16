@@ -151,7 +151,9 @@ export default function PublicFooter() {
               <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
                 <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start sm:justify-between md:gap-5">
                   <div className="flex shrink-0 flex-col items-center sm:items-start">
-                    <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
+                    <div className="public-theme-footer-logo">
+                      <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
+                    </div>
                     {subtitle && (
                       <p className="mt-2 text-center text-xs font-semibold tracking-wide text-slate-600 sm:text-left">
                         {subtitle}
@@ -208,7 +210,7 @@ export default function PublicFooter() {
                           title={l.ariaLabel}
                           className="group flex min-w-[54px] flex-col items-center gap-1.5 text-center transition-opacity hover:opacity-80"
                         >
-                          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#14243e] text-white shadow-sm">
+                          <span className="public-theme-social-icon flex h-11 w-11 items-center justify-center rounded-full bg-[#14243e] text-white shadow-sm">
                             <ContactPlatformIcon platform={l.key} size={20} />
                           </span>
                           <span className="text-[11px] font-medium leading-tight text-slate-700">

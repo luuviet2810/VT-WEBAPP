@@ -146,7 +146,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
           <PublicLogo className="h-14 w-auto" />
         </a>
         <nav aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-          <a href="#available-vehicles" className="flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">
+          <a href="#available-vehicles" className="public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 border-[#14243e] py-2">
             Danh sách xe
           </a>
           {onOpenCarRequest && (
@@ -167,7 +167,7 @@ export default function PublicHeader({ searchInput, onSearchChange, onOpenCarReq
         {s.phoneRaw && s.phoneDisplay && (
           <a
             href={`tel:${s.phoneRaw}`}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14243e] px-4 py-2 text-sm font-semibold text-white"
+            className="public-theme-hotline inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[#14243e] px-4 py-2 text-sm font-semibold text-white"
           >
             <Phone size={15} className="shrink-0" /> {s.phoneDisplay}
           </a>
