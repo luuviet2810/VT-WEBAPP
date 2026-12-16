@@ -11,6 +11,7 @@ import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 export default function ContactBubble() {
   const [open, setOpen] = useState(false)
   const s = useSiteSettings()
+  const contactBtnStyle = useBuilderElementStyle('contact-button')
 
   const channels = (
     [
@@ -53,7 +54,7 @@ export default function ContactBubble() {
       <button
         type="button"
         data-wb-id="contact-button"
-        style={useBuilderElementStyle('contact-button')}
+        style={contactBtnStyle}
         aria-label="Liên hệ"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}

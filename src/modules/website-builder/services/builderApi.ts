@@ -186,17 +186,9 @@ export async function createBuilderPreviewUrl(mode: 'admin' | 'partner', site: W
       ? `/api/partner/sites/${encodeURIComponent(String(site.id))}/preview-token`
       : `/api/preview/sites/${encodeURIComponent(String(site.id))}/token`
 
-  const res = await apiPost<{ token: string }>(endpoint, {}, { timeoutMs: 15000 })
-  const publicBase = site.origin || (typeof window !== 'undefined' ? window.location.origin : '')
-  const normalizedBase = publicBase.replace(/\/$/, '')
-  const apiBase = getApiBaseUrl()
-  const params = new URLSearchParams({
-    previewToken: res.token,
-    siteId: String(site.id),
-    builder: '1',
-  })
-  if (apiBase) params.set('apiBase', apiBase)
-  return `${normalizedBase}/?${params.toString()}`
+  const res = await apiPost<{ token: string }>(endpoint, undefined, { timeoutMs: 15000 })
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  return `${origin}/?mode=public#preview=${encodeURIComponent(res.token)}`
 }
 
 export async function uploadBuilderAsset(

@@ -100,6 +100,10 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
   const [images, setImages] = useState<PublicVehicleImage[]>([])
   const [loadError, setLoadError] = useState(false)
   const filterRef = useRef<PublicVehicleFilterRef>(null)
+  const searchBarStyle = useBuilderElementStyle('search-bar')
+  const filterSectionStyle = useBuilderElementStyle('filter-section')
+  const vehicleListingStyle = useBuilderElementStyle('vehicle-listing')
+  const customText = useDesignCustomText()
 
   useEffect(() => {
     let cancelled = false
@@ -176,13 +180,13 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
         {/* TIÊU ĐỀ DANH SÁCH XE */}
         <div className="mb-3 sm:mb-4">
           <h1 className="text-lg sm:text-xl font-extrabold text-[var(--public-secondary,#14243e)]">
-            {useDesignCustomText().listingHeading?.trim() || 'Danh sách xe'}
+            {customText.listingHeading?.trim() || 'Danh sách xe'}
           </h1>
         </div>
 
         {/* BỘ LỌC XE THÔNG MINH (CHỈ ÁP DỤNG CHO XE ĐANG CÓ) */}
         {availableVehicles !== null && !loadError && (
-          <div data-wb-id="search-bar" style={useBuilderElementStyle('search-bar')}>
+          <div data-wb-id="search-bar" style={searchBarStyle}>
             <PublicVehicleFilter
               ref={filterRef}
               vehicles={availableVehicles}
@@ -201,7 +205,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
         {availableVehicles !== null && !loadError && (
           <div
             data-wb-id="filter-section"
-            style={useBuilderElementStyle('filter-section')}
+            style={filterSectionStyle}
             role="group"
             aria-label="Lọc nhanh theo nhiên liệu"
             className="mb-4 grid grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-2.5"
@@ -274,7 +278,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
 
         {/* CATALOGUE XE ĐANG CÓ (3 CỘT) */}
         {!loadError && displayList.length > 0 && (
-          <div data-wb-id="vehicle-listing" style={useBuilderElementStyle('vehicle-listing')} className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
+          <div data-wb-id="vehicle-listing" style={vehicleListingStyle} className="grid grid-cols-3 gap-2 sm:gap-4 lg:grid-cols-4">
             {displayList.map((v) => (
               <VehicleCard key={v.id} vehicle={v} cover={coverByVehicle.get(v.id)} />
             ))}

@@ -90,63 +90,59 @@ export default function LiveCanvas({
   const sendSyncMessages = () => {
     const win = iframeRef.current?.contentWindow
     if (!win) return
+    const targetOrigin = window.location.origin
     win.postMessage(
       {
         type: 'vt:preview-branding',
-        payload: {
-          name: brand.name,
-          branding: {
-            tagline: brand.tagline || null,
-            logoUrl: brand.logoUrl || null,
-            logoHeight: brand.logoHeight,
-            themePreset: brand.themePreset,
-            primaryColor: brand.primaryColor,
-            secondaryColor: brand.secondaryColor,
-            accentColor: brand.accentColor,
-            pageBackground: brand.pageBackground,
-            footerBackground: brand.footerBackground,
-            bgHeaderUrl: brand.bgHeaderUrl || null,
-            bgHeaderOpacity: brand.bgHeaderOpacity,
-            bgDesktopUrl: brand.bgDesktopUrl || null,
-            bgMobileUrl: brand.bgMobileUrl || null,
-            bgFooterUrl: brand.bgFooterUrl || null,
-            bgOpacity: brand.bgOpacity,
-            bgSize: brand.bgSize,
-            bgPosition: brand.bgPosition,
-            bgOverlayColor: brand.bgOverlayColor,
-            bgOverlayOpacity: brand.bgOverlayOpacity,
-            bgBlur: brand.bgBlur,
-            bgAttachment: brand.bgAttachment,
-            bgFooterOpacity: brand.bgFooterOpacity,
-            designConfig,
-          },
+        branding: {
+          tagline: brand.tagline || null,
+          logoUrl: brand.logoUrl || null,
+          logoHeight: brand.logoHeight,
+          themePreset: brand.themePreset,
+          primaryColor: brand.primaryColor,
+          secondaryColor: brand.secondaryColor,
+          accentColor: brand.accentColor,
+          pageBackground: brand.pageBackground,
+          footerBackground: brand.footerBackground,
+          bgHeaderUrl: brand.bgHeaderUrl || null,
+          bgHeaderOpacity: brand.bgHeaderOpacity,
+          bgDesktopUrl: brand.bgDesktopUrl || null,
+          bgMobileUrl: brand.bgMobileUrl || null,
+          bgFooterUrl: brand.bgFooterUrl || null,
+          bgOpacity: brand.bgOpacity,
+          bgSize: brand.bgSize,
+          bgPosition: brand.bgPosition,
+          bgOverlayColor: brand.bgOverlayColor,
+          bgOverlayOpacity: brand.bgOverlayOpacity,
+          bgBlur: brand.bgBlur,
+          bgAttachment: brand.bgAttachment,
+          bgFooterOpacity: brand.bgFooterOpacity,
+          designConfig,
         },
       },
-      '*',
+      targetOrigin,
     )
 
     win.postMessage(
       {
         type: 'vt:builder-mode',
-        payload: {
-          enabled: builderInteractive && !previewOnly,
-          selectedId: selectedElementId,
-          device: activeDevice,
-          designConfig,
-        },
+        enabled: builderInteractive && !previewOnly,
+        selectedElementId,
+        device: activeDevice,
       },
-      '*',
+      targetOrigin,
     )
   }
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
       if (!event.data || typeof event.data !== 'object') return
       if (event.data.type === 'vt:preview-ready') {
         setIframeReady(true)
         sendSyncMessages()
-      } else if (event.data.type === 'vt:element-select' && event.data.payload?.elementId) {
-        onSelectElement(event.data.payload.elementId as ElementId)
+      } else if (event.data.type === 'vt:element-select' && typeof event.data.elementId === 'string') {
+        onSelectElement(event.data.elementId as ElementId)
       }
     }
     window.addEventListener('message', onMessage)
