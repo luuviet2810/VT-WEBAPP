@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Image as ImageIcon, LayoutGrid, X } from 'lucide-react'
 import type { PublicVehicleImage } from '../publicApi'
+import { usePublicScrollLock } from '../utils/scrollLock'
 import {
   buildLoopSlides,
   normalizeEdgeCloneIfResting,
@@ -319,19 +320,16 @@ export default function VehiclePhotoGallery({
   }, [safeIndex, images])
 
   // Lock body scroll & restore scroll position for "Xem tất cả" grid modal
+  usePublicScrollLock(allPhotosOpen)
+
   useEffect(() => {
     if (!allPhotosOpen) return
-    savedScrollRef.current = window.scrollY
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setAllPhotosOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = prevOverflow
       window.removeEventListener('keydown', onKey)
-      window.scrollTo(0, savedScrollRef.current)
     }
   }, [allPhotosOpen])
 

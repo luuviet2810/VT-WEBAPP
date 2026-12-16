@@ -9,6 +9,7 @@ import {
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
 import { SiteSettingsProvider, useBranding, useSiteSettings } from './SiteSettingsContext'
+import { resetAllScrollLocks } from './utils/scrollLock'
 import PublicFooter from './components/PublicFooter'
 import ContactBubble from './components/ContactBubble'
 import WelcomePopup from './components/WelcomePopup'
@@ -67,6 +68,22 @@ function PublicAppShell() {
   const sessionHandledRef = useRef(false)
   const requestModalOpenRef = useRef(requestModalOpen)
   requestModalOpenRef.current = requestModalOpen
+
+  useEffect(() => {
+    const html = document.documentElement
+    html.classList.add('public-native-scroll')
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted && !document.querySelector('[role="dialog"]')) {
+        resetAllScrollLocks()
+      }
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      html.classList.remove('public-native-scroll')
+      resetAllScrollLocks()
+    }
+  }, [])
 
   useEffect(() => {
     const effectiveTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')

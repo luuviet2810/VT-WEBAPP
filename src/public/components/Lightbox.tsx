@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Image as ImageIcon, X } from 'lucide-react'
 import type { PublicVehicleImage } from '../publicApi'
+import { usePublicScrollLock } from '../utils/scrollLock'
 import {
   buildLoopSlides,
   normalizeEdgeCloneIfResting,
@@ -242,16 +243,8 @@ export default function Lightbox({
     }
   }, [images.length])
 
-  // Lock body scroll & restore exact scrollY on close
-  useEffect(() => {
-    savedScrollY.current = window.scrollY
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = prevOverflow
-      window.scrollTo(0, savedScrollY.current)
-    }
-  }, [])
+  // Lock body scroll & restore exact scrollY on close via shared reference-counted manager
+  usePublicScrollLock(true)
 
   // Preload adjacent high-res images once per URL (handles wrap-around first/last too)
   useEffect(() => {

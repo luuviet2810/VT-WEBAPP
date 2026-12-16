@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Car, ChevronRight, Search, X } from 'lucide-react'
 import { PublicLogo } from './PublicHeader'
+import { usePublicScrollLock } from '../utils/scrollLock'
 
 interface Props {
   open: boolean
@@ -27,14 +28,11 @@ export default function WelcomePopup({
   const onDismissRef = useRef(onDismiss)
   onDismissRef.current = onDismiss
 
+  usePublicScrollLock(open)
+
   useEffect(() => {
     if (!open) return
     previousFocusRef.current = document.activeElement as HTMLElement | null
-
-    const prevOverflow = document.body.style.overflow
-    const savedWinY = window.scrollY
-    const savedBodyTop = document.body.scrollTop
-    document.body.style.overflow = 'hidden'
 
     const focusTimer = setTimeout(() => {
       closeBtnRef.current?.focus()
@@ -51,9 +49,6 @@ export default function WelcomePopup({
     return () => {
       clearTimeout(focusTimer)
       window.removeEventListener('keydown', handleKeyDown)
-      document.body.style.overflow = prevOverflow
-      window.scrollTo(0, savedWinY)
-      document.body.scrollTop = savedBodyTop
       previousFocusRef.current?.focus?.()
     }
   }, [open])

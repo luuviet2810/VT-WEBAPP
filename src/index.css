@@ -24,6 +24,22 @@ html, body {
   overflow-x: hidden;
 }
 
+/* Public Web uses native document scrolling (html as single scroll container) */
+html.public-native-scroll {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: auto;
+}
+html.public-native-scroll body,
+html.public-native-scroll #root {
+  height: auto;
+  min-height: 100%;
+  overflow-x: visible;
+  overflow-y: visible;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

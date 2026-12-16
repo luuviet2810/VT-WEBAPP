@@ -153,9 +153,10 @@ export function parseModelKey(key: string): { brandId: string; modelName: string
 
 /**
  * Thang ngân sách phi tuyến (KRW):
- * - 0–20 triệu: step 500.000 won (41 mốc -> ~55.6% chiều dài thanh trượt)
- * - 20–40 triệu: step 1.000.000 won (20 mốc)
- * - 40–100 triệu: step 5.000.000 won (12 mốc)
+ * - 0–2 triệu: 10% chiều dài thanh kéo (step 500.000 ₩)
+ * - 2–10 triệu: 70% chiều dài thanh kéo (step 500.000 ₩)
+ * - 10–20 triệu: 6% chiều dài thanh kéo (step 1.000.000 ₩)
+ * - 20–100 triệu: 14% chiều dài thanh kéo (step 10.000.000 ₩)
  */
 export const BUDGET_MIN_LIMIT_KRW = 0
 export const BUDGET_MAX_LIMIT_KRW = 100_000_000
@@ -164,11 +165,27 @@ export const DEFAULT_BUDGET_MAX_KRW = 10_000_000
 
 export const BUDGET_STEPS_KRW: number[] = (() => {
   const values: number[] = []
-  for (let v = 0; v <= 20_000_000; v += 500_000) values.push(v)
-  for (let v = 21_000_000; v <= 40_000_000; v += 1_000_000) values.push(v)
-  for (let v = 45_000_000; v <= 100_000_000; v += 5_000_000) values.push(v)
+  for (let v = 0; v <= 10_000_000; v += 500_000) values.push(v)
+  for (let v = 11_000_000; v <= 20_000_000; v += 1_000_000) values.push(v)
+  for (let v = 30_000_000; v <= 100_000_000; v += 10_000_000) values.push(v)
   return values
 })()
+
+export function budgetKrwToPercent(amountKrw: number): number {
+  const v = Math.min(Math.max(amountKrw, BUDGET_MIN_LIMIT_KRW), BUDGET_MAX_LIMIT_KRW)
+  if (v <= 2_000_000) return (v / 2_000_000) * 10
+  if (v <= 10_000_000) return 10 + ((v - 2_000_000) / 8_000_000) * 70
+  if (v <= 20_000_000) return 80 + ((v - 10_000_000) / 10_000_000) * 6
+  return 86 + ((v - 20_000_000) / 80_000_000) * 14
+}
+
+export function percentToBudgetKrw(percent: number): number {
+  const p = Math.min(Math.max(percent, 0), 100)
+  if (p <= 10) return (p / 10) * 2_000_000
+  if (p <= 80) return 2_000_000 + ((p - 10) / 70) * 8_000_000
+  if (p <= 86) return 10_000_000 + ((p - 80) / 6) * 10_000_000
+  return 20_000_000 + ((p - 86) / 14) * 80_000_000
+}
 
 export function findNearestBudgetStepIndex(amountKrw: number): number {
   const clamped = Math.min(Math.max(amountKrw, BUDGET_MIN_LIMIT_KRW), BUDGET_MAX_LIMIT_KRW)

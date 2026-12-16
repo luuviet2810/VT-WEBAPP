@@ -4,9 +4,11 @@ import {
   BUDGET_MIN_LIMIT_KRW,
   BUDGET_PRESETS,
   BUDGET_STEPS_KRW,
+  budgetKrwToPercent,
   findNearestBudgetStepIndex,
   formatBudgetRangeDisplay,
   KRW_NUMBER_FORMATTER,
+  percentToBudgetKrw,
 } from '../config/carCatalog'
 
 interface Props {
@@ -47,8 +49,8 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
     if (!maxFocused) setMaxText(KRW_NUMBER_FORMATTER.format(maxKrw))
   }, [maxKrw, maxFocused])
 
-  const leftPercent = (minStepIdx / totalSteps) * 100
-  const rightPercent = (maxStepIdx / totalSteps) * 100
+  const leftPercent = budgetKrwToPercent(minKrw)
+  const rightPercent = Math.max(leftPercent, budgetKrwToPercent(maxKrw))
 
   function clientXToStepIndex(clientX: number): number {
     const track = trackRef.current
@@ -56,7 +58,7 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
     const rect = track.getBoundingClientRect()
     if (rect.width <= 0) return 0
     const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1)
-    return Math.round(ratio * totalSteps)
+    return findNearestBudgetStepIndex(percentToBudgetKrw(ratio * 100))
   }
 
   function applyStepHandle(handle: DragHandle, stepIdx: number) {
@@ -255,16 +257,21 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
             }}
           />
 
-          {/* Mốc chia trực quan 20tr & 40tr để khách cảm nhận bước giá */}
+          {/* Mốc chia trực quan 2tr, 10tr & 20tr theo thang phi tuyến */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-y-1/2 bg-slate-300"
-            style={{ left: `${(findNearestBudgetStepIndex(20_000_000) / totalSteps) * 100}%` }}
+            style={{ left: `${budgetKrwToPercent(2_000_000)}%` }}
           />
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-y-1/2 bg-slate-300"
-            style={{ left: `${(findNearestBudgetStepIndex(40_000_000) / totalSteps) * 100}%` }}
+            style={{ left: `${budgetKrwToPercent(10_000_000)}%` }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-3 w-0.5 -translate-y-1/2 bg-slate-300"
+            style={{ left: `${budgetKrwToPercent(20_000_000)}%` }}
           />
 
           {/* Thumb Min (vùng chạm 44x44px) */}
@@ -328,12 +335,16 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
           </button>
         </div>
 
-        {/* Nhãn thang đo phi tuyến */}
-        <div className="flex items-center justify-between text-[13px] font-medium text-slate-500">
-          <span>0</span>
-          <span>20 triệu</span>
-          <span>40 triệu</span>
-          <span>100 triệu ₩</span>
+        {/* Nhãn thang đo phi tuyến (căn vị trí chuẩn, không chồng chữ trên mobile) */}
+        <div className="relative h-5 text-[12px] font-medium text-slate-500 sm:text-[13px]">
+          <span className="absolute left-0 top-0">0</span>
+          <span className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: '10%' }}>
+            2tr
+          </span>
+          <span className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: '80%' }}>
+            10tr
+          </span>
+          <span className="absolute right-0 top-0 whitespace-nowrap">100tr ₩</span>
         </div>
       </div>
 

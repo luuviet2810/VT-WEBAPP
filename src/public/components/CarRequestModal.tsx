@@ -14,6 +14,7 @@ import type { CarRequestFormState } from '../types/carRequest'
 import { parseAndValidateKoreanPhone } from '../utils/phoneKr'
 import CarRequestStep1 from './CarRequestStep1'
 import CarRequestStep2 from './CarRequestStep2'
+import { usePublicScrollLock } from '../utils/scrollLock'
 
 let modalHistoryTokenSeq = 0
 let activeModalHistoryToken: number | null = null
@@ -87,6 +88,8 @@ export default function CarRequestModal({
     finishClose()
   }, [finishClose])
 
+  usePublicScrollLock(open)
+
   // Khóa cuộn nền, khôi phục focus & xử lý Back button Android khi mở modal
   useEffect(() => {
     if (!open) return
@@ -97,11 +100,6 @@ export default function CarRequestModal({
       pendingHistoryBackTimer = null
     }
     previousFocusRef.current = document.activeElement as HTMLElement | null
-
-    const prevOverflow = document.body.style.overflow
-    const savedWinY = window.scrollY
-    const savedBodyTop = document.body.scrollTop
-    document.body.style.overflow = 'hidden'
 
     const focusTimer = setTimeout(() => {
       closeBtnRef.current?.focus()
@@ -162,9 +160,6 @@ export default function CarRequestModal({
       clearTimeout(focusTimer)
       window.removeEventListener('popstate', onPopState)
       window.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = prevOverflow
-      window.scrollTo(0, savedWinY)
-      document.body.scrollTop = savedBodyTop
 
       // Trì hoãn nhẹ để không pop nhầm khi StrictMode remount hoặc mở lại ngay
       pendingHistoryBackTimer = setTimeout(() => {
