@@ -10,12 +10,11 @@ import {
   UploadField,
   WhiteLabelSite,
   blankForm,
-  deriveTiktokDisplay,
+  buildBrandingPayload,
   directPutToPresignedR2,
   fromSite,
   isValidWebUrl,
   normalizeDomainToOrigin,
-  normalizePhoneRaw,
   serializeForm,
 } from '../components/WhiteLabelSitesEditor'
 
@@ -143,11 +142,6 @@ export default function PartnerPortal() {
       return null
     }
 
-    const phoneDisplay = form.phone.trim()
-    const phoneRaw = normalizePhoneRaw(phoneDisplay)
-    const tiktokUrl = form.tiktokUrl.trim()
-    const tiktokDisplay = deriveTiktokDisplay(tiktokUrl)
-
     const controller = new AbortController()
     saveAbortRef.current = controller
     savingRef.current = true
@@ -159,27 +153,7 @@ export default function PartnerPortal() {
         {
           siteName,
           origin: normalizedOrigin,
-          branding: {
-            siteName,
-            tagline: '',
-            slogan: form.slogan.trim(),
-            logoUrl: form.logoUrl.trim(),
-            faviconUrl: form.faviconUrl.trim(),
-            primaryColor: /^#[0-9a-fA-F]{6}$/.test(form.primaryColor) ? form.primaryColor : '#1f59a8',
-            socialTitle: form.socialTitle.trim(),
-            socialDescription: form.socialDescription.trim(),
-            socialImageUrl: form.socialImageUrl.trim(),
-            address1: form.address1.trim(),
-            address2: form.address2.trim(),
-            phoneDisplay,
-            phoneRaw,
-            facebookUrl: form.facebookUrl.trim(),
-            messengerUrl: form.messengerUrl.trim(),
-            zaloUrl: form.zaloUrl.trim(),
-            kakaoUrl: form.kakaoUrl.trim(),
-            tiktokUrl,
-            tiktokDisplay,
-          },
+          branding: buildBrandingPayload(form),
         },
         { signal: controller.signal, timeoutMs: 20000 },
       )
@@ -301,7 +275,7 @@ export default function PartnerPortal() {
   return (
     <div className="min-h-screen bg-[#f5f8fc]">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
               <Globe2 size={20} />
@@ -339,7 +313,7 @@ export default function PartnerPortal() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 pb-24 sm:px-6">
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 pb-24 sm:px-6">
         {sites.length > 1 && (
           <section className="card p-4">
             <div className="mb-2.5 text-xs font-bold uppercase tracking-wide text-slate-400">
@@ -388,6 +362,15 @@ export default function PartnerPortal() {
             onSiteUpdated={handleSiteUpdated}
             onTabChange={setTab}
             onUpdateField={updateField}
+            onReplaceForm={(next) => {
+              setForm(next)
+              setFeedback(null)
+            }}
+            onDiscard={() => {
+              const reset = selectedSite ? fromSite(selectedSite) : blankForm()
+              setForm(reset)
+              setFeedback(null)
+            }}
             onUpload={(field, file) => void handleUpload(field, file)}
             onSave={() => void saveChanges()}
             onPreview={() => void openPreview()}

@@ -17,27 +17,41 @@ import {
   MapPin,
   MessageCircle,
   MessageSquare,
+  Monitor,
   Music2,
   Palette,
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   Save,
   Send,
   Settings2,
   ShieldBan,
+  Smartphone,
   Sparkles,
   Trash2,
+  Undo2,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react'
 import { apiDelete, apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { useIsAdminMode } from '../hooks/useAuthRole'
+import {
+  THEME_PRESETS,
+  clampNumber,
+  deriveThemeFromBranding,
+  type BackgroundAttachmentMode,
+  type BackgroundPositionMode,
+  type BackgroundSizeMode,
+  type ThemePresetId,
+} from '../public/themeUtils'
 
 export type SiteStatus = 'draft' | 'active' | 'disabled'
 export type TabKey = 'branding' | 'contact' | 'settings'
-export type UploadField = 'logoUrl' | 'faviconUrl' | 'socialImageUrl'
+export type UploadField = 'logoUrl' | 'faviconUrl' | 'socialImageUrl' | 'bgDesktopUrl' | 'bgMobileUrl' | 'bgFooterUrl'
 
 export type WhiteLabelSite = {
   id: string | number
@@ -65,13 +79,24 @@ export interface EditorForm {
   logoUrl: string
   faviconUrl: string
   primaryColor: string
-  themePreset: 'default' | 'neon-sport'
+  themePreset: ThemePresetId
   themeSecondaryColor: string
   themeAccentColor: string
   themePageBackground: string
   themeFooterBackground: string
   themeTextColor: string
   themeGradient: string
+  bgDesktopUrl: string
+  bgMobileUrl: string
+  bgFooterUrl: string
+  bgOpacity: number
+  bgSize: BackgroundSizeMode
+  bgPosition: BackgroundPositionMode
+  bgOverlayColor: string
+  bgOverlayOpacity: number
+  bgBlur: number
+  bgAttachment: BackgroundAttachmentMode
+  bgFooterOpacity: number
   phone: string
   address1: string
   address2: string
@@ -115,16 +140,7 @@ type ActivityRow = {
   created_at: string
 }
 
-const PRESET_THEMES = {
-  default: {
-    label: 'Mặc định VT AUTO', primary: '#1f59a8', secondary: '#14243e', accent: '#2684df',
-    page: '#f5f8fc', footer: '#14243e', text: '#0f172a', gradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
-  },
-  neon: {
-    label: 'Neon Sport', primary: '#06d6f2', secondary: '#312e81', accent: '#8b5cf6',
-    page: '#f4f6ff', footer: '#10132f', text: '#10132f', gradient: 'linear-gradient(135deg, #06d6f2 0%, #2563eb 50%, #8b5cf6 100%)',
-  },
-} as const
+const PRESET_THEMES = THEME_PRESETS
 
 const PRESET_COLORS = [
   { hex: '#1f59a8', label: 'Xanh dương' },
@@ -189,6 +205,7 @@ function str(v: unknown): string {
 
 export function fromSite(site: WhiteLabelSite): EditorForm {
   const b = site.branding || {}
+  const derived = deriveThemeFromBranding(b)
   return {
     brandKey: site.brand_key,
     domainInput: site.origin || '',
@@ -197,14 +214,25 @@ export function fromSite(site: WhiteLabelSite): EditorForm {
     slogan: str(b.slogan) || str(b.tagline),
     logoUrl: str(b.logoUrl),
     faviconUrl: str(b.faviconUrl),
-    primaryColor: /^#[0-9a-fA-F]{6}$/.test(str(b.primaryColor)) ? str(b.primaryColor) : '#1f59a8',
-    themePreset: b.themePreset === 'neon-sport' ? 'neon-sport' : 'default',
-    themeSecondaryColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeSecondaryColor)) ? str(b.themeSecondaryColor) : '#14243e',
-    themeAccentColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeAccentColor)) ? str(b.themeAccentColor) : '#2684df',
-    themePageBackground: /^#[0-9a-fA-F]{6}$/.test(str(b.themePageBackground)) ? str(b.themePageBackground) : '#f5f8fc',
-    themeFooterBackground: /^#[0-9a-fA-F]{6}$/.test(str(b.themeFooterBackground)) ? str(b.themeFooterBackground) : '#14243e',
-    themeTextColor: /^#[0-9a-fA-F]{6}$/.test(str(b.themeTextColor)) ? str(b.themeTextColor) : '#0f172a',
-    themeGradient: str(b.themeGradient) || 'linear-gradient(135deg, #1f59a8, #2684df)',
+    primaryColor: derived.primary,
+    themePreset: derived.preset,
+    themeSecondaryColor: derived.secondary,
+    themeAccentColor: derived.accent,
+    themePageBackground: derived.pageBackground,
+    themeFooterBackground: derived.footerBackground,
+    themeTextColor: derived.text,
+    themeGradient: derived.gradient,
+    bgDesktopUrl: derived.bgDesktopUrl,
+    bgMobileUrl: derived.bgMobileUrl,
+    bgFooterUrl: derived.bgFooterUrl,
+    bgOpacity: derived.bgOpacity,
+    bgSize: derived.bgSize,
+    bgPosition: derived.bgPosition,
+    bgOverlayColor: derived.bgOverlayColor,
+    bgOverlayOpacity: derived.bgOverlayOpacity,
+    bgBlur: derived.bgBlur,
+    bgAttachment: derived.bgAttachment,
+    bgFooterOpacity: derived.bgFooterOpacity,
     phone: str(b.phoneDisplay) || str(b.phoneRaw),
     address1: str(b.address1),
     address2: str(b.address2),
@@ -219,7 +247,8 @@ export function fromSite(site: WhiteLabelSite): EditorForm {
   }
 }
 
-export function blankForm(): EditorForm {
+export function blankForm(preset: ThemePresetId = 'default'): EditorForm {
+  const base = THEME_PRESETS[preset]
   return {
     brandKey: '',
     domainInput: '',
@@ -228,14 +257,25 @@ export function blankForm(): EditorForm {
     slogan: '',
     logoUrl: '',
     faviconUrl: '',
-    primaryColor: '#1f59a8',
-    themePreset: 'default',
-    themeSecondaryColor: '#14243e',
-    themeAccentColor: '#2684df',
-    themePageBackground: '#f5f8fc',
-    themeFooterBackground: '#14243e',
-    themeTextColor: '#0f172a',
-    themeGradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
+    primaryColor: base.primary,
+    themePreset: preset,
+    themeSecondaryColor: base.secondary,
+    themeAccentColor: base.accent,
+    themePageBackground: base.pageBackground,
+    themeFooterBackground: base.footerBackground,
+    themeTextColor: base.text,
+    themeGradient: base.gradient,
+    bgDesktopUrl: '',
+    bgMobileUrl: '',
+    bgFooterUrl: '',
+    bgOpacity: 18,
+    bgSize: 'cover',
+    bgPosition: 'center',
+    bgOverlayColor: '#ffffff',
+    bgOverlayOpacity: 65,
+    bgBlur: 0,
+    bgAttachment: 'scroll',
+    bgFooterOpacity: 22,
     phone: '',
     address1: '',
     address2: '',
@@ -247,6 +287,73 @@ export function blankForm(): EditorForm {
     socialTitle: '',
     socialDescription: '',
     socialImageUrl: '',
+  }
+}
+
+export function buildBrandingPayload(form: EditorForm): Record<string, unknown> {
+  const siteName = form.siteName.trim()
+  const phoneDisplay = form.phone.trim()
+  const phoneRaw = normalizePhoneRaw(phoneDisplay)
+  const tiktokUrl = form.tiktokUrl.trim()
+  const tiktokDisplay = deriveTiktokDisplay(tiktokUrl)
+  const derived = deriveThemeFromBranding({
+    themePreset: form.themePreset,
+    primaryColor: form.primaryColor,
+    themeSecondaryColor: form.themeSecondaryColor,
+    themeAccentColor: form.themeAccentColor,
+    themePageBackground: form.themePageBackground,
+    themeFooterBackground: form.themeFooterBackground,
+    themeTextColor: form.themeTextColor,
+    bgDesktopUrl: form.bgDesktopUrl,
+    bgMobileUrl: form.bgMobileUrl,
+    bgFooterUrl: form.bgFooterUrl,
+    bgOpacity: form.bgOpacity,
+    bgSize: form.bgSize,
+    bgPosition: form.bgPosition,
+    bgOverlayColor: form.bgOverlayColor,
+    bgOverlayOpacity: form.bgOverlayOpacity,
+    bgBlur: form.bgBlur,
+    bgAttachment: form.bgAttachment,
+    bgFooterOpacity: form.bgFooterOpacity,
+  })
+  return {
+    siteName,
+    tagline: '',
+    slogan: form.slogan.trim(),
+    logoUrl: form.logoUrl.trim(),
+    faviconUrl: form.faviconUrl.trim(),
+    primaryColor: derived.primary,
+    themePreset: derived.preset,
+    themeSecondaryColor: derived.secondary,
+    themeAccentColor: derived.accent,
+    themePageBackground: derived.pageBackground,
+    themeFooterBackground: derived.footerBackground,
+    themeTextColor: derived.text,
+    themeGradient: derived.gradient,
+    bgDesktopUrl: derived.bgDesktopUrl,
+    bgMobileUrl: derived.bgMobileUrl,
+    bgFooterUrl: derived.bgFooterUrl,
+    bgOpacity: clampNumber(derived.bgOpacity, 0, 100, 18),
+    bgSize: derived.bgSize,
+    bgPosition: derived.bgPosition,
+    bgOverlayColor: derived.bgOverlayColor,
+    bgOverlayOpacity: clampNumber(derived.bgOverlayOpacity, 0, 95, 65),
+    bgBlur: clampNumber(derived.bgBlur, 0, 16, 0),
+    bgAttachment: derived.bgAttachment,
+    bgFooterOpacity: clampNumber(derived.bgFooterOpacity, 0, 100, 22),
+    socialTitle: form.socialTitle.trim(),
+    socialDescription: form.socialDescription.trim(),
+    socialImageUrl: form.socialImageUrl.trim(),
+    address1: form.address1.trim(),
+    address2: form.address2.trim(),
+    phoneDisplay,
+    phoneRaw,
+    facebookUrl: form.facebookUrl.trim(),
+    messengerUrl: form.messengerUrl.trim(),
+    zaloUrl: form.zaloUrl.trim(),
+    kakaoUrl: form.kakaoUrl.trim(),
+    tiktokUrl,
+    tiktokDisplay,
   }
 }
 
@@ -697,6 +804,197 @@ function SiteTelegramSettingsSection({
   )
 }
 
+function LivePreviewPanel({
+  mode,
+  site,
+  form,
+  previewing,
+  onOpenNewTab,
+}: {
+  mode: 'admin' | 'partner'
+  site?: WhiteLabelSite | null
+  form: EditorForm
+  previewing: boolean
+  onOpenNewTab: () => void
+}) {
+  const [device, setDevice] = useState<'mobile' | 'desktop'>('desktop')
+  const [previewToken, setPreviewToken] = useState<string>('')
+  const [loadingToken, setLoadingToken] = useState(false)
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const formRef = useRef(form)
+  formRef.current = form
+
+  const siteId = site?.id ? String(site.id) : ''
+
+  const fetchToken = useCallback(async () => {
+    if (!siteId) {
+      setPreviewToken('')
+      return
+    }
+    setLoadingToken(true)
+    setTokenError(null)
+    try {
+      const endpoint =
+        mode === 'partner'
+          ? `/api/partner/sites/${encodeURIComponent(siteId)}/preview-token`
+          : `/api/preview/sites/${encodeURIComponent(siteId)}/token`
+      const { token } = await apiPost<{ token: string }>(endpoint, undefined, { timeoutMs: 15000 })
+      setPreviewToken(token)
+    } catch (err) {
+      setTokenError(err instanceof Error ? err.message : 'Không thể tải bản xem trước.')
+    } finally {
+      setLoadingToken(false)
+    }
+  }, [mode, siteId])
+
+  useEffect(() => {
+    void fetchToken()
+  }, [fetchToken, reloadNonce])
+
+  const pushBrandingToIframe = useCallback((nextForm: EditorForm) => {
+    const win = iframeRef.current?.contentWindow
+    if (!win) return
+    try {
+      win.postMessage(
+        { type: 'vt:preview-branding', branding: buildBrandingPayload(nextForm) },
+        window.location.origin,
+      )
+    } catch { /* ignore */ }
+  }, [])
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      if (event.data?.type === 'vt:preview-ready') {
+        pushBrandingToIframe(formRef.current)
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [pushBrandingToIframe])
+
+  useEffect(() => {
+    pushBrandingToIframe(form)
+  }, [form, pushBrandingToIframe])
+
+  const iframeSrc = previewToken
+    ? `${window.location.origin}/?mode=public#preview=${encodeURIComponent(previewToken)}`
+    : ''
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 sm:p-4 lg:sticky lg:top-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            Xem trước thực tế
+          </span>
+          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+            Real-time
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setDevice('desktop')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                device === 'desktop' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Monitor size={13} />
+              Desktop
+            </button>
+            <button
+              type="button"
+              onClick={() => setDevice('mobile')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                device === 'mobile' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Smartphone size={13} />
+              Mobile
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={!siteId || loadingToken}
+            onClick={() => setReloadNonce((n) => n + 1)}
+            title="Làm mới bản xem trước"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={loadingToken ? 'animate-spin' : ''} />
+            Làm mới
+          </button>
+          {site?.origin && site?.status === 'active' && (
+            <a
+              href={site.origin}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <ExternalLink size={13} />
+              Mở web
+            </a>
+          )}
+          <button
+            type="button"
+            disabled={previewing || !siteId}
+            onClick={onOpenNewTab}
+            title="Mở bản xem trước ở tab mới"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Eye size={13} />
+          </button>
+        </div>
+      </div>
+
+      {!siteId ? (
+        <div className="flex h-[540px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+          Lưu website mới lần đầu để kích hoạt bản xem trước thực tế.
+        </div>
+      ) : tokenError ? (
+        <div className="flex h-[540px] flex-col items-center justify-center gap-3 rounded-xl border border-rose-200 bg-white p-6 text-center text-sm text-rose-700">
+          <p>{tokenError}</p>
+          <button
+            type="button"
+            onClick={() => void fetchToken()}
+            className="btn-secondary !min-h-[36px] !px-3 !py-1.5 text-xs"
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : !iframeSrc || loadingToken ? (
+        <div className="flex h-[540px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-500">
+          <Loader2 size={16} className="animate-spin" />
+          Đang tải bản xem trước...
+        </div>
+      ) : (
+        <div className="flex justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-200/60 p-2">
+          <div
+            className={`overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg transition-all duration-200 ${
+              device === 'mobile' ? 'w-[390px] max-w-full' : 'w-full'
+            }`}
+          >
+            <iframe
+              key={`${siteId}-${reloadNonce}`}
+              ref={iframeRef}
+              title="Xem trước website khách hàng"
+              src={iframeSrc}
+              onLoad={() => pushBrandingToIframe(formRef.current)}
+              className="h-[620px] w-full bg-white"
+            />
+          </div>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-slate-500">
+        Mọi thay đổi màu sắc, logo và hình nền được cập nhật ngay lập tức trên bản xem trước mà không ảnh hưởng website thực tế cho tới khi bạn bấm Lưu.
+      </p>
+    </div>
+  )
+}
+
 /**
  * Approved 3-tab Website Branding CMS reused by both Admin (`/website-doi-tac`)
  * and restricted Partner self-service (`/partner`).
@@ -714,6 +1012,8 @@ export function BrandingCmsEditor({
   onSiteUpdated,
   onTabChange,
   onUpdateField,
+  onReplaceForm,
+  onDiscard,
   onUpload,
   onSave,
   onPreview,
@@ -730,15 +1030,80 @@ export function BrandingCmsEditor({
   onSiteUpdated?: (updated: WhiteLabelSite) => void
   onTabChange: (t: TabKey) => void
   onUpdateField: <K extends keyof EditorForm>(key: K, value: EditorForm[K]) => void
+  onReplaceForm?: (next: EditorForm) => void
+  onDiscard?: () => void
   onUpload: (field: UploadField, file: File) => void
   onSave: () => void
   onPreview: () => void
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [bgAdvancedOpen, setBgAdvancedOpen] = useState(false)
+  const [openSections, setOpenSections] = useState({
+    theme: true,
+    identity: true,
+    background: false,
+  })
+  const [undoStack, setUndoStack] = useState<EditorForm[]>([])
+  const lastSiteKeyRef = useRef<string>('')
   const [domainChecking, setDomainChecking] = useState(false)
   const [domainCheckResult, setDomainCheckResult] = useState<{ ok: boolean; text: string } | null>(null)
   const autoSeoTitle = [form.siteName.trim(), form.slogan.trim()].filter(Boolean).join(' — ') || 'Tên thương hiệu — Slogan'
   const autoSeoDesc = form.slogan.trim() || 'Mô tả tự động theo slogan của thương hiệu'
+
+  const siteIdentity = site?.id ? String(site.id) : 'new'
+  useEffect(() => {
+    if (lastSiteKeyRef.current !== siteIdentity) {
+      lastSiteKeyRef.current = siteIdentity
+      setUndoStack([])
+    }
+  }, [siteIdentity])
+
+  const applyFormPatch = useCallback(
+    (patch: Partial<EditorForm>) => {
+      setUndoStack((prev) => [...prev.slice(-24), form])
+      if (onReplaceForm) {
+        onReplaceForm({ ...form, ...patch })
+      } else {
+        for (const [k, v] of Object.entries(patch) as Array<[keyof EditorForm, EditorForm[keyof EditorForm]]>) {
+          onUpdateField(k, v)
+        }
+      }
+    },
+    [form, onReplaceForm, onUpdateField],
+  )
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return
+    const previous = undoStack[undoStack.length - 1]
+    setUndoStack((prev) => prev.slice(0, -1))
+    if (onReplaceForm) {
+      onReplaceForm(previous)
+    }
+  }, [undoStack, onReplaceForm])
+
+  const handleResetAppearance = useCallback(() => {
+    const base = THEME_PRESETS[form.themePreset]
+    applyFormPatch({
+      primaryColor: base.primary,
+      themeSecondaryColor: base.secondary,
+      themeAccentColor: base.accent,
+      themePageBackground: base.pageBackground,
+      themeFooterBackground: base.footerBackground,
+      themeTextColor: base.text,
+      themeGradient: base.gradient,
+      bgDesktopUrl: '',
+      bgMobileUrl: '',
+      bgFooterUrl: '',
+      bgOpacity: 18,
+      bgSize: 'cover',
+      bgPosition: 'center',
+      bgOverlayColor: '#ffffff',
+      bgOverlayOpacity: 65,
+      bgBlur: 0,
+      bgAttachment: 'scroll',
+      bgFooterOpacity: 22,
+    })
+  }, [form.themePreset, applyFormPatch])
 
   const tabs: ReadonlyArray<readonly [TabKey, string, typeof Sparkles]> = [
     ['branding', 'Thương hiệu', Sparkles],
@@ -773,147 +1138,374 @@ export function BrandingCmsEditor({
         <div className="p-4 sm:p-6">
           {tab === 'branding' && (
             <div className="grid gap-6 lg:grid-cols-12">
-              <div className="space-y-5 lg:col-span-7">
-                <ImageUploadCard
-                  label="Logo thương hiệu"
-                  hint="Hỗ trợ PNG, JPEG, WebP tối đa 2 MB. Logo cũng được dùng làm biểu tượng tab trình duyệt mặc định."
-                  value={form.logoUrl}
-                  uploading={uploadingField === 'logoUrl'}
-                  onUpload={(file) => onUpload('logoUrl', file)}
-                  onRemove={() => onUpdateField('logoUrl', '')}
-                />
-
-                {mode === 'partner' && (
-                  <ImageUploadCard
-                    label="Favicon tùy chỉnh (tùy chọn)"
-                    hint="Mặc định tự động lấy theo logo thương hiệu. Chỉ tải lên nếu muốn dùng biểu tượng riêng."
-                    value={form.faviconUrl}
-                    uploading={uploadingField === 'faviconUrl'}
-                    compact
-                    onUpload={(file) => onUpload('faviconUrl', file)}
-                    onRemove={() => onUpdateField('faviconUrl', '')}
-                  />
-                )}
-
-                <div>
-                  <label className="label">
-                    Tên thương hiệu <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    className="input"
-                    required
-                    maxLength={120}
-                    placeholder="Ví dụ: T-auto"
-                    value={form.siteName}
-                    onChange={(e) => onUpdateField('siteName', e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="label">Slogan</label>
-                  <input
-                    className="input"
-                    maxLength={250}
-                    placeholder="Ví dụ: Xe cũ tại Hàn Quốc"
-                    value={form.slogan}
-                    onChange={(e) => onUpdateField('slogan', e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="label flex items-center gap-1.5">
-                    <Palette size={15} className="text-slate-500" />
-                    Màu sắc chủ đạo
-                  </label>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {PRESET_COLORS.map((c) => {
-                      const selectedColor = form.primaryColor.toLowerCase() === c.hex.toLowerCase()
-                      return (
-                        <button
-                          key={c.hex}
-                          type="button"
-                          title={c.label}
-                          aria-label={c.label}
-                          onClick={() => onUpdateField('primaryColor', c.hex)}
-                          className={`flex h-9 w-9 items-center justify-center rounded-full border-2 transition ${
-                            selectedColor ? 'scale-110 border-slate-900 shadow-sm' : 'border-white shadow'
-                          }`}
-                          style={{ backgroundColor: c.hex }}
-                        >
-                          {selectedColor && <Check size={16} className="text-white" />}
-                        </button>
-                      )
-                    })}
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                      <span
-                        className="h-4 w-4 rounded-full border border-slate-300"
-                        style={{ backgroundColor: form.primaryColor }}
-                      />
-                      Màu tùy chỉnh
-                      <input
-                        type="color"
-                        aria-label="Chọn màu tùy chỉnh"
-                        value={form.primaryColor}
-                        onChange={(e) => onUpdateField('primaryColor', e.target.value)}
-                        className="sr-only"
-                      />
-                    </label>
+              <div className="space-y-4 lg:col-span-5">
+                {/* Action toolbar: Undo / Discard / Reset */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={undoStack.length === 0}
+                      onClick={handleUndo}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                    >
+                      <Undo2 size={13} />
+                      Hoàn tác
+                    </button>
+                    {onDiscard && (
+                      <button
+                        type="button"
+                        disabled={!isDirty}
+                        onClick={() => {
+                          setUndoStack([])
+                          onDiscard()
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        <X size={13} />
+                        Hủy thay đổi
+                      </button>
+                    )}
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleResetAppearance}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw size={13} />
+                    Khôi phục mặc định
+                  </button>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-                  <div className="mb-3 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-bold text-slate-800">Theme giao diện</div>
-                      <p className="mt-0.5 text-xs text-slate-500">Áp dụng ngay cho website này, không cần redeploy.</p>
+                {/* Section 1: Theme Preset & Brand Colors (2-3 colors) */}
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    aria-expanded={openSections.theme}
+                    onClick={() => setOpenSections((s) => ({ ...s, theme: !s.theme }))}
+                    className="flex w-full items-center justify-between bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-100/70"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Palette size={15} className="text-brand-600" />
+                      Giao diện &amp; Màu thương hiệu
+                    </span>
+                    {openSections.theme ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </button>
+                  {openSections.theme && (
+                    <div className="space-y-4 border-t border-slate-200 p-4">
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {(Object.entries(PRESET_THEMES) as Array<[ThemePresetId, (typeof PRESET_THEMES)[ThemePresetId]]>).map(
+                          ([key, preset]) => {
+                            const selectedPreset = form.themePreset === key
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                aria-pressed={selectedPreset}
+                                onClick={() => {
+                                  applyFormPatch({
+                                    themePreset: key,
+                                    primaryColor: preset.primary,
+                                    themeSecondaryColor: preset.secondary,
+                                    themeAccentColor: preset.accent,
+                                    themePageBackground: preset.pageBackground,
+                                    themeFooterBackground: preset.footerBackground,
+                                    themeTextColor: preset.text,
+                                    themeGradient: preset.gradient,
+                                  })
+                                }}
+                                className={`overflow-hidden rounded-xl border-2 text-left transition ${
+                                  selectedPreset
+                                    ? 'border-brand-600 ring-2 ring-brand-500/20'
+                                    : 'border-slate-200 hover:border-slate-300'
+                                }`}
+                              >
+                                <div className="h-9" style={{ background: preset.gradient }} />
+                                <div className="bg-white px-3 py-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-bold text-slate-800">{preset.label}</span>
+                                    {selectedPreset && <Check size={14} className="text-brand-600" />}
+                                  </div>
+                                  <p className="mt-0.5 text-[10px] leading-snug text-slate-500">{preset.subtitle}</p>
+                                </div>
+                              </button>
+                            )
+                          },
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="mb-2 text-xs font-semibold text-slate-600">
+                          Màu thương hiệu (tự động phối màu toàn trang)
+                        </div>
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          {(
+                            [
+                              ['primaryColor', 'Màu chính'],
+                              ['themeSecondaryColor', 'Màu tối / Footer'],
+                              ['themeAccentColor', 'Màu nhấn'],
+                            ] as const
+                          ).map(([field, label]) => (
+                            <label key={field} className="text-xs font-medium text-slate-600">
+                              {label}
+                              <span className="mt-1 flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2">
+                                <input
+                                  type="color"
+                                  aria-label={label}
+                                  value={form[field]}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    const patch: Partial<EditorForm> = { [field]: next }
+                                    if (field === 'themeSecondaryColor') {
+                                      patch.themeFooterBackground = next
+                                    }
+                                    applyFormPatch(patch)
+                                  }}
+                                  className="h-6 w-6 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                                />
+                                <input
+                                  type="text"
+                                  aria-label={`${label} HEX`}
+                                  value={form[field]}
+                                  maxLength={7}
+                                  onChange={(e) => {
+                                    const val = e.target.value
+                                    const patch: Partial<EditorForm> = { [field]: val }
+                                    if (field === 'themeSecondaryColor' && /^#[0-9a-fA-F]{6}$/.test(val)) {
+                                      patch.themeFooterBackground = val
+                                    }
+                                    applyFormPatch(patch)
+                                  }}
+                                  className="w-full min-w-0 border-0 bg-transparent font-mono text-[11px] text-slate-700 outline-none"
+                                />
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                    <span className="rounded-full border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-500">CSS tokens</span>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {(Object.entries(PRESET_THEMES) as Array<[keyof typeof PRESET_THEMES, (typeof PRESET_THEMES)[keyof typeof PRESET_THEMES]]>).map(([key, preset]) => {
-                      const selectedPreset = form.themePreset === (key === 'neon' ? 'neon-sport' : 'default')
-                      return (
+                  )}
+                </div>
+
+                {/* Section 2: Logo & Brand Identity */}
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    aria-expanded={openSections.identity}
+                    onClick={() => setOpenSections((s) => ({ ...s, identity: !s.identity }))}
+                    className="flex w-full items-center justify-between bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-100/70"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles size={15} className="text-brand-600" />
+                      Logo &amp; Thông tin thương hiệu
+                    </span>
+                    {openSections.identity ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </button>
+                  {openSections.identity && (
+                    <div className="space-y-4 border-t border-slate-200 p-4">
+                      <ImageUploadCard
+                        label="Logo thương hiệu"
+                        hint="Hỗ trợ PNG, JPEG, WebP tối đa 2 MB."
+                        value={form.logoUrl}
+                        uploading={uploadingField === 'logoUrl'}
+                        onUpload={(file) => onUpload('logoUrl', file)}
+                        onRemove={() => applyFormPatch({ logoUrl: '' })}
+                      />
+                      {mode === 'partner' && (
+                        <ImageUploadCard
+                          label="Favicon tùy chỉnh (tùy chọn)"
+                          hint="Mặc định tự động lấy theo logo thương hiệu."
+                          value={form.faviconUrl}
+                          uploading={uploadingField === 'faviconUrl'}
+                          compact
+                          onUpload={(file) => onUpload('faviconUrl', file)}
+                          onRemove={() => applyFormPatch({ faviconUrl: '' })}
+                        />
+                      )}
+                      <div>
+                        <label className="label">
+                          Tên thương hiệu <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          className="input"
+                          required
+                          maxLength={120}
+                          placeholder="Ví dụ: T-auto"
+                          value={form.siteName}
+                          onChange={(e) => onUpdateField('siteName', e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Slogan</label>
+                        <input
+                          className="input"
+                          maxLength={250}
+                          placeholder="Ví dụ: Xe cũ tại Hàn Quốc"
+                          value={form.slogan}
+                          onChange={(e) => onUpdateField('slogan', e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Section 3: Background Image Customization */}
+                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    aria-expanded={openSections.background}
+                    onClick={() => setOpenSections((s) => ({ ...s, background: !s.background }))}
+                    className="flex w-full items-center justify-between bg-slate-50/70 px-4 py-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-100/70"
+                  >
+                    <span className="flex items-center gap-2">
+                      <ImagePlus size={15} className="text-brand-600" />
+                      Hình nền website
+                    </span>
+                    {openSections.background ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </button>
+                  {openSections.background && (
+                    <div className="space-y-4 border-t border-slate-200 p-4">
+                      <ImageUploadCard
+                        label="Hình nền Desktop"
+                        hint="Hiển thị nhẹ phía sau danh sách xe trên máy tính (tối đa 2 MB)."
+                        value={form.bgDesktopUrl}
+                        uploading={uploadingField === 'bgDesktopUrl'}
+                        compact
+                        onUpload={(file) => onUpload('bgDesktopUrl', file)}
+                        onRemove={() => applyFormPatch({ bgDesktopUrl: '' })}
+                      />
+                      <ImageUploadCard
+                        label="Hình nền Mobile (tùy chọn)"
+                        hint="Mặc định dùng chung hình nền Desktop nếu để trống."
+                        value={form.bgMobileUrl}
+                        uploading={uploadingField === 'bgMobileUrl'}
+                        compact
+                        onUpload={(file) => onUpload('bgMobileUrl', file)}
+                        onRemove={() => applyFormPatch({ bgMobileUrl: '' })}
+                      />
+                      <ImageUploadCard
+                        label="Hình nền Footer (tùy chọn)"
+                        hint="Hiển thị chìm ở phần chân trang."
+                        value={form.bgFooterUrl}
+                        uploading={uploadingField === 'bgFooterUrl'}
+                        compact
+                        onUpload={(file) => onUpload('bgFooterUrl', file)}
+                        onRemove={() => applyFormPatch({ bgFooterUrl: '' })}
+                      />
+
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/60">
                         <button
-                          key={key}
                           type="button"
-                          aria-pressed={selectedPreset}
-                          onClick={() => {
-                            onUpdateField('themePreset', key === 'neon' ? 'neon-sport' : 'default')
-                            onUpdateField('primaryColor', preset.primary)
-                            onUpdateField('themeSecondaryColor', preset.secondary)
-                            onUpdateField('themeAccentColor', preset.accent)
-                            onUpdateField('themePageBackground', preset.page)
-                            onUpdateField('themeFooterBackground', preset.footer)
-                            onUpdateField('themeTextColor', preset.text)
-                            onUpdateField('themeGradient', preset.gradient)
-                          }}
-                          className={`overflow-hidden rounded-xl border-2 text-left transition ${selectedPreset ? 'border-brand-600 ring-2 ring-brand-500/20' : 'border-slate-200 hover:border-slate-300'}`}
+                          onClick={() => setBgAdvancedOpen((v) => !v)}
+                          aria-expanded={bgAdvancedOpen}
+                          className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100/60"
                         >
-                          <div className="h-12" style={{ background: preset.gradient }} />
-                          <div className="flex items-center justify-between bg-white px-3 py-2.5">
-                            <span className="text-xs font-semibold text-slate-700">{preset.label}</span>
-                            {selectedPreset && <Check size={15} className="text-brand-600" />}
-                          </div>
+                          <span>Tùy chỉnh nâng cao (độ mờ, lớp phủ, vị trí)</span>
+                          {bgAdvancedOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                         </button>
-                      )
-                    })}
-                  </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    {([
-                      ['themeSecondaryColor', 'Màu phụ'],
-                      ['themeAccentColor', 'Màu nhấn'],
-                      ['themeFooterBackground', 'Nền footer'],
-                    ] as const).map(([field, label]) => (
-                      <label key={field} className="text-xs font-medium text-slate-600">
-                        {label}
-                        <span className="mt-1 flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2">
-                          <span className="h-5 w-5 rounded-full border border-slate-200" style={{ backgroundColor: form[field] }} />
-                          <input type="color" aria-label={label} value={form[field]} onChange={(e) => onUpdateField(field, e.target.value)} className="h-6 w-7 cursor-pointer border-0 bg-transparent p-0" />
-                          <span className="font-mono text-[10px] text-slate-500">{form[field]}</span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
+                        {bgAdvancedOpen && (
+                          <div className="space-y-3 border-t border-slate-200 bg-white p-3.5 text-xs">
+                            <label className="block font-medium text-slate-600">
+                              Độ rõ hình nền trang: <span className="font-bold text-slate-900">{form.bgOpacity}%</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={form.bgOpacity}
+                                onChange={(e) => applyFormPatch({ bgOpacity: Number(e.target.value) })}
+                                className="mt-1 w-full accent-brand-600"
+                              />
+                            </label>
+                            <label className="block font-medium text-slate-600">
+                              Độ rõ hình nền Footer: <span className="font-bold text-slate-900">{form.bgFooterOpacity}%</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={form.bgFooterOpacity}
+                                onChange={(e) => applyFormPatch({ bgFooterOpacity: Number(e.target.value) })}
+                                className="mt-1 w-full accent-brand-600"
+                              />
+                            </label>
+                            <div className="grid gap-2.5 sm:grid-cols-2">
+                              <label className="font-medium text-slate-600">
+                                Kích thước
+                                <select
+                                  className="input mt-1 !py-1.5 text-xs"
+                                  value={form.bgSize}
+                                  onChange={(e) => applyFormPatch({ bgSize: e.target.value as BackgroundSizeMode })}
+                                >
+                                  <option value="cover">Cover (phủ kín)</option>
+                                  <option value="contain">Contain (vừa khung)</option>
+                                  <option value="auto">Original (gốc)</option>
+                                </select>
+                              </label>
+                              <label className="font-medium text-slate-600">
+                                Vị trí
+                                <select
+                                  className="input mt-1 !py-1.5 text-xs"
+                                  value={form.bgPosition}
+                                  onChange={(e) => applyFormPatch({ bgPosition: e.target.value as BackgroundPositionMode })}
+                                >
+                                  <option value="center">Giữa (Center)</option>
+                                  <option value="top">Trên (Top)</option>
+                                  <option value="bottom">Dưới (Bottom)</option>
+                                  <option value="left">Trái (Left)</option>
+                                  <option value="right">Phải (Right)</option>
+                                </select>
+                              </label>
+                            </div>
+                            <div className="grid gap-2.5 sm:grid-cols-2">
+                              <label className="font-medium text-slate-600">
+                                Màu lớp phủ bảo vệ chữ
+                                <span className="mt-1 flex h-8 items-center gap-2 rounded-lg border border-slate-200 px-2">
+                                  <input
+                                    type="color"
+                                    value={form.bgOverlayColor}
+                                    onChange={(e) => applyFormPatch({ bgOverlayColor: e.target.value })}
+                                    className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+                                  />
+                                  <span className="font-mono text-[11px]">{form.bgOverlayColor}</span>
+                                </span>
+                              </label>
+                              <label className="font-medium text-slate-600">
+                                Cuộn nền
+                                <select
+                                  className="input mt-1 !py-1.5 text-xs"
+                                  value={form.bgAttachment}
+                                  onChange={(e) => applyFormPatch({ bgAttachment: e.target.value as BackgroundAttachmentMode })}
+                                >
+                                  <option value="scroll">Cuộn theo trang (Scroll)</option>
+                                  <option value="fixed">Cố định (Fixed)</option>
+                                </select>
+                              </label>
+                            </div>
+                            <label className="block font-medium text-slate-600">
+                              Độ phủ lớp bảo vệ chữ: <span className="font-bold text-slate-900">{form.bgOverlayOpacity}%</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={95}
+                                value={form.bgOverlayOpacity}
+                                onChange={(e) => applyFormPatch({ bgOverlayOpacity: Number(e.target.value) })}
+                                className="mt-1 w-full accent-brand-600"
+                              />
+                            </label>
+                            <label className="block font-medium text-slate-600">
+                              Độ làm mờ nhẹ (Blur): <span className="font-bold text-slate-900">{form.bgBlur}px</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={16}
+                                value={form.bgBlur}
+                                onChange={(e) => applyFormPatch({ bgBlur: Number(e.target.value) })}
+                                className="mt-1 w-full accent-brand-600"
+                              />
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {mode === 'partner' && (
@@ -964,57 +1556,14 @@ export function BrandingCmsEditor({
                 )}
               </div>
 
-              <div className="lg:col-span-5">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                      Xem nhanh giao diện
-                    </span>
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-500 border border-slate-200">
-                      Khách hàng
-                    </span>
-                  </div>
-                  <div
-                    className="overflow-hidden rounded-xl border shadow-sm"
-                    style={{ backgroundColor: form.themePageBackground, color: form.themeTextColor, borderColor: `${form.themeAccentColor}55` }}
-                  >
-                    <div className="border-b px-4 py-3 text-center" style={{ borderColor: `${form.themeAccentColor}33` }}>
-                      {form.logoUrl ? (
-                        <img
-                          src={form.logoUrl}
-                          alt={form.siteName || 'Logo'}
-                          className="mx-auto max-h-14 max-w-full object-contain"
-                        />
-                      ) : (
-                        <div>
-                          <div className="text-lg font-bold text-slate-900">
-                            {form.siteName.trim() || 'Tên thương hiệu'}
-                          </div>
-                          {form.slogan.trim() && (
-                            <div className="text-xs text-slate-500">{form.slogan.trim()}</div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-3 p-4">
-                      <div className="h-24 rounded-lg bg-slate-100 p-3 flex flex-col justify-between">
-                        <div className="h-3 w-28 rounded bg-slate-200" />
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-600">Xe đang có</span>
-                          <span
-                            className="rounded-lg px-2.5 py-1 text-xs font-semibold text-white"
-                            style={{ background: form.themeGradient }}
-                          >
-                            Xem chi tiết
-                          </span>
-                        </div>
-                      </div>
-                      <div className="border-t border-slate-100 pt-2 text-center text-[11px] text-slate-400">
-                        © {new Date().getFullYear()} {form.siteName.trim() || 'Tên thương hiệu'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+              <div className="lg:col-span-7">
+                <LivePreviewPanel
+                  mode={mode}
+                  site={site}
+                  form={form}
+                  previewing={previewing}
+                  onOpenNewTab={onPreview}
+                />
               </div>
             </div>
           )}
@@ -2156,34 +2705,7 @@ function Editor() {
         origin,
         name: siteName,
         status,
-        branding: {
-          siteName,
-          tagline: '',
-          slogan: form.slogan.trim(),
-          logoUrl: form.logoUrl.trim(),
-          faviconUrl: form.faviconUrl.trim(),
-          primaryColor: /^#[0-9a-fA-F]{6}$/.test(form.primaryColor) ? form.primaryColor : '#1f59a8',
-          themePreset: form.themePreset,
-          themeSecondaryColor: form.themeSecondaryColor,
-          themeAccentColor: form.themeAccentColor,
-          themePageBackground: form.themePageBackground,
-          themeFooterBackground: form.themeFooterBackground,
-          themeTextColor: form.themeTextColor,
-          themeGradient: form.themeGradient,
-          socialTitle: form.socialTitle.trim(),
-          socialDescription: form.socialDescription.trim(),
-          socialImageUrl: form.socialImageUrl.trim(),
-          address1: form.address1.trim(),
-          address2: form.address2.trim(),
-          phoneDisplay,
-          phoneRaw,
-          facebookUrl: form.facebookUrl.trim(),
-          messengerUrl: form.messengerUrl.trim(),
-          zaloUrl: form.zaloUrl.trim(),
-          kakaoUrl: form.kakaoUrl.trim(),
-          tiktokUrl,
-          tiktokDisplay,
-        },
+        branding: buildBrandingPayload(form),
       },
     }
   }
@@ -2324,7 +2846,7 @@ function Editor() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-24">
+    <div className="mx-auto max-w-7xl space-y-5 pb-24">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Quản lý website đối tác</h1>
@@ -2430,6 +2952,16 @@ function Editor() {
           }
           onTabChange={setTab}
           onUpdateField={updateField}
+          onReplaceForm={(next) => {
+            setForm(next)
+            setFeedback(null)
+          }}
+          onDiscard={() => {
+            const site = sites.find((s) => String(s.id) === String(selected))
+            const reset = site ? fromSite(site) : blankForm()
+            setForm(reset)
+            setFeedback(null)
+          }}
           onUpload={(field, file) => void handleUpload(field, file)}
           onSave={() => void saveChanges()}
           onPreview={() => void openPreview()}

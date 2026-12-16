@@ -99,7 +99,7 @@ export function extractContactIdentifier(
 
 export default function PublicFooter() {
   const s = useSiteSettings()
-  const { name, tagline, slogan } = useBranding()
+  const { name, tagline, slogan, theme } = useBranding()
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
   const addresses = [s.address1, s.address2].filter(Boolean)
@@ -122,9 +122,21 @@ export default function PublicFooter() {
   return (
     <footer
       id="vt-footer"
-      className="public-theme-footer mt-auto scroll-mt-36 border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
+      className="public-theme-footer relative mt-auto scroll-mt-36 overflow-hidden border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[#14243e] md:px-6 md:py-5"
     >
-      <div className="mx-auto max-w-7xl">
+      {theme.bgFooterUrl && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0"
+          style={{
+            backgroundImage: `url("${theme.bgFooterUrl}")`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            opacity: theme.bgFooterOpacity / 100,
+          }}
+        />
+      )}
+      <div className="relative z-10 mx-auto max-w-7xl">
         {FOOTER_EXTRA_TABS_ENABLED && (
           <div className="mx-auto grid max-w-4xl grid-cols-3 bg-[#14243e]" aria-label="Thông tin hỗ trợ">
             {tabs.map((tab, i) => (

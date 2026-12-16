@@ -1,44 +1,49 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
+import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
 import legacyLogo from '../assets/logo-vtauto.png'
 
-export type PublicTheme = {
-  preset: 'default' | 'neon-sport'
-  primary: string
-  secondary: string
-  accent: string
-  pageBackground: string
-  footerBackground: string
-  text: string
-  gradient: string
-}
+export type { PublicTheme }
 
 type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
-const DEFAULT_THEME: PublicTheme = {
-  preset: 'default', primary: '#1f59a8', secondary: '#14243e', accent: '#2684df',
-  pageBackground: '#f5f8fc', footerBackground: '#14243e', text: '#0f172a',
-  gradient: 'linear-gradient(135deg, #1f59a8, #2684df)',
-}
+const DEFAULT_THEME: PublicTheme = deriveThemeFromBranding({ themePreset: 'default' })
 
-function themeFromBranding(value: Record<string, unknown>): PublicTheme {
-  const color = (key: string, fallback: string) => /^#[0-9a-f]{3,6}$/i.test(text(value[key])) ? text(value[key]) : fallback
-  const preset = value.themePreset === 'neon-sport' ? 'neon-sport' : 'default'
-  const neon = preset === 'neon-sport'
+function brandingFromPayload(
+  siteNameFallback: string,
+  b: Record<string, unknown>,
+  opts: { siteAttributionToken?: string; isPreview: boolean; carRequestEnabled: boolean },
+): Branding {
+  const phoneRaw = text(b.phoneRaw ?? b.phone_raw)
   return {
-    preset,
-    primary: color('primaryColor', neon ? '#06d6f2' : DEFAULT_THEME.primary),
-    secondary: color('themeSecondaryColor', neon ? '#312e81' : DEFAULT_THEME.secondary),
-    accent: color('themeAccentColor', neon ? '#8b5cf6' : DEFAULT_THEME.accent),
-    pageBackground: color('themePageBackground', neon ? '#f4f6ff' : DEFAULT_THEME.pageBackground),
-    footerBackground: color('themeFooterBackground', neon ? '#10132f' : DEFAULT_THEME.footerBackground),
-    text: color('themeTextColor', neon ? '#10132f' : DEFAULT_THEME.text),
-    gradient: typeof value.themeGradient === 'string' && value.themeGradient.trim()
-      ? value.themeGradient.trim()
-      : neon ? 'linear-gradient(135deg, #06d6f2 0%, #2563eb 50%, #8b5cf6 100%)' : DEFAULT_THEME.gradient,
+    name: text(b.siteName) || siteNameFallback,
+    tagline: text(b.tagline),
+    slogan: text(b.slogan),
+    logoUrl: webUrl(b.logoUrl ?? b.logo_url),
+    faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url),
+    primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
+    theme: deriveThemeFromBranding(b),
+    socialTitle: text(b.socialTitle),
+    socialDescription: text(b.socialDescription),
+    socialImageUrl: webUrl(b.socialImageUrl),
+    siteAttributionToken: opts.siteAttributionToken || '',
+    isPreview: opts.isPreview,
+    settings: {
+      address1: text(b.address1),
+      address2: text(b.address2),
+      phoneDisplay: text(b.phoneDisplay ?? b.phone_display),
+      phoneRaw: /^\+?[0-9 ()-]+$/.test(phoneRaw) ? phoneRaw : '',
+      kakaoUrl: webUrl(b.kakaoUrl ?? b.kakao_url),
+      tiktokUrl: webUrl(b.tiktokUrl ?? b.tiktok_url),
+      tiktokDisplay: text(b.tiktokDisplay ?? b.tiktok_display),
+      facebookUrl: webUrl(b.facebookUrl ?? b.facebook_url),
+      messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url),
+      zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url),
+      carRequestEnabled: opts.carRequestEnabled,
+    },
   }
 }
 
@@ -99,30 +104,43 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         const site = result?.data
         if (!response.ok || result?.ok !== true || !site || (isPreview ? site.preview !== true : site.enabled !== true || site.origin !== window.location.origin) || !text(site.name) || !site.branding || typeof site.branding !== 'object' || Array.isArray(site.branding)) throw new Error('Invalid branding')
         const b = site.branding
-        const phoneRaw = text(b.phoneRaw ?? b.phone_raw)
-        setBranding({
-          name: text(b.siteName) || text(site.name), tagline: text(b.tagline), slogan: text(b.slogan), logoUrl: webUrl(b.logoUrl ?? b.logo_url),
-          faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url), primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
-          theme: themeFromBranding(b),
-          socialTitle: text(b.socialTitle), socialDescription: text(b.socialDescription), socialImageUrl: webUrl(b.socialImageUrl),
-          siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
-          isPreview,
-          settings: {
-            address1: text(b.address1), address2: text(b.address2),
-            phoneDisplay: text(b.phoneDisplay ?? b.phone_display),
-            phoneRaw: /^\+?[0-9 ()-]+$/.test(phoneRaw) ? phoneRaw : '',
-            kakaoUrl: webUrl(b.kakaoUrl ?? b.kakao_url), tiktokUrl: webUrl(b.tiktokUrl ?? b.tiktok_url),
-            tiktokDisplay: text(b.tiktokDisplay ?? b.tiktok_display), facebookUrl: webUrl(b.facebookUrl ?? b.facebook_url),
-            messengerUrl: webUrl(b.messengerUrl ?? b.messenger_url), zaloUrl: webUrl(b.zaloUrl ?? b.zalo_url),
+        setBranding(
+          brandingFromPayload(text(site.name), b, {
+            siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
+            isPreview,
             carRequestEnabled: isPreview || (site.enabled === true && site.carRequestEnabled !== false),
-          },
-        })
+          }),
+        )
+        if (isPreview && window.parent !== window) {
+          try {
+            window.parent.postMessage({ type: 'vt:preview-ready' }, window.location.origin)
+          } catch { /* ignore */ }
+        }
       } catch {
         if (!controller.signal.aborted) setFailed(true)
       }
     }
     void load()
-    return () => controller.abort()
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      const msg = event.data
+      if (!msg || typeof msg !== 'object' || msg.type !== 'vt:preview-branding') return
+      if (!msg.branding || typeof msg.branding !== 'object' || Array.isArray(msg.branding)) return
+      setBranding((prev) => {
+        if (!prev?.isPreview) return prev
+        return brandingFromPayload(prev.name, msg.branding as Record<string, unknown>, {
+          siteAttributionToken: prev.siteAttributionToken,
+          isPreview: true,
+          carRequestEnabled: prev.settings.carRequestEnabled !== false,
+        })
+      })
+    }
+    window.addEventListener('message', onMessage)
+    return () => {
+      controller.abort()
+      window.removeEventListener('message', onMessage)
+    }
   }, [])
   if (!branding) return <main role={failed ? 'alert' : 'status'} className="p-8 text-center">{failed ? 'Trang web hiện không khả dụng.' : 'Đang tải…'}</main>
   return <BrandingContext.Provider value={branding}>{children}</BrandingContext.Provider>

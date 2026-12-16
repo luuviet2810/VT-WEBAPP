@@ -206,15 +206,24 @@ function PublicAppShell() {
     setRequestModalOpen(false)
   }, [])
 
+  const desktopBg = theme.bgDesktopUrl
+  const mobileBg = theme.bgMobileUrl || theme.bgDesktopUrl
+  const hasPageBg = Boolean(desktopBg || mobileBg)
+  const bgLayerPositionClass = theme.bgAttachment === 'fixed' ? 'fixed' : 'absolute'
+
   return (
     <div
-      className={`public-theme-shell public-theme-${theme.preset} flex min-h-screen flex-col bg-slate-50 text-slate-900`}
+      className={`public-theme-shell public-theme-${theme.preset} relative flex min-h-screen flex-col bg-slate-50 text-slate-900`}
       data-theme-preset={theme.preset}
       style={
         {
           '--public-primary': theme.primary,
+          '--public-primary-dark': theme.primaryDark,
+          '--public-primary-soft': theme.primarySoft,
           '--public-secondary': theme.secondary,
           '--public-accent': theme.accent,
+          '--public-accent-soft': theme.accentSoft,
+          '--public-border-tint': theme.borderTint,
           '--public-page-bg': theme.pageBackground,
           '--public-footer-bg': theme.footerBackground,
           '--public-text': theme.text,
@@ -222,6 +231,49 @@ function PublicAppShell() {
         } as React.CSSProperties
       }
     >
+      {hasPageBg && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none inset-0 z-0 overflow-hidden ${bgLayerPositionClass}`}
+        >
+          {desktopBg && (
+            <div
+              className="hidden h-full w-full md:block"
+              style={{
+                backgroundImage: `url("${desktopBg}")`,
+                backgroundSize: theme.bgSize,
+                backgroundPosition: theme.bgPosition,
+                backgroundRepeat: 'no-repeat',
+                opacity: theme.bgOpacity / 100,
+                filter: theme.bgBlur > 0 ? `blur(${theme.bgBlur}px)` : undefined,
+                transform: theme.bgBlur > 0 ? 'scale(1.04)' : undefined,
+              }}
+            />
+          )}
+          {mobileBg && (
+            <div
+              className="block h-full w-full md:hidden"
+              style={{
+                backgroundImage: `url("${mobileBg}")`,
+                backgroundSize: theme.bgSize,
+                backgroundPosition: theme.bgPosition,
+                backgroundRepeat: 'no-repeat',
+                opacity: theme.bgOpacity / 100,
+                filter: theme.bgBlur > 0 ? `blur(${theme.bgBlur}px)` : undefined,
+                transform: theme.bgBlur > 0 ? 'scale(1.04)' : undefined,
+              }}
+            />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              backgroundColor: theme.bgOverlayColor,
+              opacity: theme.bgOverlayOpacity / 100,
+            }}
+          />
+        </div>
+      )}
+      <div className="relative z-10 flex min-h-screen flex-col">
       <ScrollToTop />
       <Routes>
         <Route
@@ -232,6 +284,7 @@ function PublicAppShell() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <PublicFooter />
+      </div>
       <ContactBubble />
 
       {/* Nút mở lại thủ công ở góc dưới trái, ẩn khi popup/form đang mở hoặc kill-switch tắt */}

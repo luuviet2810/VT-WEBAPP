@@ -12,17 +12,29 @@ const webUrl = z.string().max(2048).refine(value => {
     return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
   } catch { return false; }
 });
+const hexColor = z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
 const brandingFields = {
   siteName: text(120), tagline: text(250), slogan: text(250),
   logoUrl: webUrl, faviconUrl: webUrl,
-  primaryColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/),
+  primaryColor: hexColor,
   themePreset: z.enum(['default', 'neon-sport']).optional(),
-  themeSecondaryColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
-  themeAccentColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
-  themePageBackground: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
-  themeFooterBackground: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
-  themeTextColor: z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/).optional(),
+  themeSecondaryColor: hexColor.optional(),
+  themeAccentColor: hexColor.optional(),
+  themePageBackground: hexColor.optional(),
+  themeFooterBackground: hexColor.optional(),
+  themeTextColor: hexColor.optional(),
   themeGradient: z.string().max(300).optional(),
+  bgDesktopUrl: webUrl.optional(),
+  bgMobileUrl: webUrl.optional(),
+  bgFooterUrl: webUrl.optional(),
+  bgOpacity: z.number().min(0).max(100).optional(),
+  bgSize: z.enum(['cover', 'contain', 'auto']).optional(),
+  bgPosition: z.enum(['center', 'top', 'bottom', 'left', 'right']).optional(),
+  bgOverlayColor: hexColor.optional(),
+  bgOverlayOpacity: z.number().min(0).max(95).optional(),
+  bgBlur: z.number().min(0).max(16).optional(),
+  bgAttachment: z.enum(['scroll', 'fixed']).optional(),
+  bgFooterOpacity: z.number().min(0).max(100).optional(),
   socialTitle: text(200), socialDescription: text(500), socialImageUrl: webUrl,
   address1: text(300), address2: text(300), phoneDisplay: text(80),
   phoneRaw: z.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
@@ -31,10 +43,10 @@ const brandingFields = {
 export const brandingSchema = z.object(brandingFields).partial().strict();
 
 // Database rows may predate validation or be written outside the admin API.
-export function publicBranding(value: unknown): Record<string, string> {
+export function publicBranding(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const source = value as Record<string, unknown>;
-  const result: Record<string, string> = {};
+  const result: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(brandingFields)) {
     const parsed = schema.safeParse(source[key]);
     if (parsed.success && parsed.data !== undefined) result[key] = parsed.data;
