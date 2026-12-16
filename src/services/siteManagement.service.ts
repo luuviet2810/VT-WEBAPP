@@ -1,8 +1,47 @@
 import { apiGet, apiPost, apiPut } from '../services/api.client'
 import type { WhiteLabelSite } from '../components/WhiteLabelSitesEditor'
+import { DEFAULT_SITE_SETTINGS } from '../public/contactConfig'
 
 export interface ManagedSiteSummary extends WhiteLabelSite {
   isPrimaryVtAuto?: boolean
+}
+
+export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise<ManagedSiteSummary> {
+  let row: Record<string, string> | null = null
+  try {
+    const res = await apiGet<{ settings?: Record<string, string> }>('/api/website-settings', { timeoutMs: 10000 })
+    row = res?.settings || (res as unknown as Record<string, string>)
+  } catch {
+    row = null
+  }
+  const s = row || {}
+  return {
+    id: 'vtauto',
+    name: 'VT AUTO',
+    brand_key: 'vtauto',
+    origin: publicUrl,
+    status: 'active',
+    isPrimaryVtAuto: true,
+    branding: {
+      isPrimaryVtAuto: true,
+      siteName: 'VT AUTO',
+      slogan: 'Xe cũ chất lượng tại Hàn Quốc',
+      logoUrl: '',
+      logoHeight: 48,
+      phoneDisplay: s.phone_display || DEFAULT_SITE_SETTINGS.phoneDisplay,
+      phoneRaw: s.phone_raw || DEFAULT_SITE_SETTINGS.phoneRaw,
+      address1: s.office_address_1 || DEFAULT_SITE_SETTINGS.address1,
+      address2: s.office_address_2 || DEFAULT_SITE_SETTINGS.address2,
+      kakaoUrl: s.kakao_url || DEFAULT_SITE_SETTINGS.kakaoUrl,
+      zaloUrl: '',
+      facebookUrl: s.facebook_url || DEFAULT_SITE_SETTINGS.facebookUrl,
+      messengerUrl: s.messenger_url || DEFAULT_SITE_SETTINGS.messengerUrl,
+      tiktokUrl: s.tiktok_url || DEFAULT_SITE_SETTINGS.tiktokUrl,
+      tiktokDisplay: s.tiktok_display || DEFAULT_SITE_SETTINGS.tiktokDisplay,
+      socialTitle: 'VT AUTO — Xe cũ Hàn Quốc',
+      socialDescription: 'Chuyên mua bán ô tô đã qua sử dụng uy tín tại Hàn Quốc',
+    },
+  }
 }
 
 export async function fetchAdminManagedSites(): Promise<ManagedSiteSummary[]> {
@@ -45,6 +84,25 @@ export async function saveSiteBrandingFields(
       },
       { timeoutMs: 20000 },
     )
+  }
+
+  if (mode === 'admin' && String(site.id) === 'vtauto') {
+    await apiPut('/api/website-settings', {
+      office_address_1: String(mergedBranding.address1 || ''),
+      office_address_2: String(mergedBranding.address2 || ''),
+      phone_display: String(mergedBranding.phoneDisplay || ''),
+      phone_raw: String(mergedBranding.phoneRaw || ''),
+      kakao_url: String(mergedBranding.kakaoUrl || ''),
+      tiktok_url: String(mergedBranding.tiktokUrl || ''),
+      tiktok_display: String(mergedBranding.tiktokDisplay || ''),
+      facebook_url: String(mergedBranding.facebookUrl || ''),
+      messenger_url: String(mergedBranding.messengerUrl || ''),
+    }, { timeoutMs: 20000 })
+    return {
+      ...site,
+      name: resolvedName,
+      branding: mergedBranding,
+    }
   }
 
   return apiPut<WhiteLabelSite>(

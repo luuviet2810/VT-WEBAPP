@@ -5,16 +5,19 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type D
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
-import WebsiteSettingsEditor from '../components/WebsiteSettingsEditor'
 import WhiteLabelSitesEditor from '../components/WhiteLabelSitesEditor'
-import WebsiteAnalyticsPanel from '../components/WebsiteAnalyticsPanel'
 import SiteManagementWorkspace from '../components/SiteManagementWorkspace'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel } from '../public/format'
 import type { Vehicle } from '../types'
-import { createSitePreviewUrl, fetchAdminManagedSites, type ManagedSiteSummary } from '../services/siteManagement.service'
+import {
+  createSitePreviewUrl,
+  fetchAdminManagedSites,
+  fetchPrimaryVtAutoFallbackSite,
+  type ManagedSiteSummary,
+} from '../services/siteManagement.service'
 
 /**
  * PRE-WEB — Phase 2.
@@ -286,6 +289,7 @@ function CoverPickerModal({
 export default function PreWeb() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [sites, setSites] = useState<ManagedSiteSummary[]>([])
+  const [fallbackPrimarySite, setFallbackPrimarySite] = useState<ManagedSiteSummary | null>(null)
   const [loadingSites, setLoadingSites] = useState(true)
   const [siteDirty, setSiteDirty] = useState(false)
 
@@ -293,8 +297,14 @@ export default function PreWeb() {
     try {
       const list = await fetchAdminManagedSites()
       setSites(list)
+      if (!list.some((s) => s.isPrimaryVtAuto)) {
+        const fb = await fetchPrimaryVtAutoFallbackSite(PUBLIC_WEB_URL)
+        setFallbackPrimarySite(fb)
+      }
       return list
     } catch {
+      const fb = await fetchPrimaryVtAutoFallbackSite(PUBLIC_WEB_URL)
+      setFallbackPrimarySite(fb)
       return []
     } finally {
       setLoadingSites(false)
@@ -306,8 +316,8 @@ export default function PreWeb() {
   }, [reloadSites])
 
   const primarySite = useMemo(
-    () => sites.find((s) => s.isPrimaryVtAuto) || null,
-    [sites],
+    () => sites.find((s) => s.isPrimaryVtAuto) || fallbackPrimarySite,
+    [sites, fallbackPrimarySite],
   )
   const partnerSites = useMemo(
     () => sites.filter((s) => !s.isPrimaryVtAuto),
@@ -431,12 +441,12 @@ export default function PreWeb() {
 
       {activeTab === 'main' && (
         <RouteErrorBoundary title="Lỗi tải quản lý Web chính">
-          {loadingSites ? (
+          {loadingSites || !primarySite ? (
             <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
               <div className="h-10 w-64 animate-pulse rounded-xl bg-slate-100" />
               <div className="h-40 w-full animate-pulse rounded-xl bg-slate-100" />
             </div>
-          ) : primarySite ? (
+          ) : (
             <SiteManagementWorkspace
               key={`site-${primarySite.id}`}
               mode="admin"
@@ -444,24 +454,14 @@ export default function PreWeb() {
               isPrimaryVtAuto
               embedded
               onDirtyChange={setSiteDirty}
-              onSiteUpdated={(updated) =>
-                setSites((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)))
-              }
+              onSiteUpdated={(updated) => {
+                if (String(updated.id) === 'vtauto') {
+                  setFallbackPrimarySite({ ...updated, isPrimaryVtAuto: true })
+                } else {
+                  setSites((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)))
+                }
+              }}
             />
-          ) : (
-            <div className="space-y-6">
-              <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900">
-                <div className="font-bold">VT AUTO — Web chính (Cấu hình gốc Classic Navy)</div>
-                <p className="mt-1 text-blue-800">
-                  Website chính <strong>VT AUTO</strong> đang sử dụng cấu hình gốc từ bảng thông tin website công khai.
-                </p>
-              </div>
-              <WebsiteAnalyticsPanel
-                endpointBase="/api/branding/analytics?siteKey=vtauto"
-                title="Thống kê hiệu suất — VT AUTO (Web chính)"
-              />
-              <WebsiteSettingsEditor />
-            </div>
           )}
         </RouteErrorBoundary>
       )}
@@ -705,11 +705,6 @@ function PreWebVehicleManager({
         <section className="order-1 lg:order-2">
           <PreWebQuickPreview sites={sites} defaultSiteUrl={PUBLIC_WEB_URL} />
         </section>
-      </div>
-
-      {/* ===== Thông tin website (Footer/Bubble của Public Web) ===== */}
-      <div className="mt-6">
-        <WebsiteSettingsEditor />
       </div>
 
       {/* ===== Modal đổi ảnh đại diện ===== */}
