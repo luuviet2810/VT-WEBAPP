@@ -17,10 +17,16 @@ import './index.css'
  */
 async function bootstrap() {
   // Consume the bearer before loading any application code or external resources.
-  if (new URLSearchParams(window.location.search).get('mode') === 'public') {
+  const bootParams = new URLSearchParams(window.location.search)
+  const isPrimaryPreview = bootParams.get('mode') === 'public' && bootParams.get('primary') === '1'
+  if (bootParams.get('mode') === 'public' && !isPrimaryPreview) {
     const fragment = new URLSearchParams(window.location.hash.slice(1))
+    const previewScope = bootParams.get('previewScope') || ''
+    const storageKey = previewScope ? `whiteLabelPreviewToken:${previewScope}` : 'whiteLabelPreviewToken'
     let preview = fragment.has('preview')
-    try { preview ||= sessionStorage.getItem('whiteLabelPreviewToken') !== null } catch { /* no stored preview */ }
+    try {
+      preview ||= Boolean((window as unknown as { __vtPreviewToken?: string }).__vtPreviewToken) || sessionStorage.getItem(storageKey) !== null
+    } catch { /* no stored preview */ }
     if (preview) {
       const robots = document.createElement('meta')
       robots.name = 'robots'
@@ -30,11 +36,9 @@ async function bootstrap() {
     if (fragment.has('preview')) {
       const token = fragment.get('preview') || ''
       history.replaceState(history.state, '', window.location.pathname + window.location.search)
-      try { sessionStorage.setItem('whiteLabelPreviewToken', token) } catch {
-        document.title = 'Trang web'
-        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]').forEach(node => node.remove())
-        document.getElementById('root')!.textContent = 'Không thể mở bản xem trước trong trình duyệt này.'
-        return
+      ;(window as unknown as { __vtPreviewToken?: string }).__vtPreviewToken = token
+      try { sessionStorage.setItem(storageKey, token) } catch {
+        // In-memory __vtPreviewToken still works for this iframe instance
       }
     }
   }

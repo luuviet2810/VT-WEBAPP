@@ -63,13 +63,23 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
     const controller = new AbortController()
     async function load() {
       try {
+        const searchParams = new URLSearchParams(window.location.search)
+        const isPublicModeQuery = searchParams.get('mode') === 'public'
+        const isPrimaryPreview = isPublicModeQuery && searchParams.get('primary') === '1'
+        const previewScope = searchParams.get('previewScope') || ''
+        const storageKey = previewScope ? `whiteLabelPreviewToken:${previewScope}` : 'whiteLabelPreviewToken'
         let previewToken: string | null = null
-        try { previewToken = sessionStorage.getItem('whiteLabelPreviewToken') } catch { /* Normal sites do not require browser storage. */ }
-        const isPreview = previewToken !== null && new URLSearchParams(window.location.search).get('mode') === 'public'
+        if (isPublicModeQuery && !isPrimaryPreview) {
+          previewToken = (window as unknown as { __vtPreviewToken?: string }).__vtPreviewToken || null
+          if (!previewToken) {
+            try { previewToken = sessionStorage.getItem(storageKey) } catch { /* Normal sites do not require browser storage. */ }
+          }
+        }
+        const isPreview = previewToken !== null && isPublicModeQuery && !isPrimaryPreview
         // Historical customer host plus an optional explicitly configured exact origin.
         // No other host inherits legacy identity or contact details.
         const configuredLegacyOrigin = (import.meta.env.VITE_LEGACY_PUBLIC_ORIGIN || '').trim()
-        if (!isPreview && (window.location.origin === 'https://vtautocustomer.vercel.app' || (!!configuredLegacyOrigin && window.location.origin === configuredLegacyOrigin))) {
+        if (!isPreview && (isPrimaryPreview || window.location.origin === 'https://vtautocustomer.vercel.app' || (!!configuredLegacyOrigin && window.location.origin === configuredLegacyOrigin))) {
           let row: Record<string, unknown> = {}
           try {
             const response = await fetch(`${getApiBaseUrl()}/api/public/settings`, { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
@@ -80,7 +90,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           setBranding({
             name: SITE_CONFIG.name, tagline: SITE_CONFIG.tagline, slogan: SITE_CONFIG.slogan, logoUrl: legacyLogo,
             faviconUrl: '', primaryColor: '', theme: DEFAULT_THEME, socialTitle: '', socialDescription: '', socialImageUrl: '',
-            isPreview: false,
+            isPreview: isPrimaryPreview,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
               address2: field('office_address_2', 'address2', DEFAULT_SITE_SETTINGS.address2),

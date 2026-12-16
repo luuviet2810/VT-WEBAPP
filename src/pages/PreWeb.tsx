@@ -24,9 +24,24 @@ const WebsiteBuilderWorkspace = lazy(() => import('../modules/website-builder/ed
  * Mutation giới hạn: vehicles.is_public, vehicles.public_sort_order
  * (qua store.updateVehicle) và vehicle_images.sort_order (publicWeb.service).
  */
-const PUBLIC_WEB_URL =
-  import.meta.env.VITE_PUBLIC_WEB_URL ||
-  (import.meta.env.DEV ? `${window.location.origin}/?mode=public` : 'https://vtautocustomer.vercel.app')
+const PUBLIC_WEB_URL = (() => {
+  const configured = (import.meta.env.VITE_PUBLIC_WEB_URL || '').trim()
+  if (configured) {
+    try {
+      const parsed = new URL(configured, window.location.origin)
+      if (parsed.origin === window.location.origin) {
+        parsed.searchParams.set('mode', 'public')
+        parsed.searchParams.set('primary', '1')
+      }
+      return parsed.toString()
+    } catch {
+      return configured
+    }
+  }
+  return import.meta.env.DEV
+    ? `${window.location.origin}/?mode=public&primary=1`
+    : 'https://vtautocustomer.vercel.app'
+})()
 
 type ListTab = 'visible' | 'coming_soon'
 type WebStatus = 'visible' | 'coming_soon' | 'hidden'

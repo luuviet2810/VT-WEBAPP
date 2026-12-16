@@ -273,7 +273,7 @@ export async function createBuilderPreviewUrl(mode: 'admin' | 'partner', site: W
 
   const res = await apiPost<{ token: string }>(endpoint, undefined, { timeoutMs: 15000 })
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
-  return `${origin}/?mode=public#preview=${encodeURIComponent(res.token)}`
+  return `${origin}/?mode=public&previewScope=${encodeURIComponent(String(site.id))}#preview=${encodeURIComponent(res.token)}`
 }
 
 export async function uploadBuilderAsset(

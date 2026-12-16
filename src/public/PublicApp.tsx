@@ -25,7 +25,13 @@ function ScrollToTop() {
   useLayoutEffect(() => {
     // React Router links may drop the query; keep preview in public mode on reload.
     try {
-      if (sessionStorage.getItem('whiteLabelPreviewToken') !== null) {
+      const curParams = new URLSearchParams(window.location.search)
+      const scope = curParams.get('previewScope') || ''
+      const storageKey = scope ? `whiteLabelPreviewToken:${scope}` : 'whiteLabelPreviewToken'
+      const hasToken =
+        Boolean((window as unknown as { __vtPreviewToken?: string }).__vtPreviewToken) ||
+        sessionStorage.getItem(storageKey) !== null
+      if (hasToken || curParams.get('primary') === '1') {
         const url = new URL(window.location.href)
         if (url.searchParams.get('mode') !== 'public') {
           url.searchParams.set('mode', 'public')
