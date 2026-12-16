@@ -6,7 +6,9 @@ import { config } from '../config/index.js';
 import { getDatabasePool, query } from '../database/index.js';
 import brandingRoutes from './branding.routes.js';
 import partnerRoutes from './partner.routes.js';
+import publicRoutes from './public.routes.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
+import { originCandidates } from '../middleware/white-label.middleware.js';
 
 let serverUrl = '';
 let server: ReturnType<express.Express['listen']> | null = null;
@@ -95,6 +97,7 @@ before(async () => {
   app.use(express.json());
   app.use('/api/branding', brandingRoutes);
   app.use('/api/partner', partnerRoutes);
+  app.use('/api/public', publicRoutes);
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => {
       const addr = server!.address();
@@ -333,4 +336,23 @@ test('DELETE /api/branding/sites/:id/members/:memberId deletes revoked partner, 
 
   const userRes = await query<{ disabled: boolean }>(`SELECT disabled FROM public.users WHERE id = $1`, [partnerUserId]);
   assert.equal(userRes.rows[0].disabled, true);
+});
+
+test('Public branding & attribution recognize both apex and www hostnames for active partner domain', async () => {
+  assert.deepEqual(originCandidates('https://tauto.fun'), ['https://tauto.fun', 'https://www.tauto.fun']);
+  assert.deepEqual(originCandidates('https://www.tauto.fun'), ['https://www.tauto.fun', 'https://tauto.fun']);
+  assert.deepEqual(originCandidates('http://localhost:5173'), ['http://localhost:5173']);
+
+  await query(`UPDATE public.white_label_sites SET origin = 'https://tauto-test.fun', enabled = true, status = 'active' WHERE id = $1`, [siteBId]);
+
+  for (const reqOrigin of ['https://tauto-test.fun', 'https://www.tauto-test.fun']) {
+    const res = await fetch(`${serverUrl}/api/public/branding?origin=${encodeURIComponent(reqOrigin)}`, {
+      headers: { Origin: reqOrigin },
+    });
+    assert.equal(res.status, 200);
+    const json = await res.json() as { ok: boolean; data: { origin: string; siteAttributionToken: string } };
+    assert.equal(json.ok, true);
+    assert.equal(json.data.origin, reqOrigin);
+    assert.ok(json.data.siteAttributionToken);
+  }
 });

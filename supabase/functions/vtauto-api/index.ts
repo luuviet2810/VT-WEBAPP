@@ -9213,10 +9213,32 @@ function canonicalOrigin(value) {
     return null;
   }
 }
+function originCandidates(origin) {
+  const normalized = canonicalOrigin(origin);
+  if (!normalized) return [];
+  const candidates = [normalized];
+  try {
+    const url = new URL(normalized);
+    const host = url.hostname.toLowerCase();
+    const isLocalOrIp = host === "localhost" || /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
+    if (!isLocalOrIp) {
+      const altHost = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+      url.hostname = altHost;
+      const altOrigin = canonicalOrigin(url.origin);
+      if (altOrigin && !candidates.includes(altOrigin)) {
+        candidates.push(altOrigin);
+      }
+    }
+  } catch {
+  }
+  return candidates;
+}
 async function findEnabledSite(origin) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return null;
   const result = await query(
-    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = $1 AND enabled = true LIMIT 1",
-    [origin]
+    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1",
+    [candidates, candidates[0]]
   );
   return result.rows[0] || null;
 }
@@ -9320,12 +9342,13 @@ async function resolveVehicleRequestSite(req, res, next) {
       }
     }
     try {
+      const candidates = originCandidates(attribution.origin);
       const result = await query(
         `SELECT id, brand_key, origin, name
          FROM public.white_label_sites
-         WHERE id = $1 AND enabled = true AND origin = $2
+         WHERE id = $1 AND enabled = true AND origin = ANY($2::text[])
          LIMIT 1`,
-        [attribution.siteId, attribution.origin]
+        [attribution.siteId, candidates]
       );
       const site = result.rows[0];
       if (!site || !site.origin) {
@@ -9359,17 +9382,18 @@ router14.get("/settings", getPublicSettings);
 router14.get("/options", getPublicOptionDefs);
 router14.get("/branding", requirePublicSite, (req, res) => {
   const site = req.whiteLabelSite;
+  const requestOrigin = canonicalOrigin(req.get("Origin") ?? req.query?.origin) || site.origin;
   return res.json({
     ok: true,
     data: {
       id: site.id,
       brand_key: site.brand_key,
-      origin: site.origin,
+      origin: requestOrigin,
       name: site.name,
       enabled: site.enabled,
       branding: publicBranding(site.branding),
       carRequestEnabled: true,
-      siteAttributionToken: signSiteAttributionToken(site)
+      siteAttributionToken: signSiteAttributionToken({ ...site, origin: requestOrigin })
     }
   });
 });

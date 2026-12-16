@@ -9,6 +9,7 @@ import {
 } from '../controllers/public.controller.js';
 import { postPublicVehicleRequest } from '../controllers/publicVehicleRequests.controller.js';
 import {
+  canonicalOrigin,
   publicBranding,
   requirePublicSite,
   rejectPreviewCredentials,
@@ -27,17 +28,18 @@ router.get('/settings', getPublicSettings);
 router.get('/options', getPublicOptionDefs);
 router.get('/branding', requirePublicSite, (req, res) => {
   const site = req.whiteLabelSite!;
+  const requestOrigin = canonicalOrigin(req.get('Origin') ?? req.query?.origin) || site.origin;
   return res.json({
     ok: true,
     data: {
       id: site.id,
       brand_key: site.brand_key,
-      origin: site.origin,
+      origin: requestOrigin,
       name: site.name,
       enabled: site.enabled,
       branding: publicBranding(site.branding),
       carRequestEnabled: true,
-      siteAttributionToken: signSiteAttributionToken(site),
+      siteAttributionToken: signSiteAttributionToken({ ...site, origin: requestOrigin }),
     },
   });
 });

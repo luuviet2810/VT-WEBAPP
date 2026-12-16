@@ -1089,8 +1089,10 @@ export function BrandingCmsEditor({
                       {
                         value: 'active',
                         title: 'Hoạt động công khai',
-                        desc: 'Tạm khóa trước khi hoàn tất bảo mật',
-                        disabled: form.status !== 'active',
+                        desc: form.domainInput.trim()
+                          ? 'Hiển thị công khai trên tên miền đã cấu hình'
+                          : 'Cần nhập tên miền trước khi kích hoạt',
+                        disabled: !form.domainInput.trim(),
                       },
                     ] as const
                   ).map((opt) => {
@@ -1115,9 +1117,11 @@ export function BrandingCmsEditor({
                     )
                   })}
                 </div>
-                <p className="mt-2 text-xs text-amber-700">
-                  Kích hoạt công khai đang tạm khóa cho đến khi tên miền đối tác và các yêu cầu bảo mật production được kiểm tra đầy đủ.
-                </p>
+                {!form.domainInput.trim() && (
+                  <p className="mt-2 text-xs text-amber-700">
+                    Vui lòng nhập tên miền website hợp lệ trước khi chuyển sang trạng thái Hoạt động công khai.
+                  </p>
+                )}
               </div>
               )}
 
