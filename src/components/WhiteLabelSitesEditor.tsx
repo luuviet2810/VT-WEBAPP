@@ -702,6 +702,8 @@ export function BrandingCmsEditor({
   onPreview: () => void
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [domainChecking, setDomainChecking] = useState(false)
+  const [domainCheckResult, setDomainCheckResult] = useState<{ ok: boolean; text: string } | null>(null)
   const autoSeoTitle = [form.siteName.trim(), form.slogan.trim()].filter(Boolean).join(' — ') || 'Tên thương hiệu — Slogan'
   const autoSeoDesc = form.slogan.trim() || 'Mô tả tự động theo slogan của thương hiệu'
 
@@ -1055,12 +1057,59 @@ export function BrandingCmsEditor({
                   <Globe2 size={15} className="text-brand-600" />
                   Tên miền website (tùy chọn)
                 </label>
-                <input
-                  className="input"
-                  placeholder="Ví dụ: https://t-auto.kr (có thể để trống khi đang tạo bản nháp)"
-                  value={form.domainInput}
-                  onChange={(e) => onUpdateField('domainInput', e.target.value)}
-                />
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    className="input flex-1"
+                    placeholder="Ví dụ: https://t-auto.kr (có thể để trống khi đang tạo bản nháp)"
+                    value={form.domainInput}
+                    onChange={(e) => {
+                      setDomainCheckResult(null)
+                      onUpdateField('domainInput', e.target.value)
+                    }}
+                  />
+                  {mode === 'admin' && site?.id && form.domainInput.trim() && (
+                    <button
+                      type="button"
+                      disabled={domainChecking}
+                      onClick={async () => {
+                        setDomainCheckResult(null)
+                        let originToCheck: string | null = null
+                        try {
+                          originToCheck = normalizeDomainToOrigin(form.domainInput)
+                        } catch {
+                          setDomainCheckResult({ ok: false, text: 'Tên miền không đúng định dạng (ví dụ: https://tauto.fun).' })
+                          return
+                        }
+                        if (!originToCheck) return
+                        setDomainChecking(true)
+                        try {
+                          const res = await apiPost<{ reachable: boolean; statusCode: number | null; finalUrl: string }>(
+                            `/api/branding/sites/${encodeURIComponent(String(site.id))}/verify-domain`,
+                            { origin: originToCheck },
+                          )
+                          setDomainCheckResult(
+                            res.reachable
+                              ? { ok: true, text: `Tên miền hoạt động (${res.statusCode}) → ${res.finalUrl}` }
+                              : { ok: false, text: `Chưa kết nối được tới ${originToCheck}. Vui lòng kiểm tra DNS/Vercel.` },
+                          )
+                        } catch (err: any) {
+                          setDomainCheckResult({ ok: false, text: err?.message || 'Không thể kiểm tra tên miền.' })
+                        } finally {
+                          setDomainChecking(false)
+                        }
+                      }}
+                      className="btn-secondary !min-h-[42px] shrink-0 text-xs"
+                    >
+                      {domainChecking ? <Loader2 size={14} className="animate-spin" /> : <Globe2 size={14} />}
+                      Kiểm tra tên miền
+                    </button>
+                  )}
+                </div>
+                {domainCheckResult && (
+                  <p className={`mt-1.5 text-xs font-medium ${domainCheckResult.ok ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {domainCheckResult.text}
+                  </p>
+                )}
                 <p className="mt-1.5 text-xs text-slate-500">
                   {mode === 'admin'
                     ? 'Không cần tên miền để lưu hoặc xem trước website đối tác. Chỉ gắn tên miền sau khi đã mua và trỏ DNS thành công.'

@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { getDatabasePool, query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
-import { brandingSchema, canonicalOrigin } from '../middleware/white-label.middleware.js';
+import {
+  brandingSchema,
+  canonicalOrigin,
+  findConflictingSiteByOrigin,
+  isReservedPrimaryOrigin,
+} from '../middleware/white-label.middleware.js';
 import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/telegramTransport.js';
 import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
@@ -63,6 +68,15 @@ router.post('/sites', async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
+    if (origin) {
+      if (isReservedPrimaryOrigin(origin)) {
+        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+      }
+      const conflict = await findConflictingSiteByOrigin(origin);
+      if (conflict) {
+        return res.status(409).json({ ok: false, error: 'origin_exists', message: `Tên miền này đã được gán cho website ${conflict.name}.` });
+      }
+    }
     const result = await query(
       'INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *',
       [brand_key, origin, name, status === 'active', status, JSON.stringify(branding)],
@@ -80,6 +94,15 @@ router.put('/sites/:id', async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
   try {
+    if (origin) {
+      if (isReservedPrimaryOrigin(origin)) {
+        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+      }
+      const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
+      if (conflict) {
+        return res.status(409).json({ ok: false, error: 'origin_exists', message: `Tên miền này đã được gán cho website ${conflict.name}.` });
+      }
+    }
     const prevRes = await query<{ brand_key: string; origin: string | null; name: string; status: string; branding: Record<string, unknown> }>(
       'SELECT brand_key, origin, name, status, branding FROM white_label_sites WHERE id = $1 LIMIT 1',
       [req.params.id],
@@ -715,6 +738,53 @@ router.post('/sites/:id/telegram/test', async (req, res, next) => {
       data: { confirmed: false, errorCode: cleanErr, site: failedRes.rows[0] },
     });
   } catch (err) { return next(err); }
+});
+
+router.post('/sites/:id/verify-domain', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: 'invalid_site', message: 'Mã website không hợp lệ.' });
+  }
+  const rawOrigin = typeof req.body?.origin === 'string' ? req.body.origin.trim() : '';
+  const origin = canonicalOrigin(rawOrigin);
+  if (!origin) {
+    return res.status(400).json({ ok: false, error: 'invalid_origin', message: 'Tên miền không hợp lệ (ví dụ: https://tauto.fun).' });
+  }
+  if (isReservedPrimaryOrigin(origin)) {
+    return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+  }
+  try {
+    const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
+    if (conflict) {
+      return res.status(409).json({ ok: false, error: 'origin_exists', message: `Tên miền này đã được gán cho website ${conflict.name}.` });
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const probe = await fetch(origin, { method: 'HEAD', redirect: 'follow', signal: ac.signal });
+      const ok = probe.status >= 200 && probe.status < 400;
+      return res.json({
+        ok: true,
+        data: {
+          reachable: ok,
+          statusCode: probe.status,
+          finalUrl: probe.url || origin,
+        },
+      });
+    } catch {
+      return res.json({
+        ok: true,
+        data: {
+          reachable: false,
+          statusCode: null,
+          finalUrl: origin,
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    return next(err);
+  }
 });
 
 export default router;

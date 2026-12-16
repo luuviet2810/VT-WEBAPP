@@ -9242,6 +9242,32 @@ async function findEnabledSite(origin) {
   );
   return result.rows[0] || null;
 }
+function isReservedPrimaryOrigin(origin) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return false;
+  const reserved = /* @__PURE__ */ new Set();
+  for (const raw2 of [
+    ...DEFAULT_LEGACY_ORIGINS,
+    config.cors.frontendUrl,
+    process.env.VT_LEGACY_PUBLIC_ORIGIN,
+    process.env.VITE_LEGACY_PUBLIC_ORIGIN
+  ]) {
+    const c = canonicalOrigin(raw2);
+    if (c) {
+      for (const item of originCandidates(c)) reserved.add(item);
+    }
+  }
+  return candidates.some((c) => reserved.has(c));
+}
+async function findConflictingSiteByOrigin(origin, excludeSiteId) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return null;
+  const res = await query(
+    excludeSiteId ? "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) AND id <> $2 LIMIT 1" : "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) LIMIT 1",
+    excludeSiteId ? [candidates, excludeSiteId] : [candidates]
+  );
+  return res.rows[0] || null;
+}
 async function requirePublicSite(req, res, next) {
   res.vary("Origin");
   res.setHeader("Cache-Control", "no-store");
@@ -9669,6 +9695,15 @@ router16.post("/sites", async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
+    if (origin) {
+      if (isReservedPrimaryOrigin(origin)) {
+        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+      }
+      const conflict = await findConflictingSiteByOrigin(origin);
+      if (conflict) {
+        return res.status(409).json({ ok: false, error: "origin_exists", message: `T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c g\xE1n cho website ${conflict.name}.` });
+      }
+    }
     const result = await query(
       "INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *",
       [brand_key, origin, name, status === "active", status, JSON.stringify(branding)]
@@ -9685,6 +9720,15 @@ router16.put("/sites/:id", async (req, res, next) => {
   const { brand_key, origin, name, branding } = parsed.data;
   const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
   try {
+    if (origin) {
+      if (isReservedPrimaryOrigin(origin)) {
+        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+      }
+      const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
+      if (conflict) {
+        return res.status(409).json({ ok: false, error: "origin_exists", message: `T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c g\xE1n cho website ${conflict.name}.` });
+      }
+    }
     const prevRes = await query(
       "SELECT brand_key, origin, name, status, branding FROM white_label_sites WHERE id = $1 LIMIT 1",
       [req.params.id]
@@ -10256,6 +10300,52 @@ router16.post("/sites/:id/telegram/test", async (req, res, next) => {
       message: `Kh\xF4ng th\u1EC3 g\u1EEDi th\xF4ng b\xE1o th\u1EED t\u1EDBi Telegram (${cleanErr}). Vui l\xF2ng ki\u1EC3m tra Chat ID v\xE0 \u0111\u1EA3m b\u1EA3o bot \u0111\xE3 \u0111\u01B0\u1EE3c th\xEAm v\xE0o nh\xF3m/cu\u1ED9c tr\xF2 chuy\u1EC7n.`,
       data: { confirmed: false, errorCode: cleanErr, site: failedRes.rows[0] }
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.post("/sites/:id/verify-domain", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: "invalid_site", message: "M\xE3 website kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  const rawOrigin = typeof req.body?.origin === "string" ? req.body.origin.trim() : "";
+  const origin = canonicalOrigin(rawOrigin);
+  if (!origin) {
+    return res.status(400).json({ ok: false, error: "invalid_origin", message: "T\xEAn mi\u1EC1n kh\xF4ng h\u1EE3p l\u1EC7 (v\xED d\u1EE5: https://tauto.fun)." });
+  }
+  if (isReservedPrimaryOrigin(origin)) {
+    return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+  }
+  try {
+    const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
+    if (conflict) {
+      return res.status(409).json({ ok: false, error: "origin_exists", message: `T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c g\xE1n cho website ${conflict.name}.` });
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8e3);
+    try {
+      const probe = await fetch(origin, { method: "HEAD", redirect: "follow", signal: ac.signal });
+      const ok = probe.status >= 200 && probe.status < 400;
+      return res.json({
+        ok: true,
+        data: {
+          reachable: ok,
+          statusCode: probe.status,
+          finalUrl: probe.url || origin
+        }
+      });
+    } catch {
+      return res.json({
+        ok: true,
+        data: {
+          reachable: false,
+          statusCode: null,
+          finalUrl: origin
+        }
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   } catch (err) {
     return next(err);
   }
@@ -10876,6 +10966,21 @@ router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAcces
             ok: false,
             error: "invalid_origin",
             message: "T\xEAn mi\u1EC1n kh\xF4ng h\u1EE3p l\u1EC7. Vui l\xF2ng nh\u1EADp d\u1EA1ng https://ten-mien.com."
+          });
+        }
+        if (isReservedPrimaryOrigin(normalizedOrigin)) {
+          return res.status(409).json({
+            ok: false,
+            error: "origin_reserved",
+            message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO."
+          });
+        }
+        const conflict = await findConflictingSiteByOrigin(normalizedOrigin, req.params.siteId);
+        if (conflict) {
+          return res.status(409).json({
+            ok: false,
+            error: "origin_exists",
+            message: "T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng cho m\u1ED9t website kh\xE1c."
           });
         }
         nextOrigin = normalizedOrigin;

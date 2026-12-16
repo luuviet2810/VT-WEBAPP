@@ -7,7 +7,12 @@ import { z } from 'zod';
 import { config } from '../config/index.js';
 import { query, getDatabasePool } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
-import { brandingSchema, canonicalOrigin } from '../middleware/white-label.middleware.js';
+import {
+  brandingSchema,
+  canonicalOrigin,
+  findConflictingSiteByOrigin,
+  isReservedPrimaryOrigin,
+} from '../middleware/white-label.middleware.js';
 import { detectBrandingImage } from './branding-assets.routes.js';
 import { generatePresignedDownloadUrl, generatePresignedUploadUrl, isR2Configured } from '../storage/r2.service.js';
 import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/telegramTransport.js';
@@ -375,6 +380,21 @@ router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess,
             ok: false,
             error: 'invalid_origin',
             message: 'Tên miền không hợp lệ. Vui lòng nhập dạng https://ten-mien.com.',
+          });
+        }
+        if (isReservedPrimaryOrigin(normalizedOrigin)) {
+          return res.status(409).json({
+            ok: false,
+            error: 'origin_reserved',
+            message: 'Không thể sử dụng tên miền chính của VT AUTO.',
+          });
+        }
+        const conflict = await findConflictingSiteByOrigin(normalizedOrigin, req.params.siteId);
+        if (conflict) {
+          return res.status(409).json({
+            ok: false,
+            error: 'origin_exists',
+            message: 'Tên miền này đã được sử dụng cho một website khác.',
           });
         }
         nextOrigin = normalizedOrigin;

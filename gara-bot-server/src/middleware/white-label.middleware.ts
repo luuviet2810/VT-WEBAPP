@@ -102,6 +102,39 @@ export async function findEnabledSite(origin: string): Promise<WhiteLabelSite | 
   return result.rows[0] || null;
 }
 
+export function isReservedPrimaryOrigin(origin: string): boolean {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return false;
+  const reserved = new Set<string>();
+  for (const raw of [
+    ...DEFAULT_LEGACY_ORIGINS,
+    config.cors.frontendUrl,
+    process.env.VT_LEGACY_PUBLIC_ORIGIN,
+    process.env.VITE_LEGACY_PUBLIC_ORIGIN,
+  ]) {
+    const c = canonicalOrigin(raw);
+    if (c) {
+      for (const item of originCandidates(c)) reserved.add(item);
+    }
+  }
+  return candidates.some((c) => reserved.has(c));
+}
+
+export async function findConflictingSiteByOrigin(
+  origin: string,
+  excludeSiteId?: string,
+): Promise<{ id: string; name: string; origin: string } | null> {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return null;
+  const res = await query<{ id: string; name: string; origin: string }>(
+    excludeSiteId
+      ? 'SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) AND id <> $2 LIMIT 1'
+      : 'SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) LIMIT 1',
+    excludeSiteId ? [candidates, excludeSiteId] : [candidates],
+  );
+  return res.rows[0] || null;
+}
+
 // Origin is a routing/browser policy signal, not proof of a caller's identity.
 export async function requirePublicSite(req: Request, res: Response, next: NextFunction) {
   res.vary('Origin');
