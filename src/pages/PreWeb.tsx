@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, Globe2, GripVertical, Image as ImageIcon, Monitor, RefreshCw, Smartphone, X } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Paintbrush, Plus, Users, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
 import WebsiteSettingsEditor from '../components/WebsiteSettingsEditor'
+import WhiteLabelSitesEditor from '../components/WhiteLabelSitesEditor'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel } from '../public/format'
 import type { Vehicle } from '../types'
+import { fetchBuilderSites, type BuilderSiteSummary } from '../modules/website-builder/services/builderApi'
+import PreWebVisualPreviewPanel from './PreWebVisualPreviewPanel'
+
+const WebsiteBuilderWorkspace = lazy(() => import('../modules/website-builder/editor/WebsiteBuilderWorkspace'))
 
 /**
  * PRE-WEB — Phase 2.
@@ -22,7 +28,6 @@ const PUBLIC_WEB_URL =
   import.meta.env.VITE_PUBLIC_WEB_URL ||
   (import.meta.env.DEV ? `${window.location.origin}/?mode=public` : 'https://vtautocustomer.vercel.app')
 
-type Device = 'mobile' | 'desktop'
 type ListTab = 'visible' | 'coming_soon'
 type WebStatus = 'visible' | 'coming_soon' | 'hidden'
 
@@ -263,12 +268,285 @@ function CoverPickerModal({
 
 // ====== PAGE ======
 export default function PreWeb() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [sites, setSites] = useState<BuilderSiteSummary[]>([])
+  const [loadingSites, setLoadingSites] = useState(true)
+  const [builderDirty, setBuilderDirty] = useState(false)
+
+  const reloadSites = useCallback(async () => {
+    try {
+      const list = await fetchBuilderSites('admin')
+      setSites(list)
+      return list
+    } catch {
+      return []
+    } finally {
+      setLoadingSites(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void reloadSites()
+  }, [reloadSites])
+
+  const primarySite = useMemo(
+    () => sites.find((s) => s.isPrimaryVtAuto) || null,
+    [sites],
+  )
+  const partnerSites = useMemo(
+    () => sites.filter((s) => !s.isPrimaryVtAuto),
+    [sites],
+  )
+
+  const rawTab = searchParams.get('tab') || 'vehicles'
+  const activeTab = useMemo(() => {
+    if (rawTab === 'partners') {
+      return partnerSites[0] ? `site:${partnerSites[0].id}` : 'new'
+    }
+    return rawTab
+  }, [rawTab, partnerSites])
+
+  const activeSection = searchParams.get('section') === 'partner' ? 'partner' : 'design'
+
+  const switchTab = (nextTab: string, nextSection?: 'design' | 'partner') => {
+    if (nextTab === activeTab && (!nextSection || nextSection === activeSection)) return
+    if (builderDirty && !window.confirm('Bạn có thay đổi giao diện chưa lưu. Chuyển tab sẽ hủy các thay đổi chưa lưu này. Tiếp tục?')) {
+      return
+    }
+    setBuilderDirty(false)
+    const params = new URLSearchParams()
+    params.set('tab', nextTab)
+    if (nextTab.startsWith('site:') && nextSection) {
+      params.set('section', nextSection)
+    }
+    setSearchParams(params, { replace: false })
+  }
+
+  const activePartnerSite = useMemo(() => {
+    if (!activeTab.startsWith('site:')) return null
+    const id = activeTab.slice(5)
+    return partnerSites.find((s) => s.id === id) || null
+  }, [activeTab, partnerSites])
+
+  return (
+    <div className="space-y-4 pb-8">
+      {/* Unified Pre-Web Header & Horizontal Scrollable Tab Bar */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-600 text-white">
+              <Globe2 size={18} />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold text-slate-900 sm:text-xl">PRE-WEB</h1>
+              <p className="text-xs text-slate-500">
+                Trung tâm quản lý xe hiển thị, thiết kế giao diện & đối tác website
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <nav aria-label="Điều hướng Pre-Web" className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => switchTab('vehicles')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'vehicles'
+                ? 'bg-brand-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+            }`}
+          >
+            <Layers size={14} />
+            <span>Quản lý xe trên web</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab('main')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'main'
+                ? 'bg-brand-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+            }`}
+          >
+            <Paintbrush size={14} />
+            <span>Web chính</span>
+          </button>
+
+          {partnerSites.map((site) => {
+            const tabKey = `site:${site.id}`
+            const isSelected = activeTab === tabKey
+            return (
+              <button
+                key={site.id}
+                type="button"
+                onClick={() => switchTab(tabKey, 'design')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                  isSelected
+                    ? 'bg-brand-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <Globe2 size={14} />
+                <span>Web {site.name}</span>
+              </button>
+            )
+          })}
+
+          <button
+            type="button"
+            onClick={() => switchTab('new')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+              activeTab === 'new'
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-dashed border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Plus size={14} />
+            <span>Thêm website</span>
+          </button>
+        </nav>
+      </div>
+
+      {/* Tab Content */}
+      {activeTab === 'vehicles' && (
+        <PreWebVehicleManager
+          sites={sites}
+          onSiteSaved={(updated) => {
+            setSites((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+          }}
+        />
+      )}
+
+      {activeTab === 'main' && (
+        <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế Web chính...</div>}>
+          {loadingSites ? (
+            <div className="p-8 text-sm text-slate-500">Đang tải cấu hình website...</div>
+          ) : (
+            <div className="space-y-6">
+              <WebsiteBuilderWorkspace
+                key={`builder-${primarySite?.id || 'main'}`}
+                mode="admin"
+                initialSiteId={primarySite?.id}
+                hideSiteSwitcher
+                onDirtyChange={setBuilderDirty}
+                onSiteUpdated={(updated) =>
+                  setSites((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+                }
+              />
+              <WebsiteSettingsEditor />
+            </div>
+          )}
+        </Suspense>
+      )}
+
+      {activeTab.startsWith('site:') && (
+        <div className="space-y-4">
+          {activePartnerSite ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-slate-900">Web {activePartnerSite.name}</span>
+                  {activePartnerSite.origin && (
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                      {activePartnerSite.origin}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => switchTab(activeTab, 'design')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      activeSection === 'design' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Paintbrush size={13} />
+                    <span>Thiết kế & Nội dung</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab(activeTab, 'partner')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      activeSection === 'partner' ? 'bg-white text-blue-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Users size={13} />
+                    <span>Quản lý đối tác</span>
+                  </button>
+                </div>
+              </div>
+
+              {activeSection === 'design' ? (
+                <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
+                  <WebsiteBuilderWorkspace
+                    key={`builder-${activePartnerSite.id}`}
+                    mode="admin"
+                    initialSiteId={activePartnerSite.id}
+                    hideSiteSwitcher
+                    onDirtyChange={setBuilderDirty}
+                    onSiteUpdated={(updated) =>
+                      setSites((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+                    }
+                  />
+                </Suspense>
+              ) : (
+                <WhiteLabelSitesEditor
+                  key={`partner-${activePartnerSite.id}`}
+                  embedded
+                  hideSiteList
+                  forcedSiteId={activePartnerSite.id}
+                  initialTab="settings"
+                  onSiteUpdated={() => void reloadSites()}
+                />
+              )}
+            </>
+          ) : loadingSites ? (
+            <div className="p-8 text-sm text-slate-500">Đang tải thông tin website đối tác...</div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Không tìm thấy website đối tác này.
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'new' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="mb-4 border-b border-slate-100 pb-3">
+            <h2 className="text-base font-bold text-slate-900">Thêm website đối tác mới</h2>
+            <p className="text-xs text-slate-500">
+              Tạo website đối tác mới, sau khi lưu sẽ tự động mở tab quản lý riêng cho website này.
+            </p>
+          </div>
+          <WhiteLabelSitesEditor
+            embedded
+            hideSiteList
+            forcedSiteId="new"
+            initialTab="branding"
+            onSiteCreated={(created) => {
+              void reloadSites().then(() => {
+                switchTab(`site:${created.id}`, 'partner')
+              })
+            }}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PreWebVehicleManager({
+  sites,
+  onSiteSaved,
+}: {
+  sites: BuilderSiteSummary[]
+  onSiteSaved: (updated: BuilderSiteSummary) => void
+}) {
   const vehicles = useStore((s) => s.vehicles)
   const updateVehicle = useStore((s) => s.updateVehicle)
   const { toast, showToast } = useToast()
 
-  const [device, setDevice] = useState<Device>('mobile')
-  const [previewKey, setPreviewKey] = useState(0)
   const [tab, setTab] = useState<ListTab>('visible')
   const [covers, setCovers] = useState<Record<string, VehicleImageRow[]>>({})
   const [coverVehicleId, setCoverVehicleId] = useState<string | null>(null)
@@ -383,14 +661,6 @@ export default function PreWeb() {
 
   return (
     <div className="pb-6">
-      {/* ===== Header ===== */}
-      <div className="mb-5">
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
-          <Globe2 size={22} className="text-brand-600" /> PRE-WEB
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">Xem trước website khách hàng bằng dữ liệu thật.</p>
-      </div>
-
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ===== ② QUẢN LÝ XE — trái trên desktop, dưới preview trên mobile ===== */}
         <section className="order-2 lg:order-1">
@@ -453,49 +723,13 @@ export default function PreWeb() {
           </p>
         </section>
 
-        {/* ===== ① PREVIEW — phải trên desktop, đầu tiên trên mobile ===== */}
+        {/* ===== ① PREVIEW & VISUAL EDITOR — phải trên desktop, đầu tiên trên mobile ===== */}
         <section className="order-1 lg:order-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">Preview website</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setDevice('mobile')}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${device === 'mobile' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-                >
-                  <Smartphone size={13} /> Mobile
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDevice('desktop')}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${device === 'desktop' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
-                >
-                  <Monitor size={13} /> Desktop
-                </button>
-              </div>
-              <button type="button" className="btn-secondary flex items-center gap-1.5" onClick={() => setPreviewKey((k) => k + 1)} title="Tải lại preview">
-                <RefreshCw size={14} /> Làm mới
-              </button>
-              <a className="btn-primary flex items-center gap-1.5" href={PUBLIC_WEB_URL} target="_blank" rel="noreferrer">
-                <ExternalLink size={14} /> Mở website
-              </a>
-            </div>
-          </div>
-
-          <div className="flex justify-center rounded-2xl bg-slate-100 p-4">
-            {device === 'mobile' ? (
-              <div className="max-w-full rounded-[2.2rem] border-[6px] border-slate-800 bg-slate-800 shadow-2xl">
-                <div className="overflow-hidden rounded-[1.8rem] bg-white" style={{ width: 390, height: 760, maxWidth: 'calc(100vw - 60px)' }}>
-                  <iframe key={previewKey} src={PUBLIC_WEB_URL} title="Preview website khách hàng (mobile)" className="h-full w-full border-0" />
-                </div>
-              </div>
-            ) : (
-              <div className="w-full max-w-[1200px] overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl" style={{ height: 760 }}>
-                <iframe key={previewKey} src={PUBLIC_WEB_URL} title="Preview website khách hàng (desktop)" className="h-full w-full border-0" />
-              </div>
-            )}
-          </div>
+          <PreWebVisualPreviewPanel
+            sites={sites}
+            defaultSiteUrl={PUBLIC_WEB_URL}
+            onSiteSaved={onSiteSaved}
+          />
         </section>
       </div>
 

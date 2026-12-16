@@ -1,6 +1,6 @@
 // ====== MAIN APPLICATION ROUTER ======
 
-import { Route, Routes, Navigate } from 'react-router-dom'
+import { Route, Routes, Navigate, useParams } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import NotificationCenter from './components/NotificationCenter'
 import { lazy, Suspense, useEffect } from 'react'
@@ -12,7 +12,6 @@ import PriceList from './pages/PriceList'
 import SoldVehicles from './pages/SoldVehicles'
 import VehicleDetail from './pages/VehicleDetail'
 import PreWeb from './pages/PreWeb'
-import WhiteLabelSitesEditor from './components/WhiteLabelSitesEditor'
 import PartnerPortal from './pages/PartnerPortal'
 import PartnerAcceptInvite from './pages/PartnerAcceptInvite'
 import PartnerLogin from './pages/PartnerLogin'
@@ -34,7 +33,11 @@ import StaffDashboard from './pages/dashboards/StaffDashboard'
 import AppSkeleton from './components/AppSkeleton'
 import { useAuthStore } from './store/useAuthStore'
 
-const WebsiteBuilderPage = lazy(() => import('./modules/website-builder/WebsiteBuilderPage'))
+function LegacyWebsiteBuilderSiteRedirect() {
+  const { siteId } = useParams<{ siteId: string }>()
+  return <Navigate to={siteId ? `/pre-web?tab=site:${encodeURIComponent(siteId)}` : '/pre-web?tab=main'} replace />
+}
+
 import { useViewModeStore } from './store/viewModeStore'
 import { useState } from 'react'
 import { UserRole } from './rbac/roles'
@@ -288,31 +291,9 @@ export default function App() {
           </RoleGuard>
         }
       />
-      <Route path="/website-doi-tac" element={<RoleGuard allowedRoles={['admin']}><MainLayout><WhiteLabelSitesEditor /></MainLayout></RoleGuard>} />
-      <Route
-        path="/thiet-ke-website"
-        element={
-          <RoleGuard allowedRoles={['admin']}>
-            <MainLayout>
-              <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
-                <WebsiteBuilderPage />
-              </Suspense>
-            </MainLayout>
-          </RoleGuard>
-        }
-      />
-      <Route
-        path="/thiet-ke-website/:siteId"
-        element={
-          <RoleGuard allowedRoles={['admin']}>
-            <MainLayout>
-              <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế website...</div>}>
-                <WebsiteBuilderPage />
-              </Suspense>
-            </MainLayout>
-          </RoleGuard>
-        }
-      />
+      <Route path="/website-doi-tac" element={<RoleGuard allowedRoles={['admin']}><Navigate to="/pre-web?tab=partners" replace /></RoleGuard>} />
+      <Route path="/thiet-ke-website" element={<RoleGuard allowedRoles={['admin']}><Navigate to="/pre-web?tab=main" replace /></RoleGuard>} />
+      <Route path="/thiet-ke-website/:siteId" element={<RoleGuard allowedRoles={['admin']}><LegacyWebsiteBuilderSiteRedirect /></RoleGuard>} />
       <Route
         path="/khach-hang-tim-xe"
         element={

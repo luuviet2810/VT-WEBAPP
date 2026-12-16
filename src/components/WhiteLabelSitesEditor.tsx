@@ -2580,12 +2580,28 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
   )
 }
 
-function Editor() {
+export interface WhiteLabelSitesEditorProps {
+  embedded?: boolean
+  forcedSiteId?: string | 'new'
+  hideSiteList?: boolean
+  initialTab?: TabKey
+  onSiteCreated?: (site: WhiteLabelSite) => void
+  onSiteUpdated?: (site: WhiteLabelSite) => void
+}
+
+function Editor({
+  embedded = false,
+  forcedSiteId,
+  hideSiteList = false,
+  initialTab = 'branding',
+  onSiteCreated,
+  onSiteUpdated,
+}: WhiteLabelSitesEditorProps) {
   const [sites, setSites] = useState<WhiteLabelSite[]>([])
-  const [selected, setSelected] = useState<string>('new')
+  const [selected, setSelected] = useState<string>(forcedSiteId || 'new')
   const [form, setForm] = useState<EditorForm>(blankForm)
   const [savedSnapshot, setSavedSnapshot] = useState<string>(() => serializeForm(blankForm()))
-  const [tab, setTab] = useState<TabKey>('branding')
+  const [tab, setTab] = useState<TabKey>(initialTab)
   const [loading, setLoading] = useState(true)
   const [uploadingField, setUploadingField] = useState<UploadField | null>(null)
   const [saving, setSaving] = useState(false)
@@ -2612,7 +2628,20 @@ function Editor() {
       .then((rows) => {
         if (!active) return
         setSites(rows)
-        if (rows.length > 0) {
+        if (forcedSiteId === 'new') {
+          const nextForm = blankForm()
+          setSelected('new')
+          setForm(nextForm)
+          setSavedSnapshot(serializeForm(nextForm))
+        } else if (forcedSiteId) {
+          const matched = rows.find((s) => String(s.id) === String(forcedSiteId))
+          if (matched) {
+            const nextForm = fromSite(matched)
+            setSelected(String(matched.id))
+            setForm(nextForm)
+            setSavedSnapshot(serializeForm(nextForm))
+          }
+        } else if (rows.length > 0) {
           const first = rows.find((s) => s.brand_key === 't_auto') || rows[0]
           const nextForm = fromSite(first)
           setSelected(String(first.id))
@@ -2637,6 +2666,18 @@ function Editor() {
       abortInFlight()
     }
   }, [])
+
+  useEffect(() => {
+    if (!forcedSiteId || loading) return
+    if (forcedSiteId === 'new') {
+      selectSite('new')
+      return
+    }
+    const matched = sites.find((s) => String(s.id) === String(forcedSiteId))
+    if (matched && String(selected) !== String(matched.id)) {
+      selectSite(String(matched.id))
+    }
+  }, [forcedSiteId, loading])
 
   const isDirty = useMemo(() => serializeForm(form) !== savedSnapshot, [form, savedSnapshot])
 
@@ -2724,8 +2765,9 @@ function Editor() {
     setSaving(true)
     setFeedback(null)
     try {
+      const wasNew = selected === 'new'
       const saved =
-        selected === 'new'
+        wasNew
           ? await apiPost<WhiteLabelSite>('/api/branding/sites', built.payload, { signal: controller.signal, timeoutMs: 20000 })
           : await apiPut<WhiteLabelSite>(`/api/branding/sites/${encodeURIComponent(selected)}`, built.payload, { signal: controller.signal, timeoutMs: 20000 })
       setSites((current) =>
@@ -2738,6 +2780,8 @@ function Editor() {
       setForm(nextForm)
       setSavedSnapshot(serializeForm(nextForm))
       setFeedback({ kind: 'success', text: 'Đã lưu thay đổi thương hiệu.' })
+      if (wasNew) onSiteCreated?.(saved)
+      else onSiteUpdated?.(saved)
       return saved
     } catch (err) {
       if ((err as { errorCode?: string })?.errorCode !== 'aborted') {
@@ -2847,35 +2891,37 @@ function Editor() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5 pb-24">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Quản lý website đối tác</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Tùy chỉnh thương hiệu, liên hệ và cấu hình cho từng website đối tác. Kho xe và hình ảnh xe được đồng bộ tự động.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to={selected && selected !== 'new' ? `/thiet-ke-website/${selected}` : '/thiet-ke-website'}
-            className="btn-primary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
-          >
-            <Sparkles size={16} />
-            Mở Thiết kế website
-          </Link>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => selectSite('new')}
-            className="btn-secondary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
-          >
-            <Plus size={16} />
-            Thêm website mới
-          </button>
-        </div>
-      </div>
+    <div className={embedded ? 'space-y-5 pb-10' : 'mx-auto max-w-7xl space-y-5 pb-24'}>
+      {!hideSiteList && (
+        <>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h1 className="text-2xl font-bold text-slate-900">Quản lý website đối tác</h1>
+              <p className="mt-1 text-sm text-slate-500">
+                Tùy chỉnh thương hiệu, liên hệ và cấu hình cho từng website đối tác. Kho xe và hình ảnh xe được đồng bộ tự động.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={selected && selected !== 'new' ? `/pre-web?tab=site:${selected}` : '/pre-web?tab=main'}
+                className="btn-primary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
+              >
+                <Sparkles size={16} />
+                Mở Thiết kế website
+              </Link>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => selectSite('new')}
+                className="btn-secondary shrink-0 !min-h-[40px] !px-3.5 !py-2 text-sm"
+              >
+                <Plus size={16} />
+                Thêm website mới
+              </button>
+            </div>
+          </div>
 
-      <section className="card p-4">
+          <section className="card p-4">
         <div className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-400">
           Danh sách website đối tác
         </div>
@@ -2940,7 +2986,9 @@ function Editor() {
             )}
           </div>
         )}
-      </section>
+          </section>
+        </>
+      )}
 
       {!loading && (
         <BrandingCmsEditor
@@ -2983,7 +3031,7 @@ function Editor() {
   )
 }
 
-export default function WhiteLabelSitesEditor() {
+export default function WhiteLabelSitesEditor(props: WhiteLabelSitesEditorProps = {}) {
   const isAdmin = useIsAdminMode()
-  return isAdmin ? <Editor /> : null
+  return isAdmin ? <Editor {...props} /> : null
 }

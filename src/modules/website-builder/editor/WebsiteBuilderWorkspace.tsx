@@ -47,6 +47,8 @@ interface WebsiteBuilderWorkspaceProps {
   initialSiteId?: string
   originFilter?: string
   hideSiteSwitcher?: boolean
+  onDirtyChange?: (dirty: boolean) => void
+  onSiteUpdated?: (site: BuilderSiteSummary) => void
 }
 
 const TABS: { id: BuilderTab; label: string; icon: typeof Globe2 }[] = [
@@ -63,6 +65,8 @@ export default function WebsiteBuilderWorkspace({
   initialSiteId,
   originFilter,
   hideSiteSwitcher = false,
+  onDirtyChange,
+  onSiteUpdated,
 }: WebsiteBuilderWorkspaceProps) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const [sites, setSites] = useState<BuilderSiteSummary[]>([])
@@ -145,6 +149,10 @@ export default function WebsiteBuilderWorkspace({
   )
 
   const store = useBuilderStore(defaultBrand, DEFAULT_DESIGN_CONFIG)
+
+  useEffect(() => {
+    onDirtyChange?.(store.isDirty)
+  }, [store.isDirty, onDirtyChange])
 
   const lastPreviewRecoveryRef = useRef<number>(0)
 
@@ -233,6 +241,13 @@ export default function WebsiteBuilderWorkspace({
       setSites((prev) =>
         prev.map((s) => (s.id === selectedSite.id ? { ...s, name: updated.name, updated_at: nextUpdatedAt, raw: updated } : s)),
       )
+      onSiteUpdated?.({
+        ...selectedSite,
+        name: updated.name,
+        origin: updated.origin,
+        updated_at: nextUpdatedAt,
+        raw: updated,
+      })
       store.markSaved()
       appendDesignHistoryLog({
         siteId: selectedSite.id,
