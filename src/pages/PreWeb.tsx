@@ -422,18 +422,47 @@ export default function PreWeb() {
         <Suspense fallback={<div className="p-8 text-sm text-slate-500">Đang tải trình thiết kế Web chính...</div>}>
           {loadingSites ? (
             <div className="p-8 text-sm text-slate-500">Đang tải cấu hình website...</div>
-          ) : (
+          ) : primarySite ? (
             <div className="space-y-6">
               <WebsiteBuilderWorkspace
-                key={`builder-${primarySite?.id || 'main'}`}
+                key={`builder-${primarySite.id}`}
                 mode="admin"
-                initialSiteId={primarySite?.id}
+                initialSiteId={primarySite.id}
                 hideSiteSwitcher
                 onDirtyChange={setBuilderDirty}
                 onSiteUpdated={(updated) =>
                   setSites((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
                 }
               />
+              <WebsiteSettingsEditor />
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900">
+                <div className="font-bold">VT AUTO — Web chính (Cấu hình gốc Classic Navy)</div>
+                <p className="mt-1 text-blue-800">
+                  Website chính <strong>VT AUTO</strong> đang sử dụng cấu hình gốc từ bảng thông tin website công khai (không dùng bản ghi của website đối tác).
+                  Bạn có thể xem trước website thật và cập nhật thông tin liên hệ / footer bên dưới.
+                </p>
+              </div>
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
+                  <span className="text-xs font-bold text-slate-700">Xem trước Web chính VT AUTO (Chỉ đọc)</span>
+                  <a
+                    href={PUBLIC_WEB_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:opacity-90"
+                  >
+                    <ExternalLink size={12} /> Mở website VT AUTO
+                  </a>
+                </div>
+                <div className="bg-slate-100 p-4">
+                  <div className="mx-auto h-[620px] max-w-[1200px] overflow-hidden rounded-xl border border-slate-300 bg-white shadow-lg">
+                    <iframe src={PUBLIC_WEB_URL} title="VT AUTO Main Website Preview" className="h-full w-full border-0" />
+                  </div>
+                </div>
+              </div>
               <WebsiteSettingsEditor />
             </div>
           )}

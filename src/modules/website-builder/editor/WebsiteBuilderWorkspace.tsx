@@ -111,10 +111,10 @@ export default function WebsiteBuilderWorkspace({
     }
   }, [])
 
-  const selectedSite = useMemo(
-    () => sites.find((s) => s.id === selectedSiteId) || sites[0] || null,
-    [sites, selectedSiteId],
-  )
+  const selectedSite = useMemo(() => {
+    if (selectedSiteId) return sites.find((s) => s.id === selectedSiteId) || null
+    return hideSiteSwitcher || initialSiteId ? null : sites[0] || null
+  }, [sites, selectedSiteId, hideSiteSwitcher, initialSiteId])
 
   const defaultBrand = useMemo(
     () =>
@@ -188,14 +188,16 @@ export default function WebsiteBuilderWorkspace({
         if (cancelled) return
         setSites(list)
         if (list.length > 0) {
-          const matched = initialSiteId && list.find((s) => s.id === initialSiteId)
-          const first = matched || list[0]
-          setSelectedSiteId(first.id)
-          store.initFromSite(extractBrandStateFromSite(first.raw), extractDesignConfigFromSite(first.raw))
-          loadPreviewToken(first)
-          void fetchSiteActivityHistory(mode, first.id, first.name).then((logs) => {
-            if (!cancelled) setSavedLogs(logs)
-          })
+          const matched = initialSiteId ? list.find((s) => s.id === initialSiteId) : null
+          const first = matched || (hideSiteSwitcher || initialSiteId ? null : list[0])
+          if (first) {
+            setSelectedSiteId(first.id)
+            store.initFromSite(extractBrandStateFromSite(first.raw), extractDesignConfigFromSite(first.raw))
+            loadPreviewToken(first)
+            void fetchSiteActivityHistory(mode, first.id, first.name).then((logs) => {
+              if (!cancelled) setSavedLogs(logs)
+            })
+          }
         }
       })
       .catch((err) => {
@@ -283,12 +285,18 @@ export default function WebsiteBuilderWorkspace({
     )
   }
 
-  if (sites.length === 0) {
+  if (sites.length === 0 || !selectedSite) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
         <Globe2 size={32} className="mx-auto text-slate-300" />
-        <h2 className="mt-3 text-base font-bold text-slate-900">Chưa có website nào để thiết kế</h2>
-        <p className="mt-1 text-xs text-slate-500">Hãy tạo hoặc kích hoạt website trong phần Website đối tác trước.</p>
+        <h2 className="mt-3 text-base font-bold text-slate-900">
+          {sites.length === 0 ? 'Chưa có website nào để thiết kế' : 'Không tìm thấy cấu hình website được yêu cầu'}
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">
+          {sites.length === 0
+            ? 'Hãy tạo hoặc kích hoạt website trong phần thêm website trước.'
+            : 'Website này chưa có bản ghi thiết kế riêng trong hệ thống; hệ thống không tự ý chọn website đối tác khác.'}
+        </p>
       </div>
     )
   }
