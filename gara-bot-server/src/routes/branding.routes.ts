@@ -111,30 +111,81 @@ router.put('/sites/:id', async (req, res, next) => {
         return res.status(409).json({ ok: false, error: 'origin_exists', message: `Tên miền này đã được gán cho website ${conflict.name}.` });
       }
     }
-    const prevRes = await query<{ brand_key: string; origin: string | null; name: string; status: string; branding: Record<string, unknown> }>(
-      'SELECT brand_key, origin, name, status, branding FROM white_label_sites WHERE id = $1 LIMIT 1',
+    const prevRes = await query<{ brand_key: string; origin: string | null; name: string; status: string; branding: Record<string, unknown>; updated_at: string }>(
+      'SELECT brand_key, origin, name, status, branding, updated_at FROM white_label_sites WHERE id = $1 LIMIT 1',
       [req.params.id],
     );
     if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
     const prev = prevRes.rows[0];
 
+    const bodyMeta = req.body as { baseUpdatedAt?: string; baseBranding?: Record<string, unknown>; baseName?: string; forceOverwrite?: boolean };
+    let finalName = name;
+    let finalBranding: Record<string, unknown> = branding as Record<string, unknown>;
+    let autoMergedFields: string[] = [];
+
+    if (bodyMeta?.baseUpdatedAt) {
+      const allKeys = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {}), ...Object.keys(bodyMeta.baseBranding || {})]));
+      const { mergeConcurrentBranding } = await import('../utils/brandingMerge.js');
+      const mergeRes = mergeConcurrentBranding({
+        currentName: prev.name,
+        currentBranding: prev.branding || {},
+        currentUpdatedAt: prev.updated_at,
+        incomingName: name,
+        incomingBranding: finalBranding,
+        baseUpdatedAt: bodyMeta.baseUpdatedAt,
+        baseBranding: bodyMeta.baseBranding,
+        baseName: bodyMeta.baseName,
+        allowedKeys: allKeys,
+        forceOverwrite: bodyMeta.forceOverwrite,
+      });
+      if (!mergeRes.ok) {
+        return res.status(409).json({
+          ok: false,
+          error: 'branding_conflict',
+          message: 'Website vừa được đối tác hoặc quản trị viên khác cập nhật ở cùng mục dữ liệu.',
+          conflicts: mergeRes.conflicts,
+          serverSite: prev,
+        });
+      }
+      finalName = mergeRes.mergedName;
+      finalBranding = mergeRes.mergedBranding;
+      autoMergedFields = mergeRes.autoMergedFields;
+    }
+
     const result = await query(
       'UPDATE white_label_sites SET brand_key=$1, origin=$2, name=$3, enabled=$4, status=$5, branding=$6::jsonb, updated_at=now() WHERE id=$7 RETURNING *',
-      [brand_key, origin, name, status === 'active', status, JSON.stringify(branding), req.params.id],
+      [brand_key, origin, finalName, status === 'active', status, JSON.stringify(finalBranding), req.params.id],
     );
     if (!result.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
 
-    const brandingFields = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(branding || {})]));
+    const brandingFields = Array.from(new Set([...Object.keys(prev.branding || {}), ...Object.keys(finalBranding || {})]));
     const changes = buildSiteChangeEntries(
       { brand_key: prev.brand_key, origin: prev.origin, name: prev.name, status: prev.status, ...(prev.branding || {}) },
-      { brand_key, origin, name, status, ...(branding || {}) },
+      { brand_key, origin, name: finalName, status, ...(finalBranding || {}) },
       ['brand_key', 'origin', 'name', 'status', ...brandingFields],
     );
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'site_updated', { changes });
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'site_updated', { changes, autoMergedFields });
 
-    return res.json({ ok: true, data: result.rows[0] });
+    return res.json({ ok: true, data: result.rows[0], autoMergedFields });
   } catch (err: any) {
     if (err.code === '23505') return res.status(409).json({ ok: false, error: err.constraint === 'white_label_sites_brand_key_key' ? 'brand_key_exists' : 'origin_exists' });
+    return next(err);
+  }
+});
+
+router.get('/sites/:id/history', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) return res.status(400).json({ ok: false, error: 'invalid_site' });
+  try {
+    const result = await query(
+      `SELECT id, actor_user_id, actor_email, action, details, created_at
+       FROM public.white_label_activity_logs
+       WHERE site_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [req.params.id],
+    );
+    return res.json({ ok: true, data: result.rows });
+  } catch (err) {
     return next(err);
   }
 });

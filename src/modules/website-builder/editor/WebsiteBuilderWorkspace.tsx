@@ -25,13 +25,16 @@ import LiveCanvas from '../canvas/LiveCanvas'
 import PropertyInspector from '../inspector/PropertyInspector'
 import LayerTree from '../layers/LayerTree'
 import {
+  BrandingConflictError,
   appendDesignHistoryLog,
   createBuilderPreviewUrl,
   extractBrandStateFromSite,
   extractDesignConfigFromSite,
   fetchBuilderSites,
+  fetchSiteActivityHistory,
   getDesignHistoryLogs,
   saveBuilderSiteDesign,
+  type BrandingConflictItem,
   type BuilderSiteSummary,
   type DesignActivityLogEntry,
 } from '../services/builderApi'
@@ -42,6 +45,8 @@ import { DEFAULT_DESIGN_CONFIG } from '../types/builder'
 interface WebsiteBuilderWorkspaceProps {
   mode: 'admin' | 'partner'
   initialSiteId?: string
+  originFilter?: string
+  hideSiteSwitcher?: boolean
 }
 
 const TABS: { id: BuilderTab; label: string; icon: typeof Globe2 }[] = [
@@ -53,12 +58,22 @@ const TABS: { id: BuilderTab; label: string; icon: typeof Globe2 }[] = [
   { id: 'history', label: 'Lịch sử', icon: History },
 ]
 
-export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: WebsiteBuilderWorkspaceProps) {
+export default function WebsiteBuilderWorkspace({
+  mode,
+  initialSiteId,
+  originFilter,
+  hideSiteSwitcher = false,
+}: WebsiteBuilderWorkspaceProps) {
   const currentUser = useAuthStore((s) => s.currentUser)
   const [sites, setSites] = useState<BuilderSiteSummary[]>([])
   const [selectedSiteId, setSelectedSiteId] = useState<string>(initialSiteId || '')
   const [loadingSites, setLoadingSites] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [conflictState, setConflictState] = useState<{
+    message: string
+    conflicts: BrandingConflictItem[]
+    serverSite: BuilderSiteSummary['raw']
+  } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveToast, setSaveToast] = useState<string | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -123,7 +138,7 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
     let cancelled = false
     setLoadingSites(true)
     setError(null)
-    fetchBuilderSites(mode)
+    fetchBuilderSites(mode, originFilter)
       .then((list) => {
         if (cancelled) return
         setSites(list)
@@ -133,6 +148,9 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
           setSelectedSiteId(first.id)
           store.initFromSite(extractBrandStateFromSite(first.raw), extractDesignConfigFromSite(first.raw))
           loadPreviewToken(first)
+          void fetchSiteActivityHistory(mode, first.id, first.name).then((logs) => {
+            if (!cancelled) setSavedLogs(logs)
+          })
         }
       })
       .catch((err) => {
@@ -144,38 +162,61 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
     return () => {
       cancelled = true
     }
-  }, [mode, initialSiteId])
+  }, [mode, initialSiteId, originFilter])
 
   const handleSelectSite = (id: string) => {
     const site = sites.find((s) => s.id === id)
     if (!site) return
     setSelectedSiteId(id)
+    setConflictState(null)
     store.initFromSite(extractBrandStateFromSite(site.raw), extractDesignConfigFromSite(site.raw))
     loadPreviewToken(site)
+    void fetchSiteActivityHistory(mode, site.id, site.name).then(setSavedLogs)
   }
 
-  const handleSave = async () => {
+  const handleSave = async (forceOverwrite = false) => {
     if (!selectedSite) return
     setSaving(true)
     setError(null)
+    setConflictState(null)
     try {
-      const updated = await saveBuilderSiteDesign(mode, selectedSite.raw, store.brand, store.designConfig)
+      const { site: updated, autoMergedFields } = await saveBuilderSiteDesign(
+        mode,
+        selectedSite.raw,
+        store.brand,
+        store.designConfig,
+        {
+          baseUpdatedAt: selectedSite.updated_at,
+          baseBranding: selectedSite.raw.branding as Record<string, unknown>,
+          baseName: selectedSite.name,
+          forceOverwrite,
+        },
+      )
+      const nextUpdatedAt = (updated as unknown as { updated_at?: string }).updated_at
       setSites((prev) =>
-        prev.map((s) => (s.id === selectedSite.id ? { ...s, name: updated.name, raw: updated } : s)),
+        prev.map((s) => (s.id === selectedSite.id ? { ...s, name: updated.name, updated_at: nextUpdatedAt, raw: updated } : s)),
       )
       store.markSaved()
-      const logs = appendDesignHistoryLog({
+      appendDesignHistoryLog({
         siteId: selectedSite.id,
         siteName: updated.name,
         actor: currentUser?.name || currentUser?.email || 'Admin',
         action: 'save',
         summary: `Lưu giao diện (${store.brand.themePreset})`,
       })
-      setSavedLogs(logs)
-      setSaveToast('Đã lưu và xuất bản giao diện thành công')
-      setTimeout(() => setSaveToast(null), 3500)
+      void fetchSiteActivityHistory(mode, selectedSite.id, updated.name).then(setSavedLogs)
+      setSaveToast(
+        autoMergedFields.length > 0
+          ? `Đã lưu & tự động hợp nhất thay đổi đồng thời (${autoMergedFields.join(', ')})`
+          : 'Đã lưu và xuất bản giao diện thành công',
+      )
+      setTimeout(() => setSaveToast(null), 4000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lưu giao diện thất bại')
+      if (err instanceof BrandingConflictError) {
+        setConflictState({ message: err.message, conflicts: err.conflicts, serverSite: err.serverSite })
+      } else {
+        setError(err instanceof Error ? err.message : 'Lưu giao diện thất bại')
+      }
     } finally {
       setSaving(false)
     }
@@ -225,19 +266,21 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={selectedSite?.id || ''}
-                onChange={(e) => handleSelectSite(e.target.value)}
-                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700"
-              >
-                {sites.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.isPrimaryVtAuto ? '(Gốc)' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!hideSiteSwitcher && (
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedSite?.id || ''}
+                  onChange={(e) => handleSelectSite(e.target.value)}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} {s.isPrimaryVtAuto ? '(Gốc)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
 
@@ -300,7 +343,7 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
           <button
             type="button"
             disabled={saving || !store.isDirty}
-            onClick={handleSave}
+            onClick={() => void handleSave(false)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-blue-700 disabled:opacity-50"
           >
             {saving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
@@ -310,6 +353,43 @@ export default function WebsiteBuilderWorkspace({ mode, initialSiteId }: Website
       </div>
 
       {/* Banners */}
+      {conflictState && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <div>
+            <span className="font-bold">Xung đột chỉnh sửa đồng thời: </span>
+            <span>{conflictState.message}</span>
+            {conflictState.conflicts.length > 0 && (
+              <span className="ml-1 font-semibold">
+                ({conflictState.conflicts.map((c) => c.field).join(', ')})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const srv = conflictState.serverSite
+                const srvUpdatedAt = (srv as unknown as { updated_at?: string }).updated_at
+                setSites((prev) =>
+                  prev.map((s) => (String(s.id) === String(srv.id) ? { ...s, name: srv.name, updated_at: srvUpdatedAt, raw: srv } : s)),
+                )
+                store.initFromSite(extractBrandStateFromSite(srv), extractDesignConfigFromSite(srv))
+                setConflictState(null)
+              }}
+              className="rounded-lg border border-amber-400 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Tải bản mới nhất
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave(true)}
+              className="rounded-lg bg-amber-700 px-2.5 py-1 font-semibold text-white hover:bg-amber-800"
+            >
+              Ghi đè bằng bản của tôi
+            </button>
+          </div>
+        </div>
+      )}
       {error && (
         <div className="flex items-center justify-between border-b border-rose-200 bg-rose-50 px-4 py-2 text-xs text-rose-700">
           <div className="flex items-center gap-1.5">

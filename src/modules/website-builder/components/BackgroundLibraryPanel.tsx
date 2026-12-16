@@ -114,7 +114,7 @@ export default function BackgroundLibraryPanel({
             <input
               type="range"
               min={0}
-              max={24}
+              max={16}
               value={brand.bgBlur}
               onChange={(e) => onUpdateBrand({ bgBlur: Number(e.target.value) }, 'Đổi độ mờ ảnh nền')}
               className="w-full accent-blue-600"

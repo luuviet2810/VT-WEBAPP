@@ -93,6 +93,20 @@ export default function PartnerAcceptInvite() {
       })
       setAuthToken(res.token)
       await initializeAuth(true)
+      try {
+        const sites = await apiGet<Array<{ origin?: string | null }>>('/api/partner/sites', { timeoutMs: 8000 })
+        const assignedOrigin = sites?.[0]?.origin?.trim()
+        if (assignedOrigin) {
+          if (assignedOrigin === window.location.origin) {
+            navigate('/admin', { replace: true })
+          } else {
+            window.location.href = `${assignedOrigin.replace(/\/$/, '')}/admin/login`
+          }
+          return
+        }
+      } catch {
+        // Fallback to /partner if site origin lookup fails
+      }
       navigate('/partner', { replace: true })
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Không thể kích hoạt tài khoản đối tác.')

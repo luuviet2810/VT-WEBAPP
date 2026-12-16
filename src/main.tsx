@@ -38,12 +38,19 @@ async function bootstrap() {
       }
     }
   }
+  const searchMode = new URLSearchParams(window.location.search).get('mode')
+  const isAdminPathOnPublicHost =
+    import.meta.env.VITE_APP_MODE === 'public' &&
+    searchMode !== 'public' &&
+    (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'))
   const isPublicMode =
-    import.meta.env.VITE_APP_MODE === 'public' ||
-    new URLSearchParams(window.location.search).get('mode') === 'public'
-  const Root = isPublicMode
-    ? (await import('./public/PublicApp')).default
-    : (await import('./App')).default
+    !isAdminPathOnPublicHost &&
+    (import.meta.env.VITE_APP_MODE === 'public' || searchMode === 'public')
+  const Root = isAdminPathOnPublicHost
+    ? (await import('./partner-admin/PartnerDomainApp')).default
+    : isPublicMode
+      ? (await import('./public/PublicApp')).default
+      : (await import('./App')).default
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

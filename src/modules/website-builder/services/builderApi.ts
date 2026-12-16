@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../../../services/api.client'
+import { apiGet, apiPost, apiPut } from '../../../services/api.client'
 import type { WhiteLabelSite } from '../../../components/WhiteLabelSitesEditor'
 import {
   THEME_PRESETS,
@@ -58,6 +58,23 @@ export interface DesignActivityLogEntry {
   timestamp: string
 }
 
+export interface BrandingConflictItem {
+  field: string
+  serverValue: unknown
+  clientValue: unknown
+}
+
+export class BrandingConflictError extends Error {
+  constructor(
+    message: string,
+    public conflicts: BrandingConflictItem[],
+    public serverSite: WhiteLabelSite,
+  ) {
+    super(message)
+    this.name = 'BrandingConflictError'
+  }
+}
+
 const HISTORY_STORAGE_KEY = 'vt:website-builder:history:v1'
 
 export function extractBrandStateFromSite(site: WhiteLabelSite): BuilderBrandState {
@@ -65,17 +82,43 @@ export function extractBrandStateFromSite(site: WhiteLabelSite): BuilderBrandSta
   const presetId: ThemePresetId = b.themePreset === 'neon-sport' ? 'neon-sport' : 'default'
   const preset = THEME_PRESETS[presetId] || THEME_PRESETS.default
 
+  const slogan = typeof b.slogan === 'string' && b.slogan ? b.slogan : typeof b.tagline === 'string' ? b.tagline : ''
+  const secondary =
+    typeof b.themeSecondaryColor === 'string' && b.themeSecondaryColor
+      ? b.themeSecondaryColor
+      : typeof b.secondaryColor === 'string' && b.secondaryColor
+        ? b.secondaryColor
+        : preset.secondary
+  const accent =
+    typeof b.themeAccentColor === 'string' && b.themeAccentColor
+      ? b.themeAccentColor
+      : typeof b.accentColor === 'string' && b.accentColor
+        ? b.accentColor
+        : preset.accent
+  const pageBg =
+    typeof b.themePageBackground === 'string' && b.themePageBackground
+      ? b.themePageBackground
+      : typeof b.pageBackground === 'string' && b.pageBackground
+        ? b.pageBackground
+        : preset.pageBackground
+  const footerBg =
+    typeof b.themeFooterBackground === 'string' && b.themeFooterBackground
+      ? b.themeFooterBackground
+      : typeof b.footerBackground === 'string' && b.footerBackground
+        ? b.footerBackground
+        : preset.footerBackground
+
   return {
     name: site.name || '',
-    tagline: typeof b.tagline === 'string' ? b.tagline : '',
+    tagline: slogan,
     logoUrl: typeof b.logoUrl === 'string' ? b.logoUrl : '',
     logoHeight: typeof b.logoHeight === 'number' ? clampNumber(b.logoHeight, 24, 120, 44) : 44,
     themePreset: presetId,
     primaryColor: typeof b.primaryColor === 'string' && b.primaryColor ? b.primaryColor : preset.primary,
-    secondaryColor: typeof b.secondaryColor === 'string' && b.secondaryColor ? b.secondaryColor : preset.secondary,
-    accentColor: typeof b.accentColor === 'string' && b.accentColor ? b.accentColor : preset.accent,
-    pageBackground: typeof b.pageBackground === 'string' && b.pageBackground ? b.pageBackground : preset.pageBackground,
-    footerBackground: typeof b.footerBackground === 'string' && b.footerBackground ? b.footerBackground : preset.footerBackground,
+    secondaryColor: secondary,
+    accentColor: accent,
+    pageBackground: pageBg,
+    footerBackground: footerBg,
     bgHeaderUrl: typeof b.bgHeaderUrl === 'string' ? b.bgHeaderUrl : '',
     bgHeaderOpacity: clampNumber(b.bgHeaderOpacity, 0, 100, 100),
     bgDesktopUrl: typeof b.bgDesktopUrl === 'string' ? b.bgDesktopUrl : '',
@@ -88,8 +131,8 @@ export function extractBrandStateFromSite(site: WhiteLabelSite): BuilderBrandSta
         ? b.bgPosition
         : 'center',
     bgOverlayColor: typeof b.bgOverlayColor === 'string' && b.bgOverlayColor ? b.bgOverlayColor : '#000000',
-    bgOverlayOpacity: clampNumber(b.bgOverlayOpacity, 0, 100, 0),
-    bgBlur: clampNumber(b.bgBlur, 0, 24, 0),
+    bgOverlayOpacity: clampNumber(b.bgOverlayOpacity, 0, 95, 0),
+    bgBlur: clampNumber(b.bgBlur, 0, 16, 0),
     bgAttachment: b.bgAttachment === 'fixed' ? 'fixed' : 'scroll',
     bgFooterOpacity: clampNumber(b.bgFooterOpacity, 0, 100, 100),
   }
@@ -106,36 +149,47 @@ export function buildBrandingSavePayload(
   designConfig: WebsiteDesignConfig,
 ) {
   const prev = (site.branding || {}) as Record<string, unknown>
-  return {
+  const clean: Record<string, unknown> = {
     ...prev,
-    tagline: brand.tagline || null,
-    logoUrl: brand.logoUrl || null,
-    logoHeight: brand.logoHeight,
+    siteName: brand.name || site.name,
+    slogan: brand.tagline || '',
+    logoUrl: brand.logoUrl || '',
     themePreset: brand.themePreset,
     primaryColor: brand.primaryColor,
-    secondaryColor: brand.secondaryColor,
-    accentColor: brand.accentColor,
-    pageBackground: brand.pageBackground,
-    footerBackground: brand.footerBackground,
-    bgHeaderUrl: brand.bgHeaderUrl || null,
-    bgHeaderOpacity: brand.bgHeaderOpacity,
-    bgDesktopUrl: brand.bgDesktopUrl || null,
-    bgMobileUrl: brand.bgMobileUrl || null,
-    bgFooterUrl: brand.bgFooterUrl || null,
-    bgOpacity: brand.bgOpacity,
+    themeSecondaryColor: brand.secondaryColor,
+    themeAccentColor: brand.accentColor,
+    themePageBackground: brand.pageBackground,
+    themeFooterBackground: brand.footerBackground,
+    bgHeaderUrl: brand.bgHeaderUrl || '',
+    bgHeaderOpacity: clampNumber(brand.bgHeaderOpacity, 0, 100, 100),
+    bgDesktopUrl: brand.bgDesktopUrl || '',
+    bgMobileUrl: brand.bgMobileUrl || '',
+    bgFooterUrl: brand.bgFooterUrl || '',
+    bgOpacity: clampNumber(brand.bgOpacity, 0, 100, 100),
     bgSize: brand.bgSize,
     bgPosition: brand.bgPosition,
     bgOverlayColor: brand.bgOverlayColor,
-    bgOverlayOpacity: brand.bgOverlayOpacity,
-    bgBlur: brand.bgBlur,
+    bgOverlayOpacity: clampNumber(brand.bgOverlayOpacity, 0, 95, 0),
+    bgBlur: clampNumber(brand.bgBlur, 0, 16, 0),
     bgAttachment: brand.bgAttachment,
-    bgFooterOpacity: brand.bgFooterOpacity,
+    bgFooterOpacity: clampNumber(brand.bgFooterOpacity, 0, 100, 100),
     designConfig,
   }
+  // Remove legacy non-schema keys so strict Zod brandingSchema never rejects
+  delete clean.logoHeight
+  delete clean.secondaryColor
+  delete clean.accentColor
+  delete clean.pageBackground
+  delete clean.footerBackground
+  return clean
 }
 
-export async function fetchBuilderSites(mode: 'admin' | 'partner'): Promise<BuilderSiteSummary[]> {
-  const endpoint = mode === 'partner' ? '/api/partner/sites' : '/api/branding/sites'
+export async function fetchBuilderSites(
+  mode: 'admin' | 'partner',
+  originFilter?: string,
+): Promise<BuilderSiteSummary[]> {
+  const queryStr = mode === 'partner' && originFilter ? `?origin=${encodeURIComponent(originFilter)}` : ''
+  const endpoint = mode === 'partner' ? `/api/partner/sites${queryStr}` : '/api/branding/sites'
   const list = await apiGet<WhiteLabelSite[]>(endpoint, { timeoutMs: 15000 })
   return (list || []).map((site) => ({
     id: String(site.id),
@@ -154,30 +208,61 @@ export async function saveBuilderSiteDesign(
   site: WhiteLabelSite,
   brand: BuilderBrandState,
   designConfig: WebsiteDesignConfig,
-): Promise<WhiteLabelSite> {
+  concurrency?: {
+    baseUpdatedAt?: string
+    baseBranding?: Record<string, unknown>
+    baseName?: string
+    forceOverwrite?: boolean
+  },
+): Promise<{ site: WhiteLabelSite; autoMergedFields: string[] }> {
   const branding = buildBrandingSavePayload(site, brand, designConfig)
-  if (mode === 'partner') {
-    return apiPut<WhiteLabelSite>(
-      `/api/partner/sites/${encodeURIComponent(String(site.id))}/branding`,
-      { name: brand.name || site.name, branding },
-      { timeoutMs: 20000 },
-    )
-  }
-
   const siteAny = site as unknown as Record<string, unknown>
-  return apiPut<WhiteLabelSite>(
-    `/api/branding/sites/${encodeURIComponent(String(site.id))}`,
-    {
-      name: brand.name || site.name,
-      origin: site.origin,
-      status: site.status,
-      brand_key: site.brand_key,
-      branding,
-      contact: siteAny.contact || {},
-      settings: siteAny.settings || {},
-    },
-    { timeoutMs: 20000 },
-  )
+  const endpoint =
+    mode === 'partner'
+      ? `/api/partner/sites/${encodeURIComponent(String(site.id))}/branding`
+      : `/api/branding/sites/${encodeURIComponent(String(site.id))}`
+
+  const body =
+    mode === 'partner'
+      ? {
+          siteName: brand.name || site.name,
+          branding,
+          baseUpdatedAt: concurrency?.baseUpdatedAt ?? (siteAny.updated_at as string | undefined) ?? null,
+          baseBranding: concurrency?.baseBranding ?? (site.branding as Record<string, unknown>) ?? null,
+          baseName: concurrency?.baseName ?? site.name,
+          forceOverwrite: concurrency?.forceOverwrite ?? false,
+        }
+      : {
+          name: brand.name || site.name,
+          origin: site.origin,
+          status: site.status,
+          brand_key: site.brand_key,
+          branding,
+          baseUpdatedAt: concurrency?.baseUpdatedAt ?? (siteAny.updated_at as string | undefined) ?? null,
+          baseBranding: concurrency?.baseBranding ?? (site.branding as Record<string, unknown>) ?? null,
+          baseName: concurrency?.baseName ?? site.name,
+          forceOverwrite: concurrency?.forceOverwrite ?? false,
+        }
+
+  try {
+    const updated = await apiPut<WhiteLabelSite>(endpoint, body, { timeoutMs: 20000 })
+    return { site: updated, autoMergedFields: [] }
+  } catch (err: unknown) {
+    const errAny = err as {
+      statusCode?: number
+      errorCode?: string
+      details?: { error?: string; conflicts?: BrandingConflictItem[]; serverSite?: WhiteLabelSite; message?: string }
+      message?: string
+    }
+    if (errAny?.statusCode === 409 && errAny?.errorCode === 'branding_conflict' && errAny.details?.serverSite) {
+      throw new BrandingConflictError(
+        errAny.details.message || errAny.message || 'Xung đột chỉnh sửa đồng thời.',
+        errAny.details.conflicts || [],
+        errAny.details.serverSite,
+      )
+    }
+    throw err
+  }
 }
 
 export async function createBuilderPreviewUrl(mode: 'admin' | 'partner', site: WhiteLabelSite): Promise<string> {
@@ -194,9 +279,13 @@ export async function createBuilderPreviewUrl(mode: 'admin' | 'partner', site: W
 export async function uploadBuilderAsset(
   mode: 'admin' | 'partner',
   siteId: string,
-  field: 'logoUrl' | 'bgHeaderUrl' | 'bgDesktopUrl' | 'bgMobileUrl' | 'bgFooterUrl',
+  _field: 'logoUrl' | 'bgHeaderUrl' | 'bgDesktopUrl' | 'bgMobileUrl' | 'bgFooterUrl',
   file: File,
 ): Promise<string> {
+  const mimeType =
+    file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp'
+      ? file.type
+      : 'image/webp'
   const presignUrl =
     mode === 'partner'
       ? `/api/partner/sites/${encodeURIComponent(siteId)}/assets/presigned-upload`
@@ -206,21 +295,20 @@ export async function uploadBuilderAsset(
       ? `/api/partner/sites/${encodeURIComponent(siteId)}/assets/confirm-upload`
       : '/api/branding-assets/confirm-upload'
 
+  const presignPayload =
+    mode === 'partner'
+      ? { fileName: file.name, fileSize: file.size, mimeType }
+      : { siteId, fileName: file.name, fileSize: file.size, mimeType }
+
   const presign = await apiPost<{ uploadUrl: string; key: string; publicUrl?: string }>(
     presignUrl,
-    {
-      siteId,
-      field,
-      fileName: file.name,
-      contentType: file.type || 'image/webp',
-      size: file.size,
-    },
+    presignPayload,
     { timeoutMs: 15000 },
   )
 
   const uploadRes = await fetch(presign.uploadUrl, {
     method: 'PUT',
-    headers: { 'Content-Type': file.type || 'image/webp' },
+    headers: { 'Content-Type': mimeType },
     body: file,
   })
   if (!uploadRes.ok) {
@@ -229,10 +317,44 @@ export async function uploadBuilderAsset(
 
   const confirmed = await apiPost<{ url: string }>(
     confirmUrl,
-    { siteId, key: presign.key, field },
+    { key: presign.key },
     { timeoutMs: 15000 },
   )
   return confirmed.url || presign.publicUrl || ''
+}
+
+export async function fetchSiteActivityHistory(
+  mode: 'admin' | 'partner',
+  siteId: string,
+  siteName: string,
+): Promise<DesignActivityLogEntry[]> {
+  const endpoint =
+    mode === 'partner'
+      ? `/api/partner/sites/${encodeURIComponent(siteId)}/history`
+      : `/api/branding/sites/${encodeURIComponent(siteId)}/history`
+  try {
+    const rows = await apiGet<Array<{
+      id: string | number
+      actor_email?: string | null
+      action: string
+      details?: { changes?: Array<{ field: string }>; siteName?: string } | null
+      created_at: string
+    }>>(endpoint, { timeoutMs: 12000 })
+    return (rows || []).map((r) => {
+      const changedFields = Array.isArray(r.details?.changes) ? r.details!.changes.map((c) => c.field).slice(0, 4).join(', ') : ''
+      return {
+        id: String(r.id),
+        siteId,
+        siteName: r.details?.siteName || siteName,
+        actor: r.actor_email || 'Hệ thống',
+        action: r.action,
+        summary: changedFields ? `${r.action}: ${changedFields}` : r.action,
+        timestamp: r.created_at,
+      }
+    })
+  } catch {
+    return getDesignHistoryLogs(siteId)
+  }
 }
 
 export function getDesignHistoryLogs(siteId?: string): DesignActivityLogEntry[] {

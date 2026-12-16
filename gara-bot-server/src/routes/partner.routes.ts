@@ -19,6 +19,7 @@ import { FetchTelegramTransport, sanitizeTelegramError } from '../notifications/
 import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
+import { mergeConcurrentBranding } from '../utils/brandingMerge.js';
 
 const router = Router();
 
@@ -87,14 +88,18 @@ const partnerConfirmSchema = z
   })
   .strict();
 
-const PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
-const PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
+const PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
+const PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
 
 const partnerBrandingUpdateSchema = z
   .object({
     siteName: z.string().trim().min(1).max(120),
     origin: z.string().max(500).nullable().optional(),
     branding: brandingSchema,
+    baseUpdatedAt: z.string().max(64).nullable().optional(),
+    baseBranding: z.record(z.string(), z.unknown()).nullable().optional(),
+    baseName: z.string().max(120).nullable().optional(),
+    forceOverwrite: z.boolean().optional(),
   })
   .strict();
 
@@ -445,19 +450,52 @@ router.post('/invitations/accept', async (req, res, next) => {
   }
 });
 
-// List only sites actively assigned to this user (independent of global role)
+// List only sites actively assigned to this user (optionally filtered by current hostname/origin)
 router.get('/sites', authenticateJwt, async (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ ok: false, error: 'unauthorized' });
   }
+  const rawOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
+  const requestedOrigin = rawOrigin ? canonicalOrigin(rawOrigin) : null;
   try {
-    const result = await query(
+    const result = await query<{ origin: string | null } & Record<string, unknown>>(
       `SELECT ${PARTNER_SITE_COLUMNS_ALIASED}
        FROM public.white_label_sites s
        JOIN public.white_label_site_members m ON m.site_id = s.id
        WHERE m.user_id = $1 AND m.status = 'active'
        ORDER BY s.id`,
       [req.user.id],
+    );
+    let rows = result.rows;
+    if (requestedOrigin) {
+      const reqUrl = new URL(requestedOrigin);
+      const reqHost = reqUrl.hostname.replace(/^www\./, '');
+      rows = rows.filter((row) => {
+        if (!row.origin) return false;
+        try {
+          const siteHost = new URL(row.origin).hostname.replace(/^www\./, '');
+          return siteHost === reqHost;
+        } catch {
+          return false;
+        }
+      });
+    }
+    return res.json({ ok: true, data: rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Activity & design revision history for partner's assigned site
+router.get('/sites/:siteId/history', authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  try {
+    const result = await query(
+      `SELECT id, actor_user_id, actor_email, action, details, created_at
+       FROM public.white_label_activity_logs
+       WHERE site_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [req.params.siteId],
     );
     return res.json({ ok: true, data: result.rows });
   } catch (err) {
@@ -472,8 +510,8 @@ router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess,
     return res.status(400).json({ ok: false, error: 'invalid_branding', message: 'Dữ liệu thương hiệu không hợp lệ.' });
   }
   try {
-    const currentRes = await query<{ id: string; name: string; origin: string | null; status: string; branding: Record<string, unknown> }>(
-      'SELECT id, name, origin, status, branding FROM public.white_label_sites WHERE id = $1 LIMIT 1',
+    const currentRes = await query<{ id: string; name: string; origin: string | null; status: string; branding: Record<string, unknown>; updated_at: string }>(
+      'SELECT id, name, origin, status, branding, updated_at FROM public.white_label_sites WHERE id = $1 LIMIT 1',
       [req.params.siteId],
     );
     if (!currentRes.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
@@ -519,13 +557,31 @@ router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess,
     }
 
     const existingBranding = current.branding || {};
-    const mergedBranding: Record<string, unknown> = { ...existingBranding };
-    for (const key of ALLOWED_PARTNER_BRANDING_KEYS) {
-      if (key in parsed.data.branding) {
-        mergedBranding[key] = (parsed.data.branding as Record<string, unknown>)[key];
-      }
+    const mergeResult = mergeConcurrentBranding({
+      currentName: current.name,
+      currentBranding: existingBranding,
+      currentUpdatedAt: current.updated_at,
+      incomingName: parsed.data.siteName,
+      incomingBranding: parsed.data.branding as Record<string, unknown>,
+      baseUpdatedAt: parsed.data.baseUpdatedAt,
+      baseBranding: parsed.data.baseBranding,
+      baseName: parsed.data.baseName,
+      allowedKeys: ALLOWED_PARTNER_BRANDING_KEYS,
+      forceOverwrite: parsed.data.forceOverwrite,
+    });
+
+    if (!mergeResult.ok) {
+      return res.status(409).json({
+        ok: false,
+        error: 'branding_conflict',
+        message: 'Website vừa được quản trị viên khác cập nhật ở cùng mục dữ liệu. Vui lòng tải lại bản mới nhất hoặc chọn ghi đè.',
+        conflicts: mergeResult.conflicts,
+        serverSite: current,
+      });
     }
-    mergedBranding.siteName = parsed.data.siteName;
+
+    const mergedBranding = mergeResult.mergedBranding;
+    mergedBranding.siteName = mergeResult.mergedName;
     mergedBranding.tagline = '';
 
     const updated = await query(
@@ -533,21 +589,26 @@ router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess,
        SET name = $1, origin = $2, branding = $3::jsonb, updated_at = now()
        WHERE id = $4
        RETURNING ${PARTNER_SITE_COLUMNS}`,
-      [parsed.data.siteName, nextOrigin, JSON.stringify(mergedBranding), req.params.siteId],
+      [mergeResult.mergedName, nextOrigin, JSON.stringify(mergedBranding), req.params.siteId],
     );
 
     const changes = buildSiteChangeEntries(
       { name: current.name, origin: current.origin, ...existingBranding },
-      { name: parsed.data.siteName, origin: nextOrigin, ...mergedBranding },
+      { name: mergeResult.mergedName, origin: nextOrigin, ...mergedBranding },
       ['name', 'origin', ...ALLOWED_PARTNER_BRANDING_KEYS],
     );
 
     await logActivity(req.params.siteId, req.user?.id, req.user?.email, 'branding_updated', {
-      siteName: parsed.data.siteName,
+      siteName: mergeResult.mergedName,
       changes,
+      autoMergedFields: mergeResult.autoMergedFields,
     });
 
-    return res.json({ ok: true, data: updated.rows[0] });
+    return res.json({
+      ok: true,
+      data: updated.rows[0],
+      autoMergedFields: mergeResult.autoMergedFields,
+    });
   } catch (err: any) {
     if (err?.code === '23505') {
       return res.status(409).json({

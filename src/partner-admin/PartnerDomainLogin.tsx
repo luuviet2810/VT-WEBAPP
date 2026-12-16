@@ -1,0 +1,172 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AlertCircle, Eye, EyeOff, Globe2, LogIn } from 'lucide-react'
+import { apiGet } from '../services/api.client'
+import { useAuthStore } from '../store/useAuthStore'
+import type { DomainBrandingInfo } from './useDomainBranding'
+
+interface Props {
+  branding: DomainBrandingInfo
+}
+
+export default function PartnerDomainLogin({ branding }: Props) {
+  const navigate = useNavigate()
+  const { login, logout, currentUser, isAuthenticated, authLoading, sessionExpired } = useAuthStore()
+
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [error, setError] = useState('')
+  const [checkingAccess, setCheckingAccess] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser) return
+    let active = true
+    setCheckingAccess(true)
+    apiGet<Array<{ id: string | number }>>(
+      `/api/partner/sites?origin=${encodeURIComponent(window.location.origin)}`,
+      { timeoutMs: 12000 },
+    )
+      .then((sites) => {
+        if (!active) return
+        if (Array.isArray(sites) && sites.length > 0) {
+          navigate('/admin', { replace: true })
+        } else {
+          setError('Tài khoản của bạn chưa được cấp quyền quản trị website này.')
+          void logout()
+        }
+      })
+      .catch(() => {
+        if (active) setError('Không thể xác minh quyền truy cập website này.')
+      })
+      .finally(() => {
+        if (active) setCheckingAccess(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated, currentUser, navigate, logout])
+
+  if (authLoading || checkingAccess) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div
+          className="h-8 w-8 animate-spin rounded-full border-4 border-t-transparent"
+          style={{ borderColor: `${branding.theme.primary} transparent ${branding.theme.primary} ${branding.theme.primary}` }}
+        />
+      </div>
+    )
+  }
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setIsLoading(true)
+    try {
+      const result = await login(email, password)
+      if (!result.success) {
+        setError(result.error || 'Email hoặc mật khẩu không chính xác.')
+      }
+    } catch {
+      setError('Không thể kết nối máy chủ. Vui lòng thử lại.')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        <div
+          className="h-2 w-full"
+          style={{ background: branding.theme.gradient || branding.theme.primary }}
+        />
+        <div className="p-6 sm:p-7">
+          <div className="mb-6 flex items-center gap-3.5">
+            {branding.logoUrl ? (
+              <img
+                src={branding.logoUrl}
+                alt={branding.name}
+                className="h-11 max-w-[140px] object-contain"
+              />
+            ) : (
+              <div
+                className="flex h-11 w-11 items-center justify-center rounded-xl text-white"
+                style={{ backgroundColor: branding.theme.secondary }}
+              >
+                <Globe2 size={22} />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-extrabold text-slate-900">{branding.name}</h1>
+              <p className="truncate text-xs text-slate-500">
+                {branding.slogan || 'Đăng nhập quản trị website'}
+              </p>
+            </div>
+          </div>
+
+          {sessionExpired && (
+            <p role="alert" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              Phiên đăng nhập đã hết hạn hoặc quyền truy cập đã bị thu hồi. Vui lòng đăng nhập lại.
+            </p>
+          )}
+
+          {error && (
+            <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs font-medium text-rose-800">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Email quản trị</label>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="email@domain.com"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-slate-400 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Mật khẩu</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 pr-10 text-sm text-slate-900 focus:border-slate-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50"
+              style={{ backgroundColor: branding.theme.primary }}
+            >
+              <LogIn size={16} />
+              <span>{isLoading ? 'Đang đăng nhập...' : 'Đăng nhập quản trị'}</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  )
+}
