@@ -13,6 +13,7 @@ export interface AuthProfile {
   passkeyEnabled: boolean
   phone?: string | null
   avatar?: string | null
+  managedSitesCount?: number
   createdAt: string
   updatedAt: string
 }
@@ -97,6 +98,7 @@ function mapApiUserToProfile(apiUser: any): AuthProfile {
     passkeyEnabled: false,
     phone: apiUser.phone || null,
     avatar: apiUser.avatar || null,
+    managedSitesCount: typeof apiUser.managedSitesCount === 'number' ? apiUser.managedSitesCount : 0,
     createdAt: apiUser.createdAt || new Date().toISOString(),
     updatedAt: apiUser.updatedAt || new Date().toISOString(),
   }

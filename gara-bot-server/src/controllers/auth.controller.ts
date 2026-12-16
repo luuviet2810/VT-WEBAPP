@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { query } from '../database/index.js';
 import { login, register, verifyAuthToken } from '../services/auth.service.js';
 
 export const loginSchema = z.object({
@@ -81,6 +82,19 @@ export async function getCurrentUser(req: Request, res: Response) {
     });
   }
 
+  let managedSitesCount = 0;
+  try {
+    const countRes = await query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM public.white_label_site_members
+       WHERE user_id = $1 AND status = 'active'`,
+      [req.user.id],
+    );
+    managedSitesCount = Number(countRes.rows[0]?.count || 0);
+  } catch {
+    managedSitesCount = 0;
+  }
+
   // Trả về thông tin tài khoản an toàn, loại bỏ các trường nhạy cảm
   res.json({
     ok: true,
@@ -93,6 +107,7 @@ export async function getCurrentUser(req: Request, res: Response) {
         status: req.user.status,
         phone: req.user.phone || null,
         avatar: req.user.avatar || null,
+        managedSitesCount,
       },
     },
   });

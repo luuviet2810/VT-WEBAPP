@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -97,12 +97,24 @@ const acceptInviteSchema = z
     token: z.string().trim().min(32).max(200),
     email: z.string().trim().email().max(200),
     name: z.string().trim().max(100).optional().default(''),
-    password: z.string().min(8).max(128),
+    password: z.string().min(6).max(128),
+    pin: z.string().trim().regex(/^\d{6}$/).optional(),
   })
   .strict();
 
 function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function hashInvitePin(pin: string, tokenHash: string): string {
+  return createHash('sha256').update(`${pin}:${tokenHash}`).digest('hex');
+}
+
+function verifyInvitePin(pin: string, tokenHash: string, expectedPinHash: string): boolean {
+  const actual = Buffer.from(hashInvitePin(pin, tokenHash), 'hex');
+  const expected = Buffer.from(expectedPinHash, 'hex');
+  if (actual.length !== expected.length) return false;
+  return timingSafeEqual(actual, expected);
 }
 
 function previewSecret(): string | null {
@@ -127,9 +139,6 @@ async function logActivity(
 export async function requirePartnerSiteAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) {
     return res.status(401).json({ ok: false, error: 'unauthorized' });
-  }
-  if (req.user.role !== 'partner') {
-    return res.status(403).json({ ok: false, error: 'partner_role_required' });
   }
   const siteId = req.params.siteId;
   if (!/^[1-9]\d{0,17}$/.test(siteId)) {
@@ -169,9 +178,10 @@ router.get('/invitations/verify', async (req, res, next) => {
       email: string;
       status: string;
       expires_at: string;
+      pin_hash: string | null;
       site_name: string;
     }>(
-      `SELECT i.id, i.site_id, i.email, i.status, i.expires_at, s.name AS site_name
+      `SELECT i.id, i.site_id, i.email, i.status, i.expires_at, i.pin_hash, s.name AS site_name
        FROM public.white_label_invitations i
        JOIN public.white_label_sites s ON s.id = i.site_id
        WHERE i.token_hash = $1
@@ -186,8 +196,8 @@ router.get('/invitations/verify', async (req, res, next) => {
     if (new Date(inv.expires_at).getTime() <= Date.now()) {
       return res.status(410).json({ ok: false, error: 'invitation_expired' });
     }
-    const existingUser = await query<{ id: string }>(
-      'SELECT id FROM public.users WHERE lower(email) = lower($1) LIMIT 1',
+    const existingUser = await query<{ id: string; role: string }>(
+      'SELECT id, role FROM public.users WHERE lower(email) = lower($1) LIMIT 1',
       [inv.email],
     );
     return res.json({
@@ -197,6 +207,8 @@ router.get('/invitations/verify', async (req, res, next) => {
         siteName: inv.site_name,
         expiresAt: inv.expires_at,
         accountExists: existingUser.rows.length > 0,
+        accountRole: existingUser.rows[0]?.role || null,
+        requiresPin: Boolean(inv.pin_hash),
       },
     });
   } catch (err) {
@@ -210,22 +222,29 @@ router.post('/invitations/accept', async (req, res, next) => {
   if (!parsed.success) {
     return res.status(400).json({ ok: false, error: 'invalid_accept_payload' });
   }
-  const { token, email, name, password } = parsed.data;
+  const { token, email, name, password, pin } = parsed.data;
   const normalizedEmail = email.toLowerCase();
+  const tokenHash = hashToken(token);
   const client = await getDatabasePool().connect();
 
   try {
     await client.query('BEGIN');
 
-    const lockedInv = await client.query<{ id: string; site_id: string; email: string }>(
-      `SELECT id, site_id, email
+    const lockedInv = await client.query<{
+      id: string;
+      site_id: string;
+      email: string;
+      pin_hash: string | null;
+      pin_attempts: number;
+    }>(
+      `SELECT id, site_id, email, pin_hash, COALESCE(pin_attempts, 0) AS pin_attempts
        FROM public.white_label_invitations
        WHERE token_hash = $1
          AND lower(email) = $2
          AND status = 'pending'
          AND expires_at > now()
        FOR UPDATE`,
-      [hashToken(token), normalizedEmail],
+      [tokenHash, normalizedEmail],
     );
 
     if (!lockedInv.rows.length) {
@@ -238,43 +257,104 @@ router.post('/invitations/accept', async (req, res, next) => {
     }
 
     const invitation = lockedInv.rows[0];
-    const existingUser = await client.query<{ id: string; role: string; name: string; password_hash: string }>(
-      'SELECT id, role, name, password_hash FROM public.users WHERE lower(email) = $1 FOR UPDATE',
+    if (invitation.pin_hash) {
+      if (!pin) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          ok: false,
+          error: 'pin_required',
+          message: 'Vui lòng nhập mã PIN 6 chữ số được cấp riêng cho lời mời này.',
+        });
+      }
+      if (!verifyInvitePin(pin, tokenHash, invitation.pin_hash)) {
+        const nextAttempts = Number(invitation.pin_attempts || 0) + 1;
+        if (nextAttempts >= 5) {
+          await client.query(
+            `UPDATE public.white_label_invitations
+             SET pin_attempts = $1, status = 'revoked', revoked_at = now()
+             WHERE id = $2`,
+            [nextAttempts, invitation.id],
+          );
+          await client.query('COMMIT');
+          return res.status(401).json({
+            ok: false,
+            error: 'invalid_invite_pin',
+            message: 'Mã PIN không đúng. Liên kết mời đã bị vô hiệu hóa do nhập sai quá 5 lần.',
+          });
+        }
+        await client.query(
+          `UPDATE public.white_label_invitations SET pin_attempts = $1 WHERE id = $2`,
+          [nextAttempts, invitation.id],
+        );
+        await client.query('COMMIT');
+        return res.status(401).json({
+          ok: false,
+          error: 'invalid_invite_pin',
+          message: `Mã PIN không đúng. Còn ${5 - nextAttempts} lần thử.`,
+        });
+      }
+    }
+
+    const existingUser = await client.query<{
+      id: string;
+      role: string;
+      name: string;
+      status: string;
+      disabled: boolean;
+      password_hash: string;
+    }>(
+      'SELECT id, role, name, status, disabled, password_hash FROM public.users WHERE lower(email) = $1 FOR UPDATE',
       [normalizedEmail],
     );
 
     let userId: string;
     let displayName: string;
+    let userRole: string;
+    let userStatus: string;
 
     if (existingUser.rows.length > 0) {
       const existing = existingUser.rows[0];
-      if (existing.role !== 'partner') {
+      if (existing.disabled) {
         await client.query('ROLLBACK');
-        return res.status(409).json({ ok: false, error: 'email_belongs_to_staff_or_admin' });
+        return res.status(403).json({
+          ok: false,
+          error: 'account_disabled',
+          message: 'Tài khoản này đang bị vô hiệu hóa. Vui lòng liên hệ Quản trị viên.',
+        });
       }
-      // Never overwrite an existing partner account's password; verify their current password instead.
+      // Never overwrite an existing account's role or password; verify their current password instead.
       const passwordOk = await bcrypt.compare(password, existing.password_hash);
       if (!passwordOk) {
         await client.query('ROLLBACK');
         return res.status(401).json({
           ok: false,
           error: 'existing_account_password_mismatch',
-          message: 'Tài khoản đối tác đã tồn tại. Vui lòng nhập đúng mật khẩu hiện tại để chấp nhận lời mời.',
+          message: 'Tài khoản đã tồn tại. Vui lòng nhập đúng mật khẩu hiện tại để kích hoạt quyền quản lý website.',
         });
       }
       userId = existing.id;
       displayName = existing.name;
-      await client.query(
-        `UPDATE public.users SET status = 'approved', disabled = false WHERE id = $1`,
-        [userId],
-      );
+      userRole = existing.role;
+      userStatus = existing.role === 'partner' ? 'approved' : existing.status;
+      if (existing.role === 'partner') {
+        await client.query(
+          `UPDATE public.users SET status = 'approved', disabled = false WHERE id = $1`,
+          [userId],
+        );
+      }
     } else {
+      if (password.length < 8) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'password_too_short', message: 'Mật khẩu phải có ít nhất 8 ký tự.' });
+      }
       if (!name.trim()) {
         await client.query('ROLLBACK');
         return res.status(400).json({ ok: false, error: 'name_required', message: 'Vui lòng nhập tên hiển thị.' });
       }
       const passwordHash = await bcrypt.hash(password, 10);
       displayName = name.trim();
+      userRole = 'partner';
+      userStatus = 'approved';
       const created = await client.query<{ id: string }>(
         `INSERT INTO public.users (id, name, email, password_hash, role, status, disabled)
          VALUES ($1, $2, $3, $4, 'partner', 'approved', false)
@@ -302,13 +382,22 @@ router.post('/invitations/accept', async (req, res, next) => {
     await client.query(
       `INSERT INTO public.white_label_activity_logs (site_id, actor_user_id, actor_email, action, details)
        VALUES ($1, $2, $3, 'invitation_accepted', $4::jsonb)`,
-      [invitation.site_id, userId, normalizedEmail, JSON.stringify({ name: displayName })],
+      [
+        invitation.site_id,
+        userId,
+        normalizedEmail,
+        JSON.stringify({
+          name: displayName,
+          userRole,
+          existingAccount: existingUser.rows.length > 0,
+        }),
+      ],
     );
 
     await client.query('COMMIT');
 
     const jwtToken = jwt.sign(
-      { id: userId, email: normalizedEmail, name: displayName, role: 'partner' },
+      { id: userId, email: normalizedEmail, name: displayName, role: userRole },
       config.jwt.secret,
       { expiresIn: config.jwt.expiresIn as jwt.SignOptions['expiresIn'] },
     );
@@ -317,7 +406,7 @@ router.post('/invitations/accept', async (req, res, next) => {
       ok: true,
       data: {
         token: jwtToken,
-        user: { id: userId, name: displayName, email: normalizedEmail, role: 'partner', status: 'approved' },
+        user: { id: userId, name: displayName, email: normalizedEmail, role: userRole, status: userStatus },
       },
     });
   } catch (err) {
@@ -328,10 +417,10 @@ router.post('/invitations/accept', async (req, res, next) => {
   }
 });
 
-// List only sites actively assigned to this partner
+// List only sites actively assigned to this user (independent of global role)
 router.get('/sites', authenticateJwt, async (req, res, next) => {
-  if (!req.user || req.user.role !== 'partner') {
-    return res.status(403).json({ ok: false, error: 'partner_role_required' });
+  if (!req.user) {
+    return res.status(401).json({ ok: false, error: 'unauthorized' });
   }
   try {
     const result = await query(

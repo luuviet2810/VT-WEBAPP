@@ -1,7 +1,7 @@
 // ====== ROLE-BASED SIDEBAR ======
 
 import { VTLogo } from './VTLogo'
-import { LogOut, X, Bell } from 'lucide-react'
+import { LogOut, X, Bell, Globe2 } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '../store/useAuthStore'
@@ -77,7 +77,17 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
 
   const effectiveRole = useEffectiveRole()
-  const sidebarConfig = getSidebarConfig(effectiveRole)
+  const baseSidebarConfig = getSidebarConfig(effectiveRole)
+  const sidebarConfig =
+    effectiveRole === 'staff' && (currentUser?.managedSitesCount ?? 0) > 0
+      ? {
+          ...baseSidebarConfig,
+          top: [
+            ...baseSidebarConfig.top,
+            { key: 'partnerPortal', label: 'Website được phân quyền', icon: <Globe2 size={18} />, path: '/partner' },
+          ],
+        }
+      : baseSidebarConfig
   const newRequestCount = useVehicleRequestBadgeStore((s) => s.newCount)
 
   const handleLogout = () => {
@@ -244,7 +254,17 @@ function DesktopSidebarContent() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
 
   const effectiveRole = useEffectiveRole()
-  const sidebarConfig = getSidebarConfig(effectiveRole)
+  const baseSidebarConfig = getSidebarConfig(effectiveRole)
+  const sidebarConfig =
+    effectiveRole === 'staff' && (currentUser?.managedSitesCount ?? 0) > 0
+      ? {
+          ...baseSidebarConfig,
+          top: [
+            ...baseSidebarConfig.top,
+            { key: 'partnerPortal', label: 'Website được phân quyền', icon: <Globe2 size={18} />, path: '/partner' },
+          ],
+        }
+      : baseSidebarConfig
   const newRequestCount = useVehicleRequestBadgeStore((s) => s.newCount)
 
   const handleLogout = () => {

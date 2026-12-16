@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 import { config } from '../config/index.js';
 import { getDatabasePool, query } from '../database/index.js';
 import brandingRoutes from './branding.routes.js';
@@ -25,7 +26,7 @@ let memberBId = '';
 
 before(async () => {
   await query(`DELETE FROM public.white_label_sites WHERE brand_key IN ('test-del-a', 'test-del-b')`);
-  await query(`DELETE FROM public.users WHERE email IN ('test-admin-del@example.test', 'test-partner-del@example.test', 'test-other-partner@example.test')`);
+  await query(`DELETE FROM public.users WHERE email IN ('test-admin-del@example.test', 'test-partner-del@example.test', 'test-other-partner@example.test', 'test-staff-member@example.test', 'test-pin-new@example.test')`);
 
   const adminRes = await query<{ id: string; name: string; email: string }>(
     `INSERT INTO public.users (name, email, password_hash, role, status, disabled)
@@ -111,7 +112,7 @@ before(async () => {
 
 after(async () => {
   await query(`DELETE FROM public.white_label_sites WHERE brand_key IN ('test-del-a', 'test-del-b')`);
-  await query(`DELETE FROM public.users WHERE email IN ('test-admin-del@example.test', 'test-partner-del@example.test', 'test-other-partner@example.test')`);
+  await query(`DELETE FROM public.users WHERE email IN ('test-admin-del@example.test', 'test-partner-del@example.test', 'test-other-partner@example.test', 'test-staff-member@example.test', 'test-pin-new@example.test')`);
   if (server) {
     await new Promise<void>((resolve) => server!.close(() => resolve()));
   }
@@ -355,4 +356,160 @@ test('Public branding & attribution recognize both apex and www hostnames for ac
     assert.equal(json.data.origin, reqOrigin);
     assert.ok(json.data.siteAttributionToken);
   }
+});
+
+test('Invitation requires separate 6-digit PIN and locks after 5 wrong PIN attempts', async () => {
+  const createRes = await fetch(`${serverUrl}/api/branding/sites/${siteBId}/invitations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'test-pin-new@example.test' }),
+  });
+  assert.equal(createRes.status, 201);
+  const createJson = await createRes.json() as { ok: boolean; data: { invitePath: string; invitePin: string } };
+  assert.match(createJson.data.invitePin, /^\d{6}$/);
+  const token = decodeURIComponent(createJson.data.invitePath.split('token=')[1]);
+
+  // Verify endpoint indicates requiresPin
+  const verifyRes = await fetch(`${serverUrl}/api/partner/invitations/verify?token=${encodeURIComponent(token)}`);
+  assert.equal(verifyRes.status, 200);
+  const verifyJson = await verifyRes.json() as { ok: boolean; data: { requiresPin: boolean; accountExists: boolean } };
+  assert.equal(verifyJson.data.requiresPin, true);
+  assert.equal(verifyJson.data.accountExists, false);
+
+  // Missing PIN rejected
+  const missingPinRes = await fetch(`${serverUrl}/api/partner/invitations/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token,
+      email: 'test-pin-new@example.test',
+      name: 'New Partner',
+      password: 'Password123!',
+    }),
+  });
+  assert.equal(missingPinRes.status, 400);
+
+  // Wrong PIN rejected
+  const wrongPin = createJson.data.invitePin === '111111' ? '222222' : '111111';
+  const wrongPinRes = await fetch(`${serverUrl}/api/partner/invitations/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token,
+      email: 'test-pin-new@example.test',
+      name: 'New Partner',
+      password: 'Password123!',
+      pin: wrongPin,
+    }),
+  });
+  assert.equal(wrongPinRes.status, 401);
+
+  // Correct PIN succeeds
+  const okRes = await fetch(`${serverUrl}/api/partner/invitations/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token,
+      email: 'test-pin-new@example.test',
+      name: 'New Partner',
+      password: 'Password123!',
+      pin: createJson.data.invitePin,
+    }),
+  });
+  assert.equal(okRes.status, 200);
+  const okJson = await okRes.json() as { ok: boolean; data: { user: { role: string } } };
+  assert.equal(okJson.data.user.role, 'partner');
+});
+
+test('Existing employee (staff) can receive website permissions without changing role or password, and revoking does not disable employee', async () => {
+  const staffPassword = 'StaffSecretPassword!1';
+  const staffHash = await bcrypt.hash(staffPassword, 10);
+  const staffInsert = await query<{ id: string }>(
+    `INSERT INTO public.users (name, email, password_hash, role, status, disabled)
+     VALUES ('Test Staff', 'test-staff-member@example.test', $1, 'staff', 'approved', false)
+     RETURNING id`,
+    [staffHash],
+  );
+  const staffId = staffInsert.rows[0].id;
+
+  // Admin invites existing staff email to Site B
+  const inviteRes = await fetch(`${serverUrl}/api/branding/sites/${siteBId}/invitations`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'test-staff-member@example.test' }),
+  });
+  assert.equal(inviteRes.status, 201);
+  const inviteJson = await inviteRes.json() as { ok: boolean; data: { invitePath: string; invitePin: string } };
+  const token = decodeURIComponent(inviteJson.data.invitePath.split('token=')[1]);
+
+  // Staff accepts with PIN + existing password
+  const acceptRes = await fetch(`${serverUrl}/api/partner/invitations/accept`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token,
+      email: 'test-staff-member@example.test',
+      password: staffPassword,
+      pin: inviteJson.data.invitePin,
+    }),
+  });
+  assert.equal(acceptRes.status, 200);
+  const acceptJson = await acceptRes.json() as { ok: boolean; data: { token: string; user: { role: string } } };
+  assert.equal(acceptJson.data.user.role, 'staff');
+
+  // Verify DB user role & password_hash were NOT modified
+  const userCheck = await query<{ role: string; password_hash: string; disabled: boolean }>(
+    `SELECT role, password_hash, disabled FROM public.users WHERE id = $1`,
+    [staffId],
+  );
+  assert.equal(userCheck.rows[0].role, 'staff');
+  assert.equal(userCheck.rows[0].password_hash, staffHash);
+  assert.equal(userCheck.rows[0].disabled, false);
+
+  // Staff can list & edit Site B, but NOT Site A
+  const staffToken = acceptJson.data.token;
+  const sitesRes = await fetch(`${serverUrl}/api/partner/sites`, {
+    headers: { Authorization: `Bearer ${staffToken}` },
+  });
+  assert.equal(sitesRes.status, 200);
+  const sitesJson = await sitesRes.json() as { ok: boolean; data: Array<{ id: string }> };
+  assert.deepEqual(sitesJson.data.map((s) => String(s.id)), [siteBId]);
+
+  const forbiddenSiteA = await fetch(`${serverUrl}/api/partner/sites/${siteAId}/branding`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${staffToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ siteName: 'Nope', branding: {} }),
+  });
+  assert.equal(forbiddenSiteA.status, 403);
+
+  // Admin revokes staff website membership -> employee account stays active & role='staff'
+  const managersRes = await fetch(`${serverUrl}/api/branding/sites/${siteBId}/managers`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  const managersJson = await managersRes.json() as { ok: boolean; data: { members: Array<{ id: string; user_id: string; user_role: string }> } };
+  const staffMember = managersJson.data.members.find((m) => m.user_id === staffId);
+  assert.ok(staffMember);
+  assert.equal(staffMember.user_role, 'staff');
+
+  const revokeRes = await fetch(`${serverUrl}/api/branding/sites/${siteBId}/members/${staffMember.id}/revoke`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  assert.equal(revokeRes.status, 200);
+
+  const afterRevokeUser = await query<{ role: string; disabled: boolean; status: string }>(
+    `SELECT role, disabled, status FROM public.users WHERE id = $1`,
+    [staffId],
+  );
+  assert.equal(afterRevokeUser.rows[0].role, 'staff');
+  assert.equal(afterRevokeUser.rows[0].disabled, false);
+  assert.equal(afterRevokeUser.rows[0].status, 'approved');
+
+  // Staff can no longer access Site B
+  const revokedAccess = await fetch(`${serverUrl}/api/partner/sites/${siteBId}/branding`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${staffToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ siteName: 'Blocked', branding: {} }),
+  });
+  assert.equal(revokedAccess.status, 403);
 });

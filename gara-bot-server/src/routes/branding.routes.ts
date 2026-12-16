@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { getDatabasePool, query } from '../database/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
@@ -36,6 +36,14 @@ const inviteSchema = z.object({
 
 function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function generateInvitePin(): string {
+  return String(randomInt(100000, 1000000));
+}
+
+function hashInvitePin(pin: string, tokenHash: string): string {
+  return createHash('sha256').update(`${pin}:${tokenHash}`).digest('hex');
 }
 
 async function logSiteActivity(
@@ -156,7 +164,7 @@ router.get('/sites/:id/managers', async (req, res, next) => {
       ),
       query(
         `SELECT m.id, m.site_id, m.user_id, m.role, m.status, m.accepted_at, m.revoked_at, m.created_at,
-                u.name AS user_name, u.email AS user_email
+                u.name AS user_name, u.email AS user_email, u.role AS user_role
          FROM public.white_label_site_members m
          JOIN public.users u ON u.id = m.user_id
          WHERE m.site_id = $1
@@ -195,15 +203,16 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
     const siteCheck = await query('SELECT id, name FROM public.white_label_sites WHERE id = $1', [req.params.id]);
     if (!siteCheck.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
 
-    const existingNonPartner = await query<{ role: string }>(
-      'SELECT role FROM public.users WHERE lower(email) = $1 LIMIT 1',
+    const existingUserRes = await query<{ role: string; disabled: boolean }>(
+      'SELECT role, disabled FROM public.users WHERE lower(email) = $1 LIMIT 1',
       [email],
     );
-    if (existingNonPartner.rows.length && existingNonPartner.rows[0].role !== 'partner') {
+    const existingUser = existingUserRes.rows[0] || null;
+    if (existingUser?.disabled) {
       return res.status(409).json({
         ok: false,
-        error: 'email_belongs_to_staff_or_admin',
-        message: 'Email này đang thuộc tài khoản Admin/Staff nội bộ. Vui lòng dùng email riêng cho đối tác.',
+        error: 'account_disabled',
+        message: 'Tài khoản này đang bị vô hiệu hóa.',
       });
     }
 
@@ -217,16 +226,22 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
+    const invitePin = generateInvitePin();
+    const pinHash = hashInvitePin(invitePin, tokenHash);
     const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
 
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, 'pending', $4, $5)
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
        RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null],
+      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null],
     );
 
-    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', { email });
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_created', {
+      email,
+      targetRole: existingUser?.role || 'partner',
+      existingAccount: Boolean(existingUser),
+    });
 
     const invitePath = `/partner/invite?token=${encodeURIComponent(rawToken)}`;
     res.setHeader('Cache-Control', 'no-store');
@@ -235,6 +250,7 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
       data: {
         invitation: inserted.rows[0],
         invitePath,
+        invitePin,
       },
     });
   } catch (err) { return next(err); }
@@ -270,13 +286,15 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
 
     const rawToken = randomBytes(32).toString('hex');
     const tokenHash = hashToken(rawToken);
+    const invitePin = generateInvitePin();
+    const pinHash = hashInvitePin(invitePin, tokenHash);
     const expiresAt = new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString();
 
     const inserted = await query(
-      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, status, expires_at, invited_by_user_id)
-       VALUES ($1, $2, $3, 'pending', $4, $5)
+      `INSERT INTO public.white_label_invitations (site_id, email, token_hash, pin_hash, pin_attempts, status, expires_at, invited_by_user_id)
+       VALUES ($1, $2, $3, $4, 0, 'pending', $5, $6)
        RETURNING id, site_id, email, status, expires_at, created_at`,
-      [req.params.id, email, tokenHash, expiresAt, req.user?.id || null],
+      [req.params.id, email, tokenHash, pinHash, expiresAt, req.user?.id || null],
     );
 
     await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'invitation_resent', { email });
@@ -288,6 +306,7 @@ router.post('/sites/:id/invitations/:invitationId/resend', async (req, res, next
       data: {
         invitation: inserted.rows[0],
         invitePath,
+        invitePin,
       },
     });
   } catch (err) { return next(err); }

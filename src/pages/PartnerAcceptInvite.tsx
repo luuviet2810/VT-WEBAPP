@@ -10,6 +10,8 @@ interface VerifyResponse {
   siteName: string
   expiresAt: string
   accountExists?: boolean
+  accountRole?: string | null
+  requiresPin?: boolean
 }
 
 export default function PartnerAcceptInvite() {
@@ -24,6 +26,7 @@ export default function PartnerAcceptInvite() {
 
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [pin, setPin] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -67,8 +70,16 @@ export default function PartnerAcceptInvite() {
     e.preventDefault()
     if (!invite || !token) return
     setSubmitError(null)
-    if (password.length < 8) {
+    if (invite.requiresPin !== false && !/^\d{6}$/.test(pin.trim())) {
+      setSubmitError('Vui lòng nhập đầy đủ mã PIN 6 chữ số.')
+      return
+    }
+    if (!invite.accountExists && password.length < 8) {
       setSubmitError('Mật khẩu phải có ít nhất 8 ký tự.')
+      return
+    }
+    if (invite.accountExists && password.length < 6) {
+      setSubmitError('Vui lòng nhập mật khẩu hiện tại.')
       return
     }
     setSubmitting(true)
@@ -78,6 +89,7 @@ export default function PartnerAcceptInvite() {
         email: invite.email,
         name: name.trim(),
         password,
+        ...(invite.requiresPin !== false ? { pin: pin.trim() } : {}),
       })
       setAuthToken(res.token)
       await initializeAuth(true)
@@ -129,6 +141,11 @@ export default function PartnerAcceptInvite() {
                 Website được phân quyền: {invite.siteName}
               </div>
               <div className="mt-1 text-emerald-700">Email được mời: {invite.email}</div>
+              {invite.accountExists && invite.accountRole && invite.accountRole !== 'partner' && (
+                <div className="mt-1 font-medium text-emerald-800">
+                  Tài khoản nhân viên hiện có — vai trò và mật khẩu hiện tại của bạn sẽ được giữ nguyên.
+                </div>
+              )}
               <div className="mt-1 text-[11px] text-emerald-700/80">
                 Liên kết mời một lần này được quản trị viên chia sẻ trực tiếp cho bạn.
               </div>
@@ -138,6 +155,24 @@ export default function PartnerAcceptInvite() {
               <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
                 <AlertCircle size={15} className="mt-0.5 shrink-0" />
                 {submitError}
+              </div>
+            )}
+
+            {invite.requiresPin !== false && (
+              <div>
+                <label className="label">Mã PIN kích hoạt (6 chữ số)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  required
+                  className="input w-full font-mono tracking-widest"
+                  placeholder="Nhập 6 chữ số PIN"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  autoComplete="one-time-code"
+                />
               </div>
             )}
 
@@ -159,14 +194,14 @@ export default function PartnerAcceptInvite() {
             <div>
               <label className="label">
                 {invite.accountExists
-                  ? 'Mật khẩu hiện tại của tài khoản đối tác'
+                  ? 'Mật khẩu hiện tại của tài khoản'
                   : 'Mật khẩu đăng nhập (tối thiểu 8 ký tự)'}
               </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={8}
+                  minLength={invite.accountExists ? 6 : 8}
                   className="input w-full pr-10"
                   placeholder={invite.accountExists ? 'Nhập mật khẩu hiện tại' : 'Nhập mật khẩu mới'}
                   value={password}

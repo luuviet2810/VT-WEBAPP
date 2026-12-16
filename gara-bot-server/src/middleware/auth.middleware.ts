@@ -18,6 +18,7 @@ export interface AuthUser {
   disabled: boolean;
   phone?: string | null;
   avatar?: string | null;
+  managedSitesCount?: number;
 }
 
 declare global {

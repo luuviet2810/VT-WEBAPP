@@ -97,6 +97,7 @@ type MemberRow = {
   revoked_at: string | null
   user_name: string
   user_email: string
+  user_role?: string
 }
 
 type ActivityRow = {
@@ -1318,8 +1319,10 @@ export function BrandingCmsEditor({
 function WebsiteManagersSection({ siteId }: { siteId: string }) {
   const [inviteEmail, setInviteEmail] = useState('')
   const [latestInviteLink, setLatestInviteLink] = useState('')
+  const [latestInvitePin, setLatestInvitePin] = useState('')
   const [inviteNotice, setInviteNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copiedPin, setCopiedPin] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -1356,6 +1359,7 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
 
   useEffect(() => {
     setLatestInviteLink('')
+    setLatestInvitePin('')
     setInviteNotice(null)
     setConfirmAction(null)
     setInvitations([])
@@ -1372,13 +1376,14 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     setError(null)
     setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string }>(
+      const res = await apiPost<{ invitePath: string; invitePin?: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations`,
         { email },
       )
       setInviteEmail('')
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      setInviteNotice(`Đã tạo liên kết mời một lần (hiệu lực 72 giờ) cho ${email}. Vui lòng sao chép và gửi cho đối tác.`)
+      setLatestInvitePin(res.invitePin || '')
+      setInviteNotice(`Đã tạo liên kết mời một lần và mã PIN kích hoạt (hiệu lực 72 giờ) cho ${email}. Vui lòng sao chép và gửi riêng liên kết + mã PIN.`)
       await loadManagers()
     } catch (err) {
       setError(formatManagerApiError(err, 'Không thể tạo liên kết mời đối tác.'))
@@ -1392,11 +1397,12 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
     setError(null)
     setInviteNotice(null)
     try {
-      const res = await apiPost<{ invitePath: string }>(
+      const res = await apiPost<{ invitePath: string; invitePin?: string }>(
         `/api/branding/sites/${encodeURIComponent(siteId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
       )
       setLatestInviteLink(`${window.location.origin}${res.invitePath}`)
-      setInviteNotice(`Đã tạo lại liên kết mời mới (hiệu lực 72 giờ) cho ${email}. Liên kết cũ đã bị vô hiệu hóa.`)
+      setLatestInvitePin(res.invitePin || '')
+      setInviteNotice(`Đã tạo lại liên kết mời mới và mã PIN mới (hiệu lực 72 giờ) cho ${email}. Liên kết và PIN cũ đã bị vô hiệu hóa.`)
       await loadManagers()
     } catch (err) {
       setError(formatManagerApiError(err, 'Không thể tạo lại liên kết mời.'))
@@ -1414,6 +1420,17 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
       setTimeout(() => setCopied(false), 2000)
     } catch {
       setError('Không thể tự động sao chép. Vui lòng chọn và sao chép liên kết thủ công.')
+    }
+  }
+
+  async function handleCopyPin() {
+    if (!latestInvitePin) return
+    try {
+      await navigator.clipboard.writeText(latestInvitePin)
+      setCopiedPin(true)
+      setTimeout(() => setCopiedPin(false), 2000)
+    } catch {
+      setError('Không thể tự động sao chép mã PIN. Vui lòng sao chép thủ công.')
     }
   }
 
@@ -1546,25 +1563,45 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
           </button>
         </div>
         <p className="text-[11px] text-slate-500">
-          Hệ thống tạo liên kết mời một lần (hiệu lực 72 giờ) gắn với email đối tác để bạn sao chép và gửi trực tiếp.
+          Hệ thống tạo liên kết mời một lần và mã PIN 6 chữ số riêng biệt (hiệu lực 72 giờ). Có thể mời đối tác mới hoặc nhân viên hiện có (giữ nguyên vai trò và mật khẩu nhân viên).
         </p>
 
         {latestInviteLink && (
-          <div className="mt-2 flex flex-col gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 sm:flex-row sm:items-center">
-            <input
-              readOnly
-              value={latestInviteLink}
-              aria-label="Liên kết mời đối tác"
-              className="w-full rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700"
-            />
-            <button
-              type="button"
-              onClick={() => void handleCopyLink()}
-              className="btn-secondary !min-h-[36px] shrink-0 text-xs"
-            >
-              {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
-              {copied ? 'Đã sao chép' : 'Sao chép liên kết'}
-            </button>
+          <div className="mt-2 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                readOnly
+                value={latestInviteLink}
+                aria-label="Liên kết mời đối tác"
+                className="w-full rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-700"
+              />
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="btn-secondary !min-h-[36px] shrink-0 text-xs"
+              >
+                {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                {copied ? 'Đã sao chép' : 'Sao chép liên kết'}
+              </button>
+            </div>
+            {latestInvitePin && (
+              <div className="flex flex-col gap-2 border-t border-emerald-200/70 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2 text-xs text-emerald-900">
+                  <span className="font-semibold">Mã PIN kích hoạt:</span>
+                  <code className="rounded border border-emerald-300 bg-white px-2.5 py-1 font-mono text-sm font-bold tracking-widest text-emerald-800">
+                    {latestInvitePin}
+                  </code>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPin()}
+                  className="btn-secondary !min-h-[34px] shrink-0 text-xs"
+                >
+                  {copiedPin ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                  {copiedPin ? 'Đã sao chép PIN' : 'Sao chép PIN'}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </form>
@@ -1683,8 +1720,13 @@ function WebsiteManagersSection({ siteId }: { siteId: string }) {
                     <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
                       {members.map((m) => (
                         <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex items-center gap-2">
                             <div className="truncate text-sm font-medium text-slate-800">{m.user_email}</div>
+                            {m.user_role && m.user_role !== 'partner' && (
+                              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                                {m.user_role === 'admin' ? 'Admin' : 'Nhân viên'}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span

@@ -160,6 +160,19 @@ export async function login(
     name: userRow.name,
   });
 
+  let managedSitesCount = 0;
+  try {
+    const countRes = await query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM public.white_label_site_members
+       WHERE user_id = $1 AND status = 'active'`,
+      [userRow.id],
+    );
+    managedSitesCount = Number(countRes.rows[0]?.count || 0);
+  } catch {
+    managedSitesCount = 0;
+  }
+
   return {
     ok: true,
     statusCode: 200,
@@ -173,6 +186,7 @@ export async function login(
         status: userRow.status,
         phone: userRow.phone || null,
         avatar: userRow.avatar || null,
+        managedSitesCount,
       },
     },
   };

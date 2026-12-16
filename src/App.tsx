@@ -118,7 +118,7 @@ function PartnerRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/partner/login" replace />
   }
 
-  if (currentUser.role !== 'partner') {
+  if (currentUser.role !== 'partner' && !(currentUser.managedSitesCount && currentUser.managedSitesCount > 0)) {
     return <ForbiddenPage />
   }
 

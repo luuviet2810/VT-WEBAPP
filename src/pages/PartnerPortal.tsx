@@ -317,14 +317,25 @@ export default function PartnerPortal() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="btn-secondary !min-h-[38px] !px-3.5 !py-1.5 text-xs"
-          >
-            <LogOut size={14} />
-            Đăng xuất
-          </button>
+          <div className="flex items-center gap-2">
+            {currentUser?.role !== 'partner' && (
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="btn-secondary !min-h-[38px] !px-3.5 !py-1.5 text-xs"
+              >
+                Quay lại trang nhân viên
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="btn-secondary !min-h-[38px] !px-3.5 !py-1.5 text-xs"
+            >
+              <LogOut size={14} />
+              Đăng xuất
+            </button>
+          </div>
         </div>
       </header>
 
