@@ -81,7 +81,8 @@ function socialShareFromSite(site: WhiteLabelSite): SocialShareFormState {
 
 function brandIdentityFromSite(site: WhiteLabelSite): BrandIdentityFormState {
   const b = (site.branding || {}) as Record<string, unknown>
-  const rawHeight = typeof b.logoHeight === 'number' && Number.isFinite(b.logoHeight) ? b.logoHeight : 48
+  const parsedHeight = typeof b.logoHeight === 'number' ? b.logoHeight : Number(b.logoHeight)
+  const rawHeight = Number.isFinite(parsedHeight) ? parsedHeight : 48
   return {
     siteName: (typeof b.siteName === 'string' && b.siteName) || site.name || '',
     slogan: typeof b.slogan === 'string' ? b.slogan : '',

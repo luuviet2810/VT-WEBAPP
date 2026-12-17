@@ -155,8 +155,18 @@ export async function saveSiteBrandingFields(
   const siteAny = site as unknown as { updated_at?: string }
   const resolvedName = (nextSiteName || site.name || '').trim() || site.name
 
+  const rawLogoHeight = Number(mergedBranding.logoHeight)
+  const persistedLogoHeight = Number.isFinite(rawLogoHeight)
+    ? Math.min(96, Math.max(24, Math.round(rawLogoHeight)))
+    : 48
+  // Keep the logo fields explicit in the request. The branding merge is intentionally
+  // allowlisted server-side, so these must remain present and numeric across both Admin
+  // and Partner Domain Admin saves.
+  mergedBranding.logoUrl = String(mergedBranding.logoUrl ?? '')
+  mergedBranding.logoHeight = persistedLogoHeight
+
   if (mode === 'partner') {
-    return apiPut<WhiteLabelSite>(
+    const updated = await apiPut<WhiteLabelSite>(
       `/api/partner/sites/${encodeURIComponent(String(site.id))}/branding`,
       {
         siteName: resolvedName,
@@ -167,6 +177,12 @@ export async function saveSiteBrandingFields(
       },
       { timeoutMs: 20000 },
     )
+    const updatedBranding = ((updated?.branding || {}) as Record<string, unknown>)
+    const returnedHeight = Number(updatedBranding.logoHeight)
+    if (String(updatedBranding.logoUrl ?? '') !== String(mergedBranding.logoUrl) || !Number.isFinite(returnedHeight) || returnedHeight !== persistedLogoHeight) {
+      throw new Error('Máy chủ chưa xác nhận logo mới và kích thước logo đã lưu. Vui lòng thử lại.')
+    }
+    return updated
   }
 
   if (mode === 'admin' && String(site.id) === 'vtauto') {
@@ -221,7 +237,7 @@ export async function saveSiteBrandingFields(
     }
   }
 
-  return apiPut<WhiteLabelSite>(
+  const updated = await apiPut<WhiteLabelSite>(
     `/api/branding/sites/${encodeURIComponent(String(site.id))}`,
     {
       name: resolvedName,
@@ -235,6 +251,12 @@ export async function saveSiteBrandingFields(
     },
     { timeoutMs: 20000 },
   )
+  const updatedBranding = ((updated?.branding || {}) as Record<string, unknown>)
+  const returnedHeight = Number(updatedBranding.logoHeight)
+  if (String(updatedBranding.logoUrl ?? '') !== String(mergedBranding.logoUrl) || !Number.isFinite(returnedHeight) || returnedHeight !== persistedLogoHeight) {
+    throw new Error('Máy chủ chưa xác nhận logo mới và kích thước logo đã lưu. Vui lòng thử lại.')
+  }
+  return updated
 }
 
 export async function createSitePreviewUrl(
