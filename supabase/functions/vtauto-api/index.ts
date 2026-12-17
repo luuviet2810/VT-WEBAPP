@@ -6350,7 +6350,9 @@ async function updateWebsiteSettings(req, res) {
       "facebook_url",
       "messenger_url",
       "social_title",
-      "social_description"
+      "social_description",
+      "social_image_url",
+      "favicon_url"
     ];
     const fields = [];
     const values = [];

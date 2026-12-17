@@ -1,8 +1,25 @@
 {
-  "rewrites": [
+  "functions": {
+    "api/render.mjs": {
+      "includeFiles": "dist/index.html"
+    }
+  },
+  "routes": [
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "src": "/api/(.*)",
+      "dest": "/api/$1"
+    },
+    {
+      "src": "/assets/(.*)",
+      "dest": "/assets/$1"
+    },
+    {
+      "src": "/(.*\\.(?:js|css|png|jpg|jpeg|webp|svg|ico|json|webmanifest|txt|xml|woff2?))",
+      "dest": "/$1"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/api/render.mjs"
     }
   ],
   "git": {

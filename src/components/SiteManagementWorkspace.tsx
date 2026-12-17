@@ -8,8 +8,10 @@ import {
   Loader2,
   LogOut,
   Phone,
+  RotateCcw,
   Save,
   Settings,
+  Share2,
   Trash2,
   Upload,
   User,
@@ -43,8 +45,38 @@ interface ContactFormState {
   messengerUrl: string
   tiktokUrl: string
   tiktokDisplay: string
+}
+
+interface SocialShareFormState {
   socialTitle: string
   socialDescription: string
+  socialImageUrl: string
+  faviconUrl: string
+}
+
+const DEFAULT_SOCIAL_DESCRIPTION =
+  'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.'
+
+function defaultSocialFromBrand(siteName: string, _slogan: string, logoUrl: string): SocialShareFormState {
+  const cleanName = (siteName || 'VT AUTO').trim() || 'VT AUTO'
+  return {
+    socialTitle: `${cleanName} — Xe cũ tại Hàn Quốc`,
+    socialDescription: DEFAULT_SOCIAL_DESCRIPTION,
+    socialImageUrl: logoUrl || '',
+    faviconUrl: logoUrl || '',
+  }
+}
+
+function socialShareFromSite(site: WhiteLabelSite): SocialShareFormState {
+  const b = (site.branding || {}) as Record<string, unknown>
+  const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string).trim() : '')
+  const siteName = str('siteName') || site.name || 'VT AUTO'
+  return {
+    socialTitle: str('socialTitle') || `${siteName} — Xe cũ tại Hàn Quốc`,
+    socialDescription: str('socialDescription') || DEFAULT_SOCIAL_DESCRIPTION,
+    socialImageUrl: str('socialImageUrl'),
+    faviconUrl: str('faviconUrl'),
+  }
 }
 
 function brandIdentityFromSite(site: WhiteLabelSite): BrandIdentityFormState {
@@ -72,8 +104,6 @@ function contactFromSite(site: WhiteLabelSite): ContactFormState {
     messengerUrl: str('messengerUrl'),
     tiktokUrl: str('tiktokUrl'),
     tiktokDisplay: str('tiktokDisplay'),
-    socialTitle: str('socialTitle'),
-    socialDescription: str('socialDescription'),
   }
 }
 
@@ -120,9 +150,19 @@ export default function SiteManagementWorkspace({
   const [contactError, setContactError] = useState<string | null>(null)
   const [contactDirty, setContactDirty] = useState(false)
 
+  const [socialShare, setSocialShare] = useState<SocialShareFormState>(() => socialShareFromSite(site))
+  const [savingSocial, setSavingSocial] = useState(false)
+  const [uploadingSocialAsset, setUploadingSocialAsset] = useState<'socialImageUrl' | 'faviconUrl' | null>(null)
+  const [socialToast, setSocialToast] = useState<string | null>(null)
+  const [socialError, setSocialError] = useState<string | null>(null)
+  const [socialDirty, setSocialDirty] = useState(false)
+
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const socialImageInputRef = useRef<HTMLInputElement>(null)
+  const faviconInputRef = useRef<HTMLInputElement>(null)
   const activeSiteIdRef = useRef(String(site.id))
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const socialUploadAbortRef = useRef<AbortController | null>(null)
 
   const showAdminSettingsTab = mode === 'admin' && !isPrimaryVtAuto
 
@@ -130,15 +170,22 @@ export default function SiteManagementWorkspace({
     activeSiteIdRef.current = String(site.id)
     uploadAbortRef.current?.abort()
     uploadAbortRef.current = null
+    socialUploadAbortRef.current?.abort()
+    socialUploadAbortRef.current = null
     setUploadingLogo(false)
+    setUploadingSocialAsset(null)
     setBrandIdentity(brandIdentityFromSite(site))
     setContact(contactFromSite(site))
+    setSocialShare(socialShareFromSite(site))
     setIdentityDirty(false)
     setContactDirty(false)
+    setSocialDirty(false)
     setIdentityToast(null)
     setIdentityError(null)
     setContactToast(null)
     setContactError(null)
+    setSocialToast(null)
+    setSocialError(null)
   }, [site.id])
 
   useEffect(() => {
@@ -150,12 +197,13 @@ export default function SiteManagementWorkspace({
   useEffect(() => {
     return () => {
       uploadAbortRef.current?.abort()
+      socialUploadAbortRef.current?.abort()
     }
   }, [])
 
   useEffect(() => {
-    onDirtyChange?.(identityDirty || contactDirty)
-  }, [identityDirty, contactDirty, onDirtyChange])
+    onDirtyChange?.(identityDirty || contactDirty || socialDirty)
+  }, [identityDirty, contactDirty, socialDirty, onDirtyChange])
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -251,6 +299,70 @@ export default function SiteManagementWorkspace({
       setContactError(err instanceof Error ? err.message : 'Lưu thông tin liên hệ thất bại')
     } finally {
       setSavingContact(false)
+    }
+  }
+
+  const handleSocialAssetUpload = async (field: 'socialImageUrl' | 'faviconUrl', e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    const targetSiteId = String(site.id)
+    socialUploadAbortRef.current?.abort()
+    const controller = new AbortController()
+    socialUploadAbortRef.current = controller
+
+    setUploadingSocialAsset(field)
+    setSocialError(null)
+    setSocialToast(null)
+    try {
+      const assetUrl = await uploadSiteLogoToR2(mode, targetSiteId, file, controller.signal)
+      if (activeSiteIdRef.current !== targetSiteId || controller.signal.aborted) return
+      setSocialShare((prev) => ({ ...prev, [field]: assetUrl }))
+      setSocialDirty(true)
+      setSocialToast('Đã tải ảnh lên R2 — bấm "Lưu liên kết chia sẻ" để xuất bản.')
+      setTimeout(() => setSocialToast(null), 4000)
+    } catch (err) {
+      if ((err as { errorCode?: string })?.errorCode === 'aborted' || controller.signal.aborted) return
+      if (activeSiteIdRef.current !== targetSiteId) return
+      setSocialError(err instanceof Error ? err.message : 'Tải ảnh thất bại.')
+    } finally {
+      if (socialUploadAbortRef.current === controller) socialUploadAbortRef.current = null
+      if (activeSiteIdRef.current === targetSiteId) setUploadingSocialAsset(null)
+    }
+  }
+
+  const handleResetSocialDefaults = () => {
+    const defaults = defaultSocialFromBrand(brandIdentity.siteName || site.name, brandIdentity.slogan, brandIdentity.logoUrl)
+    setSocialShare(defaults)
+    setSocialDirty(true)
+    setSocialError(null)
+    setSocialToast('Đã khôi phục mặc định theo tên & logo website — bấm "Lưu liên kết chia sẻ" để áp dụng.')
+    setTimeout(() => setSocialToast(null), 4000)
+  }
+
+  const handleSaveSocialShare = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (uploadingSocialAsset) return
+    setSavingSocial(true)
+    setSocialError(null)
+    setSocialToast(null)
+    try {
+      const updated = await saveSiteBrandingFields(mode, site, {
+        socialTitle: socialShare.socialTitle.trim(),
+        socialDescription: socialShare.socialDescription.trim(),
+        socialImageUrl: socialShare.socialImageUrl.trim(),
+        faviconUrl: socialShare.faviconUrl.trim(),
+      })
+      setSocialShare(socialShareFromSite(updated))
+      setSocialDirty(false)
+      onSiteUpdated?.(updated)
+      setSocialToast('Đã lưu & cập nhật metadata chia sẻ liên kết')
+      setTimeout(() => setSocialToast(null), 3500)
+    } catch (err) {
+      setSocialError(err instanceof Error ? err.message : 'Lưu liên kết chia sẻ thất bại')
+    } finally {
+      setSavingSocial(false)
     }
   }
 
@@ -491,6 +603,190 @@ export default function SiteManagementWorkspace({
               </div>
             </form>
 
+            <form
+              onSubmit={handleSaveSocialShare}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs"
+            >
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <Share2 size={16} className="text-slate-700" />
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">Cá nhân hóa liên kết chia sẻ</h2>
+                    <p className="text-xs text-slate-500">
+                      Tùy chỉnh tiêu đề, mô tả, ảnh xem trước và favicon khi chia sẻ liên kết trên Facebook, Zalo, KakaoTalk.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleResetSocialDefaults}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Khôi phục mặc định</span>
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingSocial || uploadingSocialAsset !== null}
+                    className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50"
+                    style={{ backgroundColor: themePrimary }}
+                  >
+                    {savingSocial ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                    <span>{uploadingSocialAsset ? 'Đang tải ảnh...' : savingSocial ? 'Đang lưu...' : 'Lưu liên kết chia sẻ'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {socialError && (
+                <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                  {socialError}
+                </div>
+              )}
+              {socialToast && (
+                <div className="mb-3 flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-700">
+                  <Check size={14} />
+                  <span>{socialToast}</span>
+                </div>
+              )}
+
+              <div className="grid gap-5 lg:grid-cols-5">
+                <div className="space-y-3 lg:col-span-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Tiêu đề liên kết (SEO Title)</label>
+                    <input
+                      type="text"
+                      value={socialShare.socialTitle}
+                      onChange={(e) => {
+                        setSocialShare((prev) => ({ ...prev, socialTitle: e.target.value }))
+                        setSocialDirty(true)
+                      }}
+                      placeholder={`${brandIdentity.siteName || site.name} — Xe cũ tại Hàn Quốc`}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Mô tả website (SEO Description)</label>
+                    <textarea
+                      rows={2}
+                      value={socialShare.socialDescription}
+                      onChange={(e) => {
+                        setSocialShare((prev) => ({ ...prev, socialDescription: e.target.value }))
+                        setSocialDirty(true)
+                      }}
+                      placeholder={DEFAULT_SOCIAL_DESCRIPTION}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700">Ảnh đại diện liên kết (OG Image)</span>
+                        {socialShare.socialImageUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSocialShare((prev) => ({ ...prev, socialImageUrl: '' }))
+                              setSocialDirty(true)
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        ref={socialImageInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleSocialAssetUpload('socialImageUrl', e)}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingSocialAsset !== null}
+                        onClick={() => socialImageInputRef.current?.click()}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {uploadingSocialAsset === 'socialImageUrl' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                        <span>{uploadingSocialAsset === 'socialImageUrl' ? 'Đang tải...' : socialShare.socialImageUrl ? 'Đổi ảnh chia sẻ (R2)' : 'Tải ảnh chia sẻ (R2)'}</span>
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-700">Favicon (Biểu tượng tab)</span>
+                        {socialShare.faviconUrl && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSocialShare((prev) => ({ ...prev, faviconUrl: '' }))
+                              setSocialDirty(true)
+                            }}
+                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {socialShare.faviconUrl && (
+                          <img src={socialShare.faviconUrl} alt="Favicon" className="h-7 w-7 rounded border border-slate-200 bg-white object-contain p-0.5" />
+                        )}
+                        <input
+                          ref={faviconInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => handleSocialAssetUpload('faviconUrl', e)}
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingSocialAsset !== null}
+                          onClick={() => faviconInputRef.current?.click()}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          {uploadingSocialAsset === 'faviconUrl' ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                          <span>{uploadingSocialAsset === 'faviconUrl' ? 'Đang tải...' : socialShare.faviconUrl ? 'Đổi favicon (R2)' : 'Tải favicon (R2)'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-2">
+                  <div className="mb-1.5 text-xs font-semibold text-slate-700">Xem trước thẻ chia sẻ</div>
+                  <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                    <div className="flex h-36 items-center justify-center overflow-hidden bg-slate-100">
+                      {socialShare.socialImageUrl || brandIdentity.logoUrl ? (
+                        <img
+                          src={socialShare.socialImageUrl || brandIdentity.logoUrl}
+                          alt="Social preview"
+                          className="h-full w-full object-contain bg-white p-3"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-1 text-slate-400">
+                          <ImageIcon size={24} />
+                          <span className="text-[11px]">Chưa có ảnh chia sẻ</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="border-t border-slate-200 bg-white p-3">
+                      <div className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        {(site.origin || 'https://vtautocustomer.vercel.app').replace(/^https?:\/\//, '')}
+                      </div>
+                      <div className="mt-0.5 line-clamp-1 text-xs font-bold text-slate-900">
+                        {socialShare.socialTitle || `${brandIdentity.siteName || site.name} — Xe cũ tại Hàn Quốc`}
+                      </div>
+                      <div className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
+                        {socialShare.socialDescription || DEFAULT_SOCIAL_DESCRIPTION}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </form>
+
             <WebsiteAnalyticsPanel
               key={`analytics-${site.id}`}
               endpointBase={analyticsEndpoint}
@@ -539,8 +835,6 @@ export default function SiteManagementWorkspace({
                 { key: 'messengerUrl', label: 'Link Messenger', placeholder: 'https://m.me/...' },
                 { key: 'tiktokUrl', label: 'Link TikTok', placeholder: 'https://tiktok.com/@...' },
                 { key: 'tiktokDisplay', label: 'Tên hiển thị TikTok', placeholder: '@ten_kenh' },
-                { key: 'socialTitle', label: 'Tiêu đề chia sẻ SEO (OG Title)', placeholder: site.name },
-                { key: 'socialDescription', label: 'Mô tả chia sẻ SEO', placeholder: 'Mua bán ô tô uy tín' },
               ].map((f) => (
                 <div key={f.key}>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">{f.label}</label>

@@ -48,6 +48,8 @@ export async function updateWebsiteSettings(req: Request, res: Response) {
       'messenger_url',
       'social_title',
       'social_description',
+      'social_image_url',
+      'favicon_url',
     ];
 
     const fields: string[] = [];

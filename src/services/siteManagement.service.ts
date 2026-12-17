@@ -116,8 +116,13 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
       messengerUrl: str('messenger_url', DEFAULT_SITE_SETTINGS.messengerUrl),
       tiktokUrl: str('tiktok_url', DEFAULT_SITE_SETTINGS.tiktokUrl),
       tiktokDisplay: str('tiktok_display', DEFAULT_SITE_SETTINGS.tiktokDisplay),
-      socialTitle: typeof s.social_title === 'string' ? s.social_title : 'VT AUTO — Xe cũ Hàn Quốc',
-      socialDescription: typeof s.social_description === 'string' ? s.social_description : 'Chuyên mua bán ô tô đã qua sử dụng uy tín tại Hàn Quốc',
+      socialTitle: typeof s.social_title === 'string' && s.social_title.trim() ? s.social_title : `${resolvedName} — Xe cũ tại Hàn Quốc`,
+      socialDescription:
+        typeof s.social_description === 'string' && s.social_description.trim()
+          ? s.social_description
+          : 'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.',
+      socialImageUrl: typeof s.social_image_url === 'string' ? s.social_image_url : '',
+      faviconUrl: typeof s.favicon_url === 'string' ? s.favicon_url : '',
     },
   }
 }
@@ -184,6 +189,8 @@ export async function saveSiteBrandingFields(
       messenger_url: String(mergedBranding.messengerUrl ?? ''),
       social_title: String(mergedBranding.socialTitle ?? ''),
       social_description: String(mergedBranding.socialDescription ?? ''),
+      social_image_url: String(mergedBranding.socialImageUrl ?? ''),
+      favicon_url: String(mergedBranding.faviconUrl ?? ''),
     }, { timeoutMs: 20000 })
 
     const nextName = typeof saved?.site_name === 'string' && saved.site_name.trim() ? saved.site_name : resolvedName
@@ -208,6 +215,8 @@ export async function saveSiteBrandingFields(
         messengerUrl: typeof saved?.messenger_url === 'string' ? saved.messenger_url : String(mergedBranding.messengerUrl ?? ''),
         socialTitle: typeof saved?.social_title === 'string' ? saved.social_title : String(mergedBranding.socialTitle ?? ''),
         socialDescription: typeof saved?.social_description === 'string' ? saved.social_description : String(mergedBranding.socialDescription ?? ''),
+        socialImageUrl: typeof saved?.social_image_url === 'string' ? saved.social_image_url : String(mergedBranding.socialImageUrl ?? ''),
+        faviconUrl: typeof saved?.favicon_url === 'string' ? saved.favicon_url : String(mergedBranding.faviconUrl ?? ''),
       },
     }
   }

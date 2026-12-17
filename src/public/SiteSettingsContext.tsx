@@ -88,18 +88,29 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           } catch { if (controller.signal.aborted) return }
           const field = (key: string, alt: string, fallback: string) => text(row[key] ?? row[alt]) || fallback
           const rawLogoHeight = Number(row.logo_height ?? row.logoHeight)
+          const siteName = field('site_name', 'siteName', SITE_CONFIG.name)
+          const resolvedTitle = field('social_title', 'socialTitle', `${siteName} — Xe cũ tại Hàn Quốc`)
+          const resolvedDesc = field(
+            'social_description',
+            'socialDescription',
+            'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.',
+          )
+          const resolvedLogo = webUrl(row.logo_url ?? row.logoUrl) || legacyLogo
+          const resolvedSocialImage = webUrl(row.social_image_url ?? row.socialImageUrl) || webUrl(row.logo_url ?? row.logoUrl)
+          const resolvedFavicon = webUrl(row.favicon_url ?? row.faviconUrl) || webUrl(row.logo_url ?? row.logoUrl)
+          document.title = resolvedTitle
           setBranding({
-            name: field('site_name', 'siteName', SITE_CONFIG.name),
+            name: siteName,
             tagline: SITE_CONFIG.tagline,
             slogan: field('slogan', 'slogan', SITE_CONFIG.slogan),
-            logoUrl: webUrl(row.logo_url ?? row.logoUrl) || legacyLogo,
+            logoUrl: resolvedLogo,
             logoHeight: Number.isFinite(rawLogoHeight) && rawLogoHeight >= 24 && rawLogoHeight <= 96 ? rawLogoHeight : undefined,
-            faviconUrl: webUrl(row.logo_url ?? row.logoUrl),
+            faviconUrl: resolvedFavicon,
             primaryColor: '',
             theme: DEFAULT_THEME,
-            socialTitle: field('social_title', 'socialTitle', ''),
-            socialDescription: field('social_description', 'socialDescription', ''),
-            socialImageUrl: '',
+            socialTitle: resolvedTitle,
+            socialDescription: resolvedDesc,
+            socialImageUrl: resolvedSocialImage,
             isPreview: isPrimaryPreview,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
@@ -134,13 +145,19 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         }
         const b = site.branding
         rawBrandingRef.current = { ...(b as Record<string, unknown>) }
-        setBranding(
-          brandingFromPayload(text(site.name), b, {
-            siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
-            isPreview,
-            carRequestEnabled: isPreview || (site.enabled === true && site.carRequestEnabled !== false),
-          }),
-        )
+        const resolvedBranding = brandingFromPayload(text(site.name), b, {
+          siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
+          isPreview,
+          carRequestEnabled: isPreview || (site.enabled === true && site.carRequestEnabled !== false),
+        })
+        document.title = resolvedBranding.socialTitle || `${resolvedBranding.name} — Xe cũ tại Hàn Quốc`
+        if (resolvedBranding.faviconUrl) {
+          const iconLink = document.createElement('link')
+          iconLink.rel = 'icon'
+          iconLink.href = resolvedBranding.faviconUrl
+          document.head.appendChild(iconLink)
+        }
+        setBranding(resolvedBranding)
         if (isPreview && window.parent !== window) {
           try {
             window.parent.postMessage({ type: 'vt:preview-ready' }, window.location.origin)
