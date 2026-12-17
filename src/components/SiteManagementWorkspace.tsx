@@ -121,10 +121,16 @@ export default function SiteManagementWorkspace({
   const [contactDirty, setContactDirty] = useState(false)
 
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const activeSiteIdRef = useRef(String(site.id))
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   const showAdminSettingsTab = mode === 'admin' && !isPrimaryVtAuto
 
   useEffect(() => {
+    activeSiteIdRef.current = String(site.id)
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+    setUploadingLogo(false)
     setBrandIdentity(brandIdentityFromSite(site))
     setContact(contactFromSite(site))
     setIdentityDirty(false)
@@ -133,10 +139,19 @@ export default function SiteManagementWorkspace({
     setIdentityError(null)
     setContactToast(null)
     setContactError(null)
+  }, [site.id])
+
+  useEffect(() => {
     if (section === 'settings' && !showAdminSettingsTab) {
       setSection('overview')
     }
-  }, [site.id, showAdminSettingsTab, section])
+  }, [section, showAdminSettingsTab])
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort()
+    }
+  }, [])
 
   useEffect(() => {
     onDirtyChange?.(identityDirty || contactDirty)
@@ -146,18 +161,39 @@ export default function SiteManagementWorkspace({
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
+
+    const targetSiteId = String(site.id)
+    uploadAbortRef.current?.abort()
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+
     setUploadingLogo(true)
     setIdentityError(null)
+    setIdentityToast(null)
     try {
-      const assetPath = await uploadSiteLogoToR2(mode, String(site.id), file)
-      setBrandIdentity((prev) => ({ ...prev, logoUrl: assetPath }))
+      const assetUrl = await uploadSiteLogoToR2(mode, targetSiteId, file, controller.signal)
+      if (activeSiteIdRef.current !== targetSiteId || controller.signal.aborted) {
+        return
+      }
+      setBrandIdentity((prev) => ({ ...prev, logoUrl: assetUrl }))
       setIdentityDirty(true)
       setIdentityToast('Đã tải logo lên R2 — bấm "Lưu nhận diện" để xuất bản.')
       setTimeout(() => setIdentityToast(null), 4000)
     } catch (err) {
+      if ((err as { errorCode?: string })?.errorCode === 'aborted' || controller.signal.aborted) {
+        return
+      }
+      if (activeSiteIdRef.current !== targetSiteId) {
+        return
+      }
       setIdentityError(err instanceof Error ? err.message : 'Tải logo thất bại.')
     } finally {
-      setUploadingLogo(false)
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null
+      }
+      if (activeSiteIdRef.current === targetSiteId) {
+        setUploadingLogo(false)
+      }
     }
   }
 
@@ -170,6 +206,7 @@ export default function SiteManagementWorkspace({
 
   const handleSaveBrandIdentity = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (uploadingLogo) return
     setSavingIdentity(true)
     setIdentityError(null)
     setIdentityToast(null)
@@ -325,12 +362,12 @@ export default function SiteManagementWorkspace({
                 </div>
                 <button
                   type="submit"
-                  disabled={savingIdentity}
+                  disabled={savingIdentity || uploadingLogo}
                   className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50"
                   style={{ backgroundColor: themePrimary }}
                 >
                   {savingIdentity ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                  <span>{savingIdentity ? 'Đang lưu...' : 'Lưu nhận diện'}</span>
+                  <span>{uploadingLogo ? 'Đang tải logo...' : savingIdentity ? 'Đang lưu...' : 'Lưu nhận diện'}</span>
                 </button>
               </div>
 

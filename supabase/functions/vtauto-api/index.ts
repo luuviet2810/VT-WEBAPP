@@ -6335,15 +6335,22 @@ async function updateWebsiteSettings(req, res) {
   try {
     const patch = req.body;
     const allowedKeys = [
+      "site_name",
+      "slogan",
+      "logo_url",
+      "logo_height",
       "office_address_1",
       "office_address_2",
       "phone_display",
       "phone_raw",
       "kakao_url",
+      "zalo_url",
       "tiktok_url",
       "tiktok_display",
       "facebook_url",
-      "messenger_url"
+      "messenger_url",
+      "social_title",
+      "social_description"
     ];
     const fields = [];
     const values = [];

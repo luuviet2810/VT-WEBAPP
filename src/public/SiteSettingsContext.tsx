@@ -87,9 +87,19 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             if (response.ok && result?.ok && result.data) row = result.data
           } catch { if (controller.signal.aborted) return }
           const field = (key: string, alt: string, fallback: string) => text(row[key] ?? row[alt]) || fallback
+          const rawLogoHeight = Number(row.logo_height ?? row.logoHeight)
           setBranding({
-            name: SITE_CONFIG.name, tagline: SITE_CONFIG.tagline, slogan: SITE_CONFIG.slogan, logoUrl: legacyLogo,
-            faviconUrl: '', primaryColor: '', theme: DEFAULT_THEME, socialTitle: '', socialDescription: '', socialImageUrl: '',
+            name: field('site_name', 'siteName', SITE_CONFIG.name),
+            tagline: SITE_CONFIG.tagline,
+            slogan: field('slogan', 'slogan', SITE_CONFIG.slogan),
+            logoUrl: webUrl(row.logo_url ?? row.logoUrl) || legacyLogo,
+            logoHeight: Number.isFinite(rawLogoHeight) && rawLogoHeight >= 24 && rawLogoHeight <= 96 ? rawLogoHeight : undefined,
+            faviconUrl: webUrl(row.logo_url ?? row.logoUrl),
+            primaryColor: '',
+            theme: DEFAULT_THEME,
+            socialTitle: field('social_title', 'socialTitle', ''),
+            socialDescription: field('social_description', 'socialDescription', ''),
+            socialImageUrl: '',
             isPreview: isPrimaryPreview,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),
