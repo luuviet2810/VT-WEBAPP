@@ -9,6 +9,69 @@ export interface ManagedSiteSummary extends WhiteLabelSite {
 const ALLOWED_LOGO_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const MAX_LOGO_BYTES = 2 * 1024 * 1024
 
+function logoErrorMessage(err: unknown, stage: string): string {
+  const apiErr = err as { statusCode?: number; errorCode?: string; details?: { message?: string }; message?: string }
+  if (apiErr?.statusCode === 401 || apiErr?.statusCode === 403 || apiErr?.errorCode === 'unauthorized') {
+    return 'Phiên đăng nhập không còn hiệu lực hoặc không có quyền tải logo. Vui lòng đăng nhập lại.'
+  }
+  if (apiErr?.statusCode === 400) {
+    return apiErr.details?.message || apiErr.message || `${stage} bị từ chối: dữ liệu ảnh hoặc siteId không hợp lệ.`
+  }
+  if (apiErr?.statusCode === 404) return `${stage} thất bại: không tìm thấy website hoặc tệp ảnh.`
+  if (apiErr?.statusCode === 413) return `${stage} thất bại: ảnh vượt quá giới hạn 2 MB.`
+  return apiErr?.message || `${stage} thất bại. Vui lòng thử lại.`
+}
+
+async function optimizeLogoFile(file: File): Promise<File> {
+  const extensionType = /\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.webp$/i.test(file.name) ? 'image/webp' : /\.png$/i.test(file.name) ? 'image/png' : ''
+  const declaredType = file.type || extensionType
+  if (!ALLOWED_LOGO_MIME_TYPES.has(declaredType)) {
+    throw new Error('Không nhận diện được ảnh. Chỉ hỗ trợ PNG, JPEG hoặc WebP.')
+  }
+  if (file.size <= MAX_LOGO_BYTES && file.type === declaredType) return file
+
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image', premultiplyAlpha: 'none' })
+  } catch {
+    throw new Error('File không phải ảnh PNG, JPEG hoặc WebP hợp lệ hoặc đã bị hỏng.')
+  }
+
+  try {
+    const maxDimension = 2400
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+    let width = Math.max(1, Math.round(bitmap.width * scale))
+    let height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Trình duyệt không hỗ trợ xử lý ảnh logo.')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      canvas.width = width
+      canvas.height = height
+      ctx.clearRect(0, 0, width, height)
+      ctx.drawImage(bitmap, 0, 0, width, height)
+      const preferredType = declaredType === 'image/jpeg' ? 'image/jpeg' : 'image/png'
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, preferredType, preferredType === 'image/jpeg' ? 0.86 : undefined))
+      if (blob && blob.size <= MAX_LOGO_BYTES) {
+        return new File([blob], file.name.replace(/\.[^.]+$/, preferredType === 'image/jpeg' ? '.jpg' : '.png'), { type: preferredType, lastModified: Date.now() })
+      }
+      // PNG keeps transparency; if it is still too large, WebP also preserves alpha and compresses better.
+      const webp = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86))
+      if (webp && webp.size <= MAX_LOGO_BYTES) {
+        return new File([webp], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp', lastModified: Date.now() })
+      }
+      width = Math.max(320, Math.round(width * 0.78))
+      height = Math.max(320, Math.round(height * 0.78))
+    }
+  } finally {
+    bitmap.close()
+  }
+  throw new Error('Không thể tối ưu logo xuống dưới 2 MB mà vẫn giữ chất lượng ảnh.')
+}
+
 function resolveAssetUrl(pathOrUrl: string): string {
   const trimmed = (pathOrUrl || '').trim()
   if (!trimmed) return ''
@@ -191,11 +254,9 @@ export async function uploadSiteLogoToR2(
   file: File,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (!ALLOWED_LOGO_MIME_TYPES.has(file.type)) {
-    throw new Error('Chỉ hỗ trợ ảnh định dạng PNG, JPEG hoặc WebP.')
-  }
-  if (!file.size || file.size > MAX_LOGO_BYTES) {
-    throw new Error('Dung lượng ảnh tối đa là 2 MB.')
+  const preparedFile = await optimizeLogoFile(file)
+  if (!preparedFile.size || preparedFile.size > MAX_LOGO_BYTES) {
+    throw new Error('Dung lượng ảnh sau tối ưu vẫn vượt quá 2 MB.')
   }
 
   const isNumericSiteId = /^[1-9]\d{0,17}$/.test(String(siteId))
@@ -214,25 +275,39 @@ export async function uploadSiteLogoToR2(
 
   const presignPayload =
     mode === 'partner'
-      ? { fileName: file.name || 'logo.png', fileSize: file.size, mimeType: file.type }
-      : { siteId: isNumericSiteId ? String(siteId) : null, fileName: file.name || 'logo.png', fileSize: file.size, mimeType: file.type }
+      ? { fileName: preparedFile.name || 'logo.png', fileSize: preparedFile.size, mimeType: preparedFile.type }
+      : { siteId: isNumericSiteId ? String(siteId) : null, fileName: preparedFile.name || 'logo.png', fileSize: preparedFile.size, mimeType: preparedFile.type }
 
-  const presign = await apiPost<{ uploadUrl: string; key: string; path?: string }>(
-    presignUrl,
-    presignPayload,
-    { signal, timeoutMs: 15000 },
-  )
+  let presign: { uploadUrl: string; key: string; path?: string }
+  try {
+    presign = await apiPost<{ uploadUrl: string; key: string; path?: string }>(
+      presignUrl,
+      presignPayload,
+      { signal, timeoutMs: 15000 },
+    )
+  } catch (err) {
+    throw new Error(logoErrorMessage(err, 'Yêu cầu cấp URL tải logo'))
+  }
   if (!presign?.uploadUrl || !presign?.key) {
-    throw new Error('Máy chủ không trả về URL tải ảnh lên R2.')
+    throw new Error('Yêu cầu cấp URL tải logo thất bại: máy chủ không trả về presigned URL.')
   }
 
-  await directPutToPresignedR2(presign.uploadUrl, file, signal ?? new AbortController().signal, 25000)
+  try {
+    await directPutToPresignedR2(presign.uploadUrl, preparedFile, signal ?? new AbortController().signal, 25000)
+  } catch (err) {
+    throw new Error(`Tải logo lên R2 thất bại: ${err instanceof Error ? err.message : 'R2 không chấp nhận tệp.'}`)
+  }
 
-  const confirmed = await apiPost<{ verified?: boolean; path?: string; assetPath?: string }>(
-    confirmUrl,
-    { key: presign.key },
-    { signal, timeoutMs: 15000 },
-  )
+  let confirmed: { verified?: boolean; path?: string; assetPath?: string }
+  try {
+    confirmed = await apiPost<{ verified?: boolean; path?: string; assetPath?: string }>(
+      confirmUrl,
+      { key: presign.key },
+      { signal, timeoutMs: 15000 },
+    )
+  } catch (err) {
+    throw new Error(logoErrorMessage(err, 'Xác nhận logo'))
+  }
 
   const rawPath = confirmed?.path || confirmed?.assetPath || presign.path || ''
   if (!rawPath) {
