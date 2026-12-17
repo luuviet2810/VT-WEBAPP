@@ -10,6 +10,7 @@ let cachedTemplate = null
 function getHtmlTemplate() {
   if (cachedTemplate) return cachedTemplate
   const candidates = [
+    path.join(process.cwd(), 'dist', '_app.html'),
     path.join(process.cwd(), 'dist', 'index.html'),
     path.join(process.cwd(), 'index.html'),
   ]
