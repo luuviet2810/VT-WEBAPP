@@ -68,6 +68,19 @@ const defaultSettings: Settings = {
 }
 
 export const STORE_CACHE_KEY = 'vtauto_store_cache_v2';
+
+// Serialize rule evaluation per vehicle. CheckSheet autosave, task completion and
+// drag/drop can otherwise observe the same stale task list and create duplicates.
+const taskGenerationQueues = new Map<string, Promise<void>>()
+
+function enqueueTaskGeneration(vehicleId: string, work: () => Promise<void>): Promise<void> {
+  const previous = taskGenerationQueues.get(vehicleId) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(work)
+  taskGenerationQueues.set(vehicleId, next)
+  return next.finally(() => {
+    if (taskGenerationQueues.get(vehicleId) === next) taskGenerationQueues.delete(vehicleId)
+  })
+}
 // R2 presigned download URLs expire after 15 minutes (900s); expire cache at 12 minutes
 // so stale signed URLs are never hydrated from localStorage as permanent URLs.
 export const STORE_CACHE_TTL_MS = 12 * 60 * 1000;
@@ -755,7 +768,7 @@ export const useStore = create<StoreState>()(
                 ? get().vehicles.find((v) => v.id === updatedSheet.vehicleId)
                 : undefined
               if (updatedSheet && vehicleForRules) {
-                get().generateTasksFromSheet(updatedSheet, vehicleForRules.plate)
+                await get().generateTasksFromSheet(updatedSheet, vehicleForRules.plate)
               }
             } catch (err) {
               console.error('\uD83D\uDD34 [STORE] Failed to auto-sync check sheet:', err)
@@ -901,6 +914,8 @@ export const useStore = create<StoreState>()(
     },
 
     generateTasksFromSheet: async (sheet, vehiclePlate) => {
+      if (!sheet.vehicleId) return
+      return enqueueTaskGeneration(sheet.vehicleId, async () => {
       const generated = generateTasks(sheet, vehiclePlate)
       const stateBefore = get()
       const vehicleId = sheet.vehicleId
@@ -1028,6 +1043,7 @@ export const useStore = create<StoreState>()(
           }
         }
       }
+      })
     },
 
     updateEmployee: async (id, patch) => {
@@ -1148,9 +1164,6 @@ export const useStore = create<StoreState>()(
     },
 
     updateCheckSheet: async (id, patch) => {
-      console.log('[CHK TRACE] store.updateCheckSheet called — id:', id, 'patch keys:', Object.keys(patch))
-      const existing = get().checkSheets.find((c) => c.id === id)
-      console.log('[CHK TRACE] existing sheet in store:', existing ? 'FOUND (id=' + existing.id + ')' : 'NOT FOUND')
       const prev = get().checkSheets.find((c) => c.id === id)
       set((s) => ({
         checkSheets: s.checkSheets.map((c) => (c.id === id ? { ...c, ...patch } : c)),

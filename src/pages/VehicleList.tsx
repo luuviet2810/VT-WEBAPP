@@ -31,17 +31,7 @@ const FUEL_LABELS: Record<FuelLevel, string> = {
   full: 'Đầy',
 }
 
-// ===== TEMP RENDER INSTRUMENTATION [PERF] — remove after measuring =====
-// Flip this to true to render cards WITHOUT images and compare FPS/jank.
 const DEV_DISABLE_IMAGES = false
-let gVlRender = 0
-let gLastScrollAt = 0
-const gCardRenders = new Map<string, number>()
-const gRenderTimings: number[] = []
-if (typeof window !== 'undefined') {
-  console.log('[PERF] VehicleList module loaded — scroll listener attached')
-  window.addEventListener('scroll', () => { gLastScrollAt = performance.now() }, { passive: true })
-}
 
 // Track failed/expired image URLs by exact URL string (NOT by vehicle.id), so
 // when a fresh Signed URL is received, retry state automatically resets for the
@@ -153,15 +143,6 @@ const VehicleCard = memo(function VehicleCard({
       handleCoverFailure()
     }
   }, [v.id, coverSrc])
-
-  // [PERF] card render counter
-  if (DEV_DISABLE_IMAGES) {
-    gCardRenders.set(v.id, (gCardRenders.get(v.id) || 0) + 1)
-    const cardSeq = gCardRenders.get(v.id)!
-    if (cardSeq <= 5) {
-      console.log(`[PERF] Card render ${v.plate} #${cardSeq} (list render #${gVlRender})`)
-    }
-  }
 
   return (
     <Link key={v.id} to={`/xe/${v.id}`} className="card group overflow-hidden transition-transform hover:-translate-y-0.5 text-sm">
@@ -473,49 +454,6 @@ export default function VehicleList() {
   const handleNoteClick = useCallback((id: string) => setNotePreviewVehicleId(id), [])
 
   // Build group for TaskDrawer
-  // [PERF] render counter + reason tracker
-  gVlRender++
-  const renderStart = performance.now()
-  const prev = useRef<Record<string, unknown>>({})
-  const reasons: string[] = []
-  const check = (label: string, val: unknown) => {
-    if (gVlRender === 1) { prev.current[label] = val; return }
-    if (prev.current[label] !== val) {
-      reasons.push(label)
-      prev.current[label] = val
-    }
-  }
-  check('vehicles.len', vehicles.length)
-  check('positions.len', positions.length)
-  check('employees.len', employees.length)
-  check('checkSheets.len', useStore.getState().checkSheets.length)
-  check('tasks.len', tasks.length)
-  check('filters', filters)
-  check('previewSheet', previewSheet ? previewSheet?.id : null)
-  check('previewType', previewType)
-
-  if (gVlRender <= 100) {
-    const nowMs = performance.now()
-    const reasonLog = reasons.length ? reasons : (gVlRender === 1 ? '(initial mount)' : '(PARENT re-render — no local state changed)')
-    console.log(`[PERF] VehicleList render #${gVlRender}`, {
-      totalVehicles: vehicles.length,
-      shown: filtered.length,
-      withImage: filtered.filter((v) => v.images[0]).length,
-      msSinceLastScroll: gLastScrollAt ? Math.round(nowMs - gLastScrollAt) : null,
-      reasons: reasonLog,
-      DEV_DISABLE_IMAGES,
-    })
-  }
-
-  // [PERF] measure render-to-commit duration
-  useEffect(() => {
-    const elapsed = performance.now() - renderStart
-    gRenderTimings.push(elapsed)
-    if (gVlRender <= 100) {
-      console.log(`[PERF] VehicleList render #${gVlRender} commit duration: ${elapsed.toFixed(1)}ms`)
-    }
-  })
-
   return (
     <div>
       {/* Header */}
@@ -540,13 +478,6 @@ export default function VehicleList() {
       ) : (
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5" style={{ contentVisibility: 'auto' }}>
           {filtered.map((v) => {
-            // [PERF] per-card render counter
-            gCardRenders.set(v.id, (gCardRenders.get(v.id) || 0) + 1)
-            const cardSeq = gCardRenders.get(v.id)!
-            if (cardSeq <= 5) {
-              console.log(`[PERF] Card render ${v.plate} #${cardSeq} (list render #${gVlRender})`)
-            }
-
             const positionName = v.positionId ? positionMap.get(v.positionId) ?? null : null
             const taskStat = taskStatsByVehicle.get(v.id) || { pendingCount: 0, highPriorityPending: false }
             const hasIn = checkSheetsByVehicle.inMap.has(v.id)
