@@ -1,4 +1,5 @@
 import { apiPost, apiDelete } from './api.client'
+import { prepareImageForUpload } from '../utils/imageResize'
 
 // ====== TYPES ======
 
@@ -62,15 +63,29 @@ export async function getPresignedUpload(params: {
 export async function putDirectToR2(
   uploadUrl: string,
   file: File | Blob,
-  mimeType: string
+  mimeType: string,
+  timeoutMs = 60000
 ): Promise<void> {
-  const res = await fetch(uploadUrl, {
-    method: 'PUT',
-    headers: {
-      'Content-Type': mimeType,
-    },
-    body: file,
-  })
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(new Error('upload_timeout')), timeoutMs)
+  let res: Response
+  try {
+    res = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': mimeType,
+      },
+      body: file,
+      signal: ac.signal,
+    })
+  } catch (err: any) {
+    if (ac.signal.aborted) {
+      throw new Error('Tải ảnh lên Cloudflare R2 bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.')
+    }
+    throw new Error(`Không thể kết nối Cloudflare R2: ${err?.message || 'Lỗi mạng'}`)
+  } finally {
+    clearTimeout(timer)
+  }
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '')
@@ -132,10 +147,11 @@ export async function uploadThumbnailToR2(
   try {
     const isUuid = vehicleId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vehicleId)
     const safeVehicleId = isUuid ? vehicleId : undefined
+    const baseName = (fileName || 'thumb').replace(/\.[^.]+$/, '') + '.jpg'
 
     const presigned = await getPresignedUpload({
       bucketType: 'images',
-      fileName: 'thumb_' + fileName,
+      fileName: 'thumb_' + baseName,
       fileSize: thumbBlob.size,
       mimeType: 'image/jpeg',
       vehicleId: safeVehicleId,
@@ -161,9 +177,11 @@ export async function uploadVehicleImage(
     thumbnail?: string | null
   }
 ): Promise<UploadResult> {
-  // Validate file size (10 MB max)
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error(`Dung lượng ảnh (${(file.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 10 MB`)
+  const documentMode = options?.category === 'song_nung' || options?.category === 'documents'
+  const preparedFile = await prepareImageForUpload(file, { documentMode })
+
+  if (preparedFile.size > 10 * 1024 * 1024) {
+    throw new Error(`Dung lượng ảnh (${(preparedFile.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 10 MB`)
   }
 
   const isUuid = vehicleId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vehicleId)
@@ -172,16 +190,16 @@ export async function uploadVehicleImage(
   // 1. Get presigned upload URL
   const presigned = await getPresignedUpload({
     bucketType: 'images',
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type || 'image/jpeg',
+    fileName: preparedFile.name,
+    fileSize: preparedFile.size,
+    mimeType: preparedFile.type || 'image/jpeg',
     vehicleId: safeVehicleId,
   })
 
   // 2. Upload binary directly to Cloudflare R2
-  await putDirectToR2(presigned.url, file, presigned.mimeType)
+  await putDirectToR2(presigned.url, preparedFile, presigned.mimeType)
 
-  // 3. Confirm upload & persist metadata in Neon
+  // 3. Confirm upload & persist metadata in Postgres
   if (safeVehicleId) {
     try {
       const confirmed = await confirmUpload({
@@ -205,11 +223,17 @@ export async function uploadVehicleImage(
         mimeType: confirmed.mimeType,
       }
     } catch (confirmErr) {
-      // Rollback: delete orphaned R2 object if database confirm fails
+      // Rollback: delete orphaned R2 objects (both original & thumbnail) if database confirm fails
       apiDelete('/api/storage/file', {
         body: JSON.stringify({ bucketType: 'images', key: presigned.key }),
         headers: { 'Content-Type': 'application/json' },
       }).catch(() => {})
+      if (options?.thumbnail) {
+        apiDelete('/api/storage/file', {
+          body: JSON.stringify({ bucketType: 'images', key: options.thumbnail }),
+          headers: { 'Content-Type': 'application/json' },
+        }).catch(() => {})
+      }
       throw confirmErr
     }
   }
@@ -221,8 +245,8 @@ export async function uploadVehicleImage(
     downloadUrl,
     key: presigned.key,
     bucket: 'vehicle-images',
-    sizeBytes: file.size,
-    mimeType: file.type,
+    sizeBytes: preparedFile.size,
+    mimeType: preparedFile.type,
   }
 }
 
@@ -282,27 +306,36 @@ export async function uploadVehicleDocument(
   label?: string,
   sortOrder = 0
 ): Promise<UploadResult> {
+  const isImageDoc =
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|heic|heif)$/i.test(file.name)
+  const preparedFile = isImageDoc
+    ? await prepareImageForUpload(file, { documentMode: true })
+    : file
+
   // Validate file size (25 MB max)
-  if (file.size > 25 * 1024 * 1024) {
-    throw new Error(`Dung lượng tài liệu (${(file.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 25 MB`)
+  if (preparedFile.size > 25 * 1024 * 1024) {
+    throw new Error(`Dung lượng tài liệu (${(preparedFile.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 25 MB`)
   }
 
   const isUuid = vehicleId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(vehicleId)
   const safeVehicleId = isUuid ? vehicleId : undefined
 
-  const mimeType = file.type || (file.name.endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream')
+  const mimeType =
+    preparedFile.type ||
+    (preparedFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream')
 
   // 1. Get presigned upload URL
   const presigned = await getPresignedUpload({
     bucketType: 'documents',
-    fileName: file.name,
-    fileSize: file.size,
+    fileName: preparedFile.name,
+    fileSize: preparedFile.size,
     mimeType,
     vehicleId: safeVehicleId,
   })
 
   // 2. Direct PUT to R2
-  await putDirectToR2(presigned.url, file, presigned.mimeType)
+  await putDirectToR2(presigned.url, preparedFile, presigned.mimeType)
 
   // 3. Confirm upload & persist metadata
   if (safeVehicleId) {
@@ -311,7 +344,7 @@ export async function uploadVehicleDocument(
         bucketType: 'documents',
         key: presigned.key,
         vehicleId: safeVehicleId,
-        label: label || file.name,
+        label: label || preparedFile.name,
         sortOrder,
       })
 
@@ -342,8 +375,8 @@ export async function uploadVehicleDocument(
     downloadUrl,
     key: presigned.key,
     bucket: 'vehicle-documents',
-    sizeBytes: file.size,
-    mimeType: file.type,
+    sizeBytes: preparedFile.size,
+    mimeType: preparedFile.type,
   }
 }
 
@@ -388,24 +421,26 @@ export async function uploadExteriorPhoto(
   file: File,
   checksheetId?: string
 ): Promise<UploadResult> {
+  const preparedFile = await prepareImageForUpload(file, { documentMode: false })
+
   // Validate file size (10 MB max)
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error(`Dung lượng ảnh (${(file.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 10 MB`)
+  if (preparedFile.size > 10 * 1024 * 1024) {
+    throw new Error(`Dung lượng ảnh (${(preparedFile.size / (1024 * 1024)).toFixed(2)} MB) vượt quá giới hạn tối đa 10 MB`)
   }
 
   // 1. Get presigned upload URL
   const presigned = await getPresignedUpload({
     bucketType: 'photos',
-    fileName: file.name,
-    fileSize: file.size,
-    mimeType: file.type || 'image/jpeg',
+    fileName: preparedFile.name,
+    fileSize: preparedFile.size,
+    mimeType: preparedFile.type || 'image/jpeg',
     vehicleId,
     checksheetId,
     spotKey,
   })
 
   // 2. Direct PUT to R2
-  await putDirectToR2(presigned.url, file, presigned.mimeType)
+  await putDirectToR2(presigned.url, preparedFile, presigned.mimeType)
 
   // 3. Confirm upload & merge into checksheet
   if (checksheetId) {

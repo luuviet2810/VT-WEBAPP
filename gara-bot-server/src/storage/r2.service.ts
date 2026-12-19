@@ -43,6 +43,9 @@ export const ALLOWED_DOC_MIME_TYPES = [
   'application/pdf',
   'image/jpeg',
   'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ] as const;
@@ -135,12 +138,15 @@ export function validateFileConstraints(
     return { valid: false, error: `Phần mở rộng file (.${ext}) bị cấm vì lý do bảo mật` };
   }
 
+  const normalizedMimeRaw = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const normalizedMime = normalizedMimeRaw === 'image/jpg' ? 'image/jpeg' : normalizedMimeRaw;
+
   // Validate per bucket type
   if (bucketType === 'images' || bucketType === 'photos') {
-    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType as any)) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(normalizedMime as any)) {
       return {
         valid: false,
-        error: `MIME type "${mimeType}" không được hỗ trợ cho ảnh. Định dạng cho phép: ${ALLOWED_IMAGE_MIME_TYPES.join(', ')}`,
+        error: `MIME type "${normalizedMime}" không được hỗ trợ cho ảnh. Định dạng cho phép: ${ALLOWED_IMAGE_MIME_TYPES.join(', ')}`,
       };
     }
     if (fileSize > MAX_IMAGE_SIZE_BYTES) {
@@ -150,10 +156,10 @@ export function validateFileConstraints(
       };
     }
   } else if (bucketType === 'documents') {
-    if (!ALLOWED_DOC_MIME_TYPES.includes(mimeType as any)) {
+    if (!ALLOWED_DOC_MIME_TYPES.includes(normalizedMime as any)) {
       return {
         valid: false,
-        error: `MIME type "${mimeType}" không được hỗ trợ cho tài liệu. Định dạng cho phép: ${ALLOWED_DOC_MIME_TYPES.join(', ')}`,
+        error: `MIME type "${normalizedMime}" không được hỗ trợ cho tài liệu. Định dạng cho phép: ${ALLOWED_DOC_MIME_TYPES.join(', ')}`,
       };
     }
     if (fileSize > MAX_DOC_SIZE_BYTES) {
@@ -165,11 +171,11 @@ export function validateFileConstraints(
   }
 
   // Check extension matches MIME type
-  const allowedExtensions = MIME_EXTENSION_MAP[mimeType];
+  const allowedExtensions = MIME_EXTENSION_MAP[normalizedMime];
   if (allowedExtensions && !allowedExtensions.includes(ext)) {
     return {
       valid: false,
-      error: `Phần mở rộng (.${ext}) không khớp với MIME type "${mimeType}" (chấp nhận: .${allowedExtensions.join(', .')})`,
+      error: `Phần mở rộng (.${ext}) không khớp với MIME type "${normalizedMime}" (chấp nhận: .${allowedExtensions.join(', .')})`,
     };
   }
 

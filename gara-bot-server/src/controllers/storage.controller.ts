@@ -212,6 +212,23 @@ export async function confirmUpload(req: Request, res: Response) {
         });
       }
 
+      // Idempotency guard: prevent duplicate DB rows when mobile clients retry confirm-upload
+      const existingRes = await query(
+        'SELECT * FROM vehicle_images WHERE vehicle_id = $1 AND path = $2 LIMIT 1',
+        [vehicleId, key]
+      );
+      if (existingRes.rows.length > 0) {
+        const mappedExisting = mapImageRow(existingRes.rows[0]);
+        return res.status(200).json({
+          ok: true,
+          message: 'Ảnh đã được xác nhận trước đó',
+          data: {
+            ...mappedExisting,
+            downloadUrl: downloadInfo.url,
+          },
+        });
+      }
+
       const insertRes = await query(
         `INSERT INTO vehicle_images (
           vehicle_id, path, bucket, url, thumbnail, size_bytes, mime_type,
@@ -264,6 +281,23 @@ export async function confirmUpload(req: Request, res: Response) {
           ok: false,
           error: 'vehicle_not_found',
           message: 'Không tìm thấy xe với ID cung cấp',
+        });
+      }
+
+      // Idempotency guard: prevent duplicate document rows on retry
+      const existingDocRes = await query(
+        'SELECT * FROM vehicle_documents WHERE vehicle_id = $1 AND path = $2 LIMIT 1',
+        [vehicleId, key]
+      );
+      if (existingDocRes.rows.length > 0) {
+        const mappedExisting = mapDocRow(existingDocRes.rows[0]);
+        return res.status(200).json({
+          ok: true,
+          message: 'Tài liệu đã được xác nhận trước đó',
+          data: {
+            ...mappedExisting,
+            downloadUrl: downloadInfo.url,
+          },
         });
       }
 

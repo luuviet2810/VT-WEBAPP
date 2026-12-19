@@ -1,4 +1,4 @@
-import { GripVertical, ImagePlus, Star, Trash2, Upload } from 'lucide-react'
+import { Camera, GripVertical, ImagePlus, Loader2, Star, Trash2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import clsx from 'clsx'
 import { EmptyState } from './ui'
@@ -26,22 +26,28 @@ export default function PhotoUploader({
   rightContent?: React.ReactNode
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const cameraInputRef = useRef<HTMLInputElement>(null)
+  const uploadingRef = useRef(false)
   const [dragIdx, setDragIdx] = useState<number | null>(null)
   const [overIdx, setOverIdx] = useState<number | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
 
-  async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0 || uploading) return
+  async function handleFiles(fileArray: File[]) {
+    if (fileArray.length === 0 || uploadingRef.current) return
     const remaining = MAX_IMAGES - images.length
     if (remaining <= 0) return
-    const selected = Array.from(files).slice(0, remaining)
+    const selected = fileArray.slice(0, remaining)
 
+    uploadingRef.current = true
     setUploadError(null)
     setUploading(true)
+    setUploadProgress({ completed: 0, total: selected.length })
     const uploaded: string[] = []
     try {
-      for (const file of selected) {
+      for (let i = 0; i < selected.length; i++) {
+        const file = selected[i]
         // Create and upload thumbnail directly to R2 (600px, 75% quality) without separate DB record
         let thumbKey: string | null = null
         try {
@@ -62,13 +68,19 @@ export default function PhotoUploader({
         if (thumbKey) {
           setThumbnailForUrl(result.url, result.downloadUrl || result.url)
         }
+        setUploadProgress({ completed: i + 1, total: selected.length })
       }
       onChange([...images, ...uploaded])
-    } catch (err) {
+    } catch (err: any) {
       console.error('🔴 [PhotoUploader] Upload failed:', err)
-      setUploadError('Tải ảnh lên thất bại.')
+      if (uploaded.length > 0) {
+        onChange([...images, ...uploaded])
+      }
+      setUploadError(err?.message || 'Tải ảnh lên thất bại.')
     } finally {
+      uploadingRef.current = false
       setUploading(false)
+      setUploadProgress(null)
     }
   }
 
@@ -97,19 +109,42 @@ export default function PhotoUploader({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         multiple={multiple}
         className="hidden"
         onChange={(e) => {
-          handleFiles(e.target.files)
+          const picked = Array.from(e.target.files || [])
           e.target.value = ''
+          void handleFiles(picked)
         }}
       />
-      <div className="flex items-center justify-between gap-3">
-        <button type="button" onClick={() => inputRef.current?.click()} className="btn-primary" disabled={uploading || images.length >= MAX_IMAGES}>
-          <ImagePlus size={16} />
-          {uploading ? 'Đang tải...' : label}
-        </button>
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const picked = Array.from(e.target.files || [])
+          e.target.value = ''
+          void handleFiles(picked)
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => inputRef.current?.click()} className="btn-primary" disabled={uploading || images.length >= MAX_IMAGES}>
+            {uploading ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
+            {uploading && uploadProgress
+              ? `Đang tải (${uploadProgress.completed}/${uploadProgress.total})...`
+              : uploading
+                ? 'Đang tải...'
+                : label}
+          </button>
+          <button type="button" onClick={() => cameraInputRef.current?.click()} className="btn-secondary inline-flex items-center gap-1.5 sm:hidden" disabled={uploading || images.length >= MAX_IMAGES}>
+            <Camera size={16} />
+            Chụp ảnh
+          </button>
+        </div>
         {rightContent || (
           <span className="text-xs text-slate-400">
             {images.length}/{MAX_IMAGES} ảnh • Kéo thả để sắp xếp
@@ -167,7 +202,7 @@ export default function PhotoUploader({
                   </span>
                 )}
               </div>
-              <div className="absolute inset-x-1 bottom-1 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+              <div className="absolute inset-x-1 bottom-1 flex gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
                 {idx !== 0 && (
                   <button
                     type="button"

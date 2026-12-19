@@ -347,6 +347,9 @@ var ALLOWED_DOC_MIME_TYPES = [
   "application/pdf",
   "image/jpeg",
   "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ];
@@ -436,11 +439,13 @@ function validateFileConstraints(bucketType, fileName, fileSize, mimeType) {
   if (DANGEROUS_EXTENSIONS.has(ext)) {
     return { valid: false, error: `Ph\u1EA7n m\u1EDF r\u1ED9ng file (.${ext}) b\u1ECB c\u1EA5m v\xEC l\xFD do b\u1EA3o m\u1EADt` };
   }
+  const normalizedMimeRaw = (mimeType || "").split(";")[0].trim().toLowerCase();
+  const normalizedMime = normalizedMimeRaw === "image/jpg" ? "image/jpeg" : normalizedMimeRaw;
   if (bucketType === "images" || bucketType === "photos") {
-    if (!ALLOWED_IMAGE_MIME_TYPES.includes(mimeType)) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.includes(normalizedMime)) {
       return {
         valid: false,
-        error: `MIME type "${mimeType}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho \u1EA3nh. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_IMAGE_MIME_TYPES.join(", ")}`
+        error: `MIME type "${normalizedMime}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho \u1EA3nh. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_IMAGE_MIME_TYPES.join(", ")}`
       };
     }
     if (fileSize > MAX_IMAGE_SIZE_BYTES) {
@@ -450,10 +455,10 @@ function validateFileConstraints(bucketType, fileName, fileSize, mimeType) {
       };
     }
   } else if (bucketType === "documents") {
-    if (!ALLOWED_DOC_MIME_TYPES.includes(mimeType)) {
+    if (!ALLOWED_DOC_MIME_TYPES.includes(normalizedMime)) {
       return {
         valid: false,
-        error: `MIME type "${mimeType}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho t\xE0i li\u1EC7u. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_DOC_MIME_TYPES.join(", ")}`
+        error: `MIME type "${normalizedMime}" kh\xF4ng \u0111\u01B0\u1EE3c h\u1ED7 tr\u1EE3 cho t\xE0i li\u1EC7u. \u0110\u1ECBnh d\u1EA1ng cho ph\xE9p: ${ALLOWED_DOC_MIME_TYPES.join(", ")}`
       };
     }
     if (fileSize > MAX_DOC_SIZE_BYTES) {
@@ -463,11 +468,11 @@ function validateFileConstraints(bucketType, fileName, fileSize, mimeType) {
       };
     }
   }
-  const allowedExtensions = MIME_EXTENSION_MAP[mimeType];
+  const allowedExtensions = MIME_EXTENSION_MAP[normalizedMime];
   if (allowedExtensions && !allowedExtensions.includes(ext)) {
     return {
       valid: false,
-      error: `Ph\u1EA7n m\u1EDF r\u1ED9ng (.${ext}) kh\xF4ng kh\u1EDBp v\u1EDBi MIME type "${mimeType}" (ch\u1EA5p nh\u1EADn: .${allowedExtensions.join(", .")})`
+      error: `Ph\u1EA7n m\u1EDF r\u1ED9ng (.${ext}) kh\xF4ng kh\u1EDBp v\u1EDBi MIME type "${normalizedMime}" (ch\u1EA5p nh\u1EADn: .${allowedExtensions.join(", .")})`
     };
   }
   return { valid: true };
@@ -1469,6 +1474,21 @@ async function confirmUpload(req, res) {
           message: "Kh\xF4ng t\xECm th\u1EA5y xe v\u1EDBi ID cung c\u1EA5p"
         });
       }
+      const existingRes = await query(
+        "SELECT * FROM vehicle_images WHERE vehicle_id = $1 AND path = $2 LIMIT 1",
+        [vehicleId, key]
+      );
+      if (existingRes.rows.length > 0) {
+        const mappedExisting = mapImageRow(existingRes.rows[0]);
+        return res.status(200).json({
+          ok: true,
+          message: "\u1EA2nh \u0111\xE3 \u0111\u01B0\u1EE3c x\xE1c nh\u1EADn tr\u01B0\u1EDBc \u0111\xF3",
+          data: {
+            ...mappedExisting,
+            downloadUrl: downloadInfo.url
+          }
+        });
+      }
       const insertRes = await query(
         `INSERT INTO vehicle_images (
           vehicle_id, path, bucket, url, thumbnail, size_bytes, mime_type,
@@ -1518,6 +1538,21 @@ async function confirmUpload(req, res) {
           ok: false,
           error: "vehicle_not_found",
           message: "Kh\xF4ng t\xECm th\u1EA5y xe v\u1EDBi ID cung c\u1EA5p"
+        });
+      }
+      const existingDocRes = await query(
+        "SELECT * FROM vehicle_documents WHERE vehicle_id = $1 AND path = $2 LIMIT 1",
+        [vehicleId, key]
+      );
+      if (existingDocRes.rows.length > 0) {
+        const mappedExisting = mapDocRow(existingDocRes.rows[0]);
+        return res.status(200).json({
+          ok: true,
+          message: "T\xE0i li\u1EC7u \u0111\xE3 \u0111\u01B0\u1EE3c x\xE1c nh\u1EADn tr\u01B0\u1EDBc \u0111\xF3",
+          data: {
+            ...mappedExisting,
+            downloadUrl: downloadInfo.url
+          }
         });
       }
       const insertRes = await query(

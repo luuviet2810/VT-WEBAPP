@@ -54,12 +54,12 @@ export default function VehicleGallery({
   }
 
   // Upload
-  async function handleFiles(files: FileList | null) {
-    if (!files || !files.length || uploading) return
+  async function handleFiles(fileArray: File[]) {
+    if (!fileArray.length || uploading) return
     setUploading(true)
     const uploaded: string[] = []
     try {
-      for (const file of Array.from(files).slice(0, MAX_IMAGES - images.length)) {
+      for (const file of fileArray.slice(0, MAX_IMAGES - images.length)) {
         const result = await uploadVehicleImage(vehicleId ?? 'temp', file)
         uploaded.push(result.url)
       }
@@ -142,8 +142,8 @@ export default function VehicleGallery({
             <span className="text-xs text-slate-400">{images.length}/{MAX_IMAGES} ảnh</span>
           </>
         )}
-        <input ref={inputRef} type="file" accept="image/*" multiple className="hidden"
-          onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} />
+        <input ref={inputRef} type="file" accept="image/*,.heic,.heif" multiple className="hidden"
+          onChange={(e) => { const picked = Array.from(e.target.files || []); e.target.value = ''; void handleFiles(picked) }} />
       </div>
 
       {/* Grid */}

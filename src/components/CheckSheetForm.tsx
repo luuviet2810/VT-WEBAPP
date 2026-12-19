@@ -270,6 +270,8 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
   const [exterior, setExterior] = useState<ExteriorCheck>(emptyExteriorCheck())
   const [exteriorPhotos, setExteriorPhotos] = useState<Record<string, Array<{ key: string; downloadUrl: string }>>>({})
   const [uploadingSpot, setUploadingSpot] = useState<string | null>(null)
+  const [spotUploadProgress, setSpotUploadProgress] = useState<{ spotKey: string; current: number; total: number } | null>(null)
+  const [spotUploadError, setSpotUploadError] = useState<{ spotKey: string; message: string } | null>(null)
   const [previewPhoto, setPreviewPhoto] = useState<{ url: string; title: string } | null>(null)
 
   // ====== STATE ĐẦU RA ======
@@ -491,36 +493,43 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
   }, [vehicle.id, type])
 
   // ====== CHECKSHEET PHOTO ACTIONS ======
-  async function handleSpotPhotoUpload(spotKey: string, files: FileList | null) {
-    if (!files || files.length === 0) return
+  async function handleSpotPhotoUpload(spotKey: string, files: File[] | FileList | null) {
+    const fileList = files ? Array.from(files) : []
+    if (fileList.length === 0 || uploadingSpot) return
     const sheetTargetId = sheetId
     if (!sheetTargetId) {
-      alert('Vui lòng đợi phiếu kiểm tra được khởi tạo trước khi tải ảnh.')
+      setSpotUploadError({ spotKey, message: 'Vui lòng đợi phiếu kiểm tra được khởi tạo trước khi tải ảnh.' })
       return
     }
 
     setUploadingSpot(spotKey)
-    const fileList = Array.from(files)
-    for (const file of fileList) {
-      if (file.size > 10 * 1024 * 1024) {
-        alert(`Ảnh "${file.name}" vượt quá giới hạn 10MB.`)
-        continue
-      }
+    setSpotUploadError(null)
+    setSpotUploadProgress({ spotKey, current: 0, total: fileList.length })
+    let lastError: string | null = null
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i]
       try {
         const result = await storageService.uploadExteriorPhoto(vehicle.id, spotKey, file, sheetTargetId)
         setExteriorPhotos((prev) => {
           const current = prev[spotKey] || []
+          const nextKey = result.key || result.path
+          if (current.some((item) => item.key === nextKey)) return prev
           return {
             ...prev,
-            [spotKey]: [...current, { key: result.key || result.path, downloadUrl: result.downloadUrl || result.url }],
+            [spotKey]: [...current, { key: nextKey, downloadUrl: result.downloadUrl || result.url }],
           }
         })
       } catch (err: any) {
         console.error('CheckSheet photo upload failed:', err)
-        alert(`Tải ảnh thất bại: ${err.message || 'Lỗi không xác định'}`)
+        lastError = err?.message || 'Tải ảnh thất bại. Vui lòng thử lại.'
       }
+      setSpotUploadProgress({ spotKey, current: i + 1, total: fileList.length })
+    }
+    if (lastError) {
+      setSpotUploadError({ spotKey, message: lastError })
     }
     setUploadingSpot(null)
+    setSpotUploadProgress(null)
   }
 
   async function handleSpotPhotoDelete(spotKey: string, key: string) {
@@ -1392,6 +1401,9 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
                     entry={exterior[key]}
                     photos={exteriorPhotos[key] || []}
                     isUploading={uploadingSpot === key}
+                    isInitializing={!sheetId}
+                    uploadProgressText={spotUploadProgress?.spotKey === key ? `${spotUploadProgress.current}/${spotUploadProgress.total}` : undefined}
+                    uploadError={spotUploadError?.spotKey === key ? spotUploadError.message : null}
                     onChange={(p) => updateExterior(key, p)}
                     onUploadPhotos={(files) => handleSpotPhotoUpload(key, files)}
                     onDeletePhoto={(photoKey) => handleSpotPhotoDelete(key, photoKey)}
@@ -1750,6 +1762,9 @@ function ExteriorRow({
   entry,
   photos = [],
   isUploading = false,
+  isInitializing = false,
+  uploadProgressText,
+  uploadError,
   onChange,
   onUploadPhotos,
   onDeletePhoto,
@@ -1760,8 +1775,11 @@ function ExteriorRow({
   entry: { condition: ExteriorCondition }
   photos?: Array<{ key: string; downloadUrl: string }>
   isUploading?: boolean
+  isInitializing?: boolean
+  uploadProgressText?: string
+  uploadError?: string | null
   onChange: (p: { condition: ExteriorCondition }) => void
-  onUploadPhotos: (files: FileList | null) => void
+  onUploadPhotos: (files: File[] | FileList | null) => void
   onDeletePhoto: (key: string) => void
   onPreviewPhoto: (url: string, title: string) => void
 }) {
@@ -1795,19 +1813,21 @@ function ExteriorRow({
           capture="environment"
           className="hidden"
           onChange={(e) => {
-            onUploadPhotos(e.target.files)
+            const picked = Array.from(e.target.files || [])
             e.target.value = ''
+            onUploadPhotos(picked)
           }}
         />
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif"
           multiple
           className="hidden"
           onChange={(e) => {
-            onUploadPhotos(e.target.files)
+            const picked = Array.from(e.target.files || [])
             e.target.value = ''
+            onUploadPhotos(picked)
           }}
         />
 
@@ -1815,8 +1835,8 @@ function ExteriorRow({
         <button
           type="button"
           onClick={() => cameraInputRef.current?.click()}
-          disabled={isUploading}
-          className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 active:scale-95 transition-all"
+          disabled={isUploading || isInitializing}
+          className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 active:scale-95 transition-all disabled:opacity-50"
         >
           <Camera size={13} className="text-brand-600" /> Chụp ảnh
         </button>
@@ -1824,18 +1844,24 @@ function ExteriorRow({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={isUploading}
-          className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 active:scale-95 transition-all"
+          disabled={isUploading || isInitializing}
+          className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 active:scale-95 transition-all disabled:opacity-50"
         >
           <ImagePlus size={13} className="text-slate-600" /> Chọn từ máy
         </button>
 
         {isUploading && (
           <div className="flex items-center gap-1 text-xs text-brand-600 font-medium">
-            <Loader2 size={13} className="animate-spin" /> Đang tải...
+            <Loader2 size={13} className="animate-spin" /> Đang tải{uploadProgressText ? ` (${uploadProgressText})` : '...'}
           </div>
         )}
       </div>
+
+      {uploadError && (
+        <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+          {uploadError}
+        </div>
+      )}
 
       {/* Thumbnails row */}
       {photos.length > 0 && (

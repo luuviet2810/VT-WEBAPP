@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
-  ArrowLeft, Clock, Download, FileText, Image as ImageIcon, Info, LogIn,
+  ArrowLeft, Camera, Clock, Download, FileText, Image as ImageIcon, Info, LogIn,
   LogOut, ImagePlus, Star, Trash2, GripVertical, X, ChevronLeft, ChevronRight,
   Calendar, SlidersHorizontal, Pencil, Check, Plus, File as FileIcon, FileUp, ExternalLink,
   Eye, Loader2, AlertCircle, ZoomIn, ZoomOut, RotateCcw
@@ -405,10 +405,13 @@ function VehicleDocumentManager({ vehicle }: { vehicle: Vehicle }) {
   const [docs, setDocs] = useState<VehicleDocumentRow[]>([])
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const uploadingRef = useRef(false)
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null)
+  const [docError, setDocError] = useState<string | null>(null)
   const [previewDoc, setPreviewDoc] = useState<VehicleDocumentRow | null>(null)
   const [deleteDoc, setDeleteDoc] = useState<VehicleDocumentRow | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const docCameraInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (vehicle?.id) loadDocuments()
@@ -427,30 +430,39 @@ function VehicleDocumentManager({ vehicle }: { vehicle: Vehicle }) {
     }
   }
 
-  async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0 || !vehicle?.id) return
-    const fileList = Array.from(files)
+  async function handleFiles(fileList: File[]) {
+    if (fileList.length === 0 || !vehicle?.id || uploadingRef.current) return
+    uploadingRef.current = true
+    setDocError(null)
     setUploading(true)
     setUploadProgress({ current: 0, total: fileList.length })
+    const failedMessages: string[] = []
 
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i]
-      if (file.size > 25 * 1024 * 1024) {
-        alert(`File "${file.name}" vượt quá giới hạn 25MB.`)
-        continue
+    try {
+      for (let i = 0; i < fileList.length; i++) {
+        const file = fileList[i]
+        if (file.size > 25 * 1024 * 1024) {
+          failedMessages.push(`"${file.name}" vượt quá giới hạn 25MB.`)
+          setUploadProgress({ current: i + 1, total: fileList.length })
+          continue
+        }
+        try {
+          await storageService.uploadVehicleDocument(vehicle.id, file, file.name, docs.length + i)
+        } catch (err: any) {
+          console.error('[VehicleDocumentManager] Upload error:', file.name, err)
+          failedMessages.push(`"${file.name}": ${err?.message || 'Lỗi tải lên'}`)
+        }
+        setUploadProgress({ current: i + 1, total: fileList.length })
       }
-      try {
-        await storageService.uploadVehicleDocument(vehicle.id, file, file.name, docs.length + i)
-      } catch (err: any) {
-        console.error('[VehicleDocumentManager] Upload error:', file.name, err)
-        alert(`Tải file "${file.name}" thất bại: ${err.message || 'Lỗi tải lên'}`)
+      if (failedMessages.length > 0) {
+        setDocError(`Tải thất bại (${failedMessages.length} file): ${failedMessages[0]}`)
       }
-      setUploadProgress({ current: i + 1, total: fileList.length })
+      await loadDocuments()
+    } finally {
+      uploadingRef.current = false
+      setUploading(false)
+      setUploadProgress(null)
     }
-
-    setUploading(false)
-    setUploadProgress(null)
-    await loadDocuments()
   }
 
   async function handleDelete(doc: VehicleDocumentRow) {
@@ -531,7 +543,7 @@ function VehicleDocumentManager({ vehicle }: { vehicle: Vehicle }) {
           <h3 className="text-sm font-semibold text-slate-800">Tài liệu xe ({docs.length})</h3>
           <p className="text-xs text-slate-500">Hỗ trợ PDF, Word (.doc, .docx) và ảnh. Tối đa 25MB/file.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {docs.length > 0 && (
             <button onClick={downloadAllDocs} className="btn-secondary flex items-center gap-1.5 text-xs">
               <Download size={14} /> Tải tất cả
@@ -540,15 +552,37 @@ function VehicleDocumentManager({ vehicle }: { vehicle: Vehicle }) {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
+            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,.heic,.heif"
             multiple
             className="hidden"
             onChange={(e) => {
-              handleFiles(e.target.files)
+              const picked = Array.from(e.target.files || [])
               e.target.value = ''
+              void handleFiles(picked)
+            }}
+          />
+          <input
+            ref={docCameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              const picked = Array.from(e.target.files || [])
+              e.target.value = ''
+              void handleFiles(picked)
             }}
           />
           <button
+            type="button"
+            onClick={() => docCameraInputRef.current?.click()}
+            disabled={uploading}
+            className="btn-secondary flex items-center gap-1.5 text-xs"
+          >
+            <Camera size={14} /> Chụp ảnh
+          </button>
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploading}
             className="btn-primary flex items-center gap-1.5 text-xs"
@@ -566,6 +600,18 @@ function VehicleDocumentManager({ vehicle }: { vehicle: Vehicle }) {
           </button>
         </div>
       </div>
+
+      {docError && (
+        <div className="flex items-start justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+          <div className="flex items-start gap-2">
+            <AlertCircle size={15} className="mt-0.5 shrink-0 text-red-600" />
+            <span>{docError}</span>
+          </div>
+          <button type="button" onClick={() => setDocError(null)} className="shrink-0 font-semibold text-red-700 hover:underline">
+            Đóng
+          </button>
+        </div>
+      )}
 
       {/* Document List */}
       {loading ? (
@@ -705,22 +751,34 @@ type ViewerRow = VehicleImageRow & {
   clientKey?: string
   isUploading?: boolean
   uploadError?: string | null
+  retryFile?: File
+  retryExpiryDate?: string | null
 }
 
 function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
   const [imageRows, setImageRows] = useState<ViewerRow[]>([])
   const [uploading, setUploading] = useState<string | null>(null)
+  const uploadingRef = useRef<string | null>(null)
+  const [uploadProgress, setUploadProgress] = useState<{ category: string; completed: number; total: number } | null>(null)
+  const [categoryError, setCategoryError] = useState<{ category: string; message: string } | null>(null)
   const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [zoomLevel, setZoomLevel] = useState<number>(1)
   const [previewRows, setPreviewRows] = useState<ViewerRow[]>([])
   const [dragIdx, setDragIdx] = useState<{ cat: string; idx: number } | null>(null)
   const [overIdx, setOverIdx] = useState<{ cat: string; idx: number } | null>(null)
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const cameraInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
   const [expiryModal, setExpiryModal] = useState<{ files: File[]; category: string } | null>(null)
   const [expiryDate, setExpiryDate] = useState('')
   const [regExpiryDate, setRegExpiryDate] = useState('')
+  const [expirySaving, setExpirySaving] = useState(false)
+  const expirySavingRef = useRef(false)
+  const [expiryModalError, setExpiryModalError] = useState<string | null>(null)
+  const [expiryModalProgress, setExpiryModalProgress] = useState<{ completed: number; total: number } | null>(null)
   const [editingExpiry, setEditingExpiry] = useState<VehicleImageRow | null>(null)
   const [editExpiryDate, setEditExpiryDate] = useState('')
+  const [editExpirySaving, setEditExpirySaving] = useState(false)
+  const [editExpiryError, setEditExpiryError] = useState<string | null>(null)
 
   // Display order per product spec — "Ảnh trên website" (Public Web) first.
   // 'website' reuses the existing category/sort_order/thumbnail mechanism.
@@ -760,14 +818,16 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
         return true
       })
 
-      // Preserve clientKey of rows already on screen so React keys stay
-      // stable across reloads (prevents <img> remount / flicker).
-      setImageRows((prev) =>
-        uniqueRows.map((r) => {
+      // Preserve clientKey of rows already on screen AND retain any active uploading/error temp rows
+      // so failed uploads are never wiped out on reload.
+      setImageRows((prev) => {
+        const merged = uniqueRows.map((r) => {
           const old = prev.find((p) => p.id === r.id)
           return old?.clientKey ? { ...r, clientKey: old.clientKey } : r
         })
-      )
+        const transientRows = prev.filter((p) => p.isUploading || Boolean(p.uploadError))
+        return [...merged, ...transientRows]
+      })
       syncVehicleImages(uniqueRows)
     } catch (err) {
       console.error('Failed to load images:', err)
@@ -817,15 +877,134 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
     return map
   }, [imageRows])
 
-  async function handleUpload(files: FileList | File[] | null, category: string, expiryDate?: string | null) {
-    if (!files || !files.length || !vehicle?.id) return
+  function openSongNungModalForFiles(files: File[], category: string) {
+    if (!files.length) return
+    let detectedDate = ''
+    for (const f of files) {
+      const detected = extractDateFromString(f.name)
+      if (detected) {
+        detectedDate = detected
+        break
+      }
+    }
+    setExpiryModalError(null)
+    setExpiryModalProgress(null)
+    setExpiryModal({ files, category })
+    setExpiryDate(detectedDate || toInputDateFormat(vehicle.songNungExpiryDate))
+    setRegExpiryDate(toInputDateFormat(vehicle.registrationExpiryDate))
+  }
+
+  async function uploadSingleTempRow(
+    file: File,
+    tempRow: ViewerRow,
+    category: string,
+    expiry?: string | null,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    try {
+      // Upload thumbnail directly to R2 (without inserting a separate row in DB)
+      let thumbKey: string | null = null
+      try {
+        const { resizeImage } = await import('../utils/imageResize')
+        const thumbBlob = await resizeImage(file, 600, 0.75)
+        thumbKey = await storageService.uploadThumbnailToR2(vehicle.id, thumbBlob, file.name)
+      } catch {
+        /* thumbnail failure is non-critical */
+      }
+
+      // Upload full/optimized image with thumbnail metadata — ONE DB record only!
+      const result = await storageService.uploadVehicleImage(vehicle.id, file, {
+        category: category as any,
+        sortOrder: tempRow.sort_order,
+        songNungExpiryDate: category === 'song_nung' ? (expiry ?? null) : undefined,
+        thumbnail: thumbKey,
+      })
+
+      const confirmedRow: ViewerRow = {
+        id: result.id || tempRow.id,
+        clientKey: tempRow.clientKey,
+        vehicle_id: vehicle.id,
+        path: result.path,
+        bucket: result.bucket || 'vehicle-images',
+        url: result.url,
+        downloadUrl: result.downloadUrl || result.url,
+        thumbnail: result.downloadUrl || result.url,
+        category,
+        subtype: null,
+        resolved: false,
+        song_nung_expiry_date: category === 'song_nung' ? (expiry ?? null) : null,
+        size_bytes: result.sizeBytes || file.size,
+        mime_type: result.mimeType || file.type,
+        sort_order: tempRow.sort_order,
+        created_at: new Date().toISOString(),
+        isUploading: false,
+        uploadError: null,
+      }
+
+      setImageRows((prev) => prev.map((r) => (r.id === tempRow.id ? confirmedRow : r)))
+      if (tempRow.url.startsWith('blob:')) URL.revokeObjectURL(tempRow.url)
+      return { ok: true }
+    } catch (err: any) {
+      console.error('[upload] Failed:', file.name, err)
+      const message = err?.message || 'Lỗi tải ảnh lên máy chủ'
+      setImageRows((prev) =>
+        prev.map((r) =>
+          r.id === tempRow.id
+            ? {
+                ...r,
+                isUploading: false,
+                uploadError: message,
+                retryFile: file,
+                retryExpiryDate: expiry ?? null,
+              }
+            : r
+        )
+      )
+      return { ok: false, error: message }
+    }
+  }
+
+  async function retryFailedRow(row: ViewerRow) {
+    if (!row.retryFile || uploadingRef.current) return
+    const cat = row.category || 'vehicle'
+    uploadingRef.current = cat
+    setUploading(cat)
+    setCategoryError(null)
+    setImageRows((prev) =>
+      prev.map((r) => (r.id === row.id ? { ...r, isUploading: true, uploadError: null } : r))
+    )
+    try {
+      const res = await uploadSingleTempRow(row.retryFile, row, cat, row.retryExpiryDate ?? null)
+      if (res.ok) {
+        await loadImages()
+      } else {
+        setCategoryError({ category: cat, message: res.error })
+      }
+    } finally {
+      uploadingRef.current = null
+      setUploading(null)
+    }
+  }
+
+  async function handleUpload(
+    files: FileList | File[] | null,
+    category: string,
+    expiry?: string | null,
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<{ uploadedCount: number; failedCount: number; failedFiles: File[]; firstError: string | null }> {
+    const fileArray = files ? Array.from(files) : []
+    if (!fileArray.length || !vehicle?.id || uploadingRef.current) {
+      return { uploadedCount: 0, failedCount: 0, failedFiles: [], firstError: null }
+    }
+    uploadingRef.current = category
     setUploading(category)
-    const fileArray = Array.from(files)
+    setCategoryError(null)
+    setUploadProgress({ category, completed: 0, total: fileArray.length })
+
     const tempRows: ViewerRow[] = fileArray.map((f, i) => {
       const blobUrl = URL.createObjectURL(f)
       return {
-        id: 'temp_' + Date.now() + '_' + i,
-        clientKey: 'ck_' + Date.now() + '_' + i,
+        id: `temp_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        clientKey: `ck_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
         vehicle_id: vehicle.id,
         path: '',
         bucket: 'vehicle-images',
@@ -835,86 +1014,71 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
         category,
         subtype: null,
         resolved: false,
-        song_nung_expiry_date: category === 'song_nung' ? (expiryDate ?? null) : null,
+        song_nung_expiry_date: category === 'song_nung' ? (expiry ?? null) : null,
         size_bytes: f.size,
         mime_type: f.type,
         sort_order: imageRows.length + i,
         created_at: new Date().toISOString(),
         isUploading: true,
         uploadError: null,
+        retryFile: f,
+        retryExpiryDate: expiry ?? null,
       }
     })
 
     // Show optimistic thumbnails immediately
     setImageRows((prev) => [...prev, ...tempRows])
 
+    let uploadedCount = 0
+    let failedCount = 0
+    const failedFiles: File[] = []
+    let firstError: string | null = null
+    let completed = 0
+
     try {
       const CONCURRENCY = 2
-      const uploadOne = async (file: File, tempRow: ViewerRow) => {
-        try {
-          // Upload thumbnail directly to R2 (without inserting a separate row in Neon DB!)
-          let thumbKey: string | null = null
-          try {
-            const { resizeImage } = await import('../utils/imageResize')
-            const thumbBlob = await resizeImage(file, 600, 0.75)
-            thumbKey = await storageService.uploadThumbnailToR2(vehicle.id, thumbBlob, file.name)
-          } catch { /* thumbnail failure is non-critical */ }
-
-          // Upload original image with thumbnail metadata — exactly ONE record in DB!
-          const result = await storageService.uploadVehicleImage(vehicle.id, file, {
-            category: category as any,
-            sortOrder: tempRow.sort_order,
-            songNungExpiryDate: category === 'song_nung' ? (expiryDate ?? null) : undefined,
-            thumbnail: thumbKey,
-          })
-
-          const confirmedRow: ViewerRow = {
-            id: result.id || tempRow.id,
-            clientKey: tempRow.clientKey,
-            vehicle_id: vehicle.id,
-            path: result.path,
-            bucket: result.bucket || 'vehicle-images',
-            url: result.url,
-            downloadUrl: result.downloadUrl || result.url,
-            thumbnail: result.downloadUrl || result.url,
-            category,
-            subtype: null,
-            resolved: false,
-            song_nung_expiry_date: category === 'song_nung' ? (expiryDate ?? null) : null,
-            size_bytes: file.size,
-            mime_type: file.type,
-            sort_order: tempRow.sort_order,
-            created_at: new Date().toISOString(),
-            isUploading: false,
-            uploadError: null,
-          }
-
-          setImageRows((prev) => prev.map((r) => (r.id === tempRow.id ? confirmedRow : r)))
-          URL.revokeObjectURL(tempRow.url)
-        } catch (err: any) {
-          console.error('[upload] Failed:', file.name, err)
-          setImageRows((prev) =>
-            prev.map((r) =>
-              r.id === tempRow.id
-                ? { ...r, isUploading: false, uploadError: err.message || 'Lỗi tải ảnh' }
-                : r
-            )
-          )
-        }
-      }
-
-      // Process in batches
       for (let i = 0; i < fileArray.length; i += CONCURRENCY) {
         const batch = fileArray.slice(i, i + CONCURRENCY)
-        await Promise.all(batch.map((f, bi) => uploadOne(f, tempRows[i + bi])))
+        await Promise.all(
+          batch.map(async (f, bi) => {
+            const tempRow = tempRows[i + bi]
+            const outcome = await uploadSingleTempRow(f, tempRow, category, expiry)
+            if (outcome.ok) {
+              uploadedCount += 1
+            } else {
+              failedCount += 1
+              failedFiles.push(f)
+              if (!firstError) firstError = outcome.error
+            }
+            completed += 1
+            setUploadProgress({ category, completed, total: fileArray.length })
+            onProgress?.(completed, fileArray.length)
+          })
+        )
       }
 
-      await loadImages()
-    } catch (err) {
+      if (firstError) {
+        setCategoryError({
+          category,
+          message: `Tải lên thất bại (${failedCount}/${fileArray.length} ảnh): ${firstError}`,
+        })
+      }
+
+      if (uploadedCount > 0) {
+        await loadImages()
+      }
+    } catch (err: any) {
       console.error('[upload] Batch failed:', err)
+      const fallbackMsg = firstError || err?.message || 'Lỗi tải ảnh lên máy chủ'
+      firstError = fallbackMsg
+      setCategoryError({ category, message: fallbackMsg })
     } finally {
+      uploadingRef.current = null
       setUploading(null)
+      setUploadProgress(null)
     }
+
+    return { uploadedCount, failedCount, failedFiles, firstError }
   }
 
   async function handleDelete(row: ViewerRow) {
@@ -1060,45 +1224,95 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
         return (
           <div key={cat.key} className="mb-6">
             {/* Section Header */}
-            <div className="mb-3 flex items-center justify-between">
-              <div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-800">{cat.title}</h3>
                 {cat.desc && <p className="mt-0.5 text-xs text-slate-400">{cat.desc}</p>}
               </div>
-              <button
-                onClick={() => inputRefs.current[cat.key]?.click()}
-                className="btn-primary"
-                disabled={uploading === cat.key}
-              >
-                <ImagePlus size={16} />
-                {uploading === cat.key ? 'Đang tải...' : 'Tải ảnh lên'}
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRefs.current[cat.key]?.click()}
+                  className="btn-secondary inline-flex items-center gap-1.5 px-2.5 py-2 text-xs sm:text-sm"
+                  disabled={uploading !== null}
+                  data-testid={`camera-upload-${cat.key}`}
+                >
+                  <Camera size={15} />
+                  <span>Chụp ảnh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => inputRefs.current[cat.key]?.click()}
+                  className="btn-primary inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm"
+                  disabled={uploading !== null}
+                  data-testid={`gallery-upload-${cat.key}`}
+                >
+                  {uploading === cat.key ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+                  <span>
+                    {uploading === cat.key && uploadProgress?.category === cat.key
+                      ? `Đang tải (${uploadProgress.completed}/${uploadProgress.total})...`
+                      : uploading === cat.key
+                        ? 'Đang tải...'
+                        : 'Tải ảnh lên'}
+                  </span>
+                </button>
+              </div>
               <input
                 ref={(el) => { inputRefs.current[cat.key] = el }}
-                type="file" accept="image/*" multiple
+                type="file"
+                accept="image/*,.heic,.heif"
+                multiple
                 className="hidden"
+                data-testid={`file-input-${cat.key}`}
                 onChange={(e) => {
-                  if (cat.key === 'song_nung' && e.target.files?.length) {
-                    const files = Array.from(e.target.files)
-                    let detectedDate = ''
-                    for (const f of files) {
-                      const detected = extractDateFromString(f.name)
-                      if (detected) {
-                        detectedDate = detected
-                        break
-                      }
-                    }
-                    setExpiryModal({ files, category: cat.key })
-                    setExpiryDate(detectedDate || toInputDateFormat(vehicle.songNungExpiryDate))
-                    setRegExpiryDate(toInputDateFormat(vehicle.registrationExpiryDate))
-                    e.target.value = ''
+                  const picked = Array.from(e.target.files || [])
+                  e.target.value = ''
+                  if (!picked.length) return
+                  if (cat.key === 'song_nung') {
+                    openSongNungModalForFiles(picked, cat.key)
                   } else {
-                    handleUpload(e.target.files, cat.key)
-                    e.target.value = ''
+                    void handleUpload(picked, cat.key)
+                  }
+                }}
+              />
+              <input
+                ref={(el) => { cameraInputRefs.current[cat.key] = el }}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                data-testid={`camera-input-${cat.key}`}
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files || [])
+                  e.target.value = ''
+                  if (!picked.length) return
+                  if (cat.key === 'song_nung') {
+                    openSongNungModalForFiles(picked, cat.key)
+                  } else {
+                    void handleUpload(picked, cat.key)
                   }
                 }}
               />
             </div>
+
+            {categoryError?.category === cat.key && (
+              <div
+                data-testid={`upload-error-${cat.key}`}
+                className="mb-3 flex items-start justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+              >
+                <div className="flex items-start gap-1.5">
+                  <AlertCircle size={14} className="mt-0.5 shrink-0 text-red-600" />
+                  <span>{categoryError.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCategoryError(null)}
+                  className="shrink-0 font-semibold text-red-700 hover:underline"
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
 
             {/* Image Grid or Empty */}
             {items.length === 0 ? (
@@ -1158,18 +1372,33 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
 
                     {/* Error indicator */}
                     {row.uploadError && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-red-900/80 p-1 text-center text-white backdrop-blur-[1px]">
-                        <AlertCircle size={16} className="text-red-300" />
-                        <span className="mt-0.5 line-clamp-2 text-[9px] text-red-100">{row.uploadError}</span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setImageRows((prev) => prev.filter((r) => r.id !== row.id))
-                          }}
-                          className="mt-1 rounded bg-white/20 px-1.5 py-0.5 text-[8px] font-medium hover:bg-white/30"
-                        >
-                          Đóng
-                        </button>
+                      <div
+                        className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-red-950/85 p-1.5 text-center text-white backdrop-blur-[1px]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <AlertCircle size={16} className="shrink-0 text-red-300" />
+                        <span className="mt-0.5 line-clamp-2 text-[10px] leading-tight text-red-100">{row.uploadError}</span>
+                        <div className="mt-1.5 flex items-center gap-1">
+                          {row.retryFile && (
+                            <button
+                              type="button"
+                              onClick={() => void retryFailedRow(row)}
+                              className="rounded bg-white px-2 py-0.5 text-[10px] font-semibold text-red-700 hover:bg-red-50"
+                            >
+                              Thử lại
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (row.url.startsWith('blob:')) URL.revokeObjectURL(row.url)
+                              setImageRows((prev) => prev.filter((r) => r.id !== row.id))
+                            }}
+                            className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-medium hover:bg-white/30"
+                          >
+                            Đóng
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -1187,9 +1416,10 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
                         </span>
                       )}
                     </div>
-                    {/* Hover controls */}
+                    {/* Hover / Mobile controls */}
+                    {!row.isUploading && !row.uploadError && (
                     <div
-                      className="absolute inset-x-1 bottom-1 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100"
+                      className="absolute inset-x-1 bottom-1 flex gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button onClick={() => { setPreviewRows(items); setPreviewIndex(idx) }}
@@ -1217,6 +1447,7 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
                         <Trash2 size={10} />
                       </button>
                     </div>
+                    )}
                     {/* Song nung expiry date label */}
                     {cat.key === 'song_nung' && row.song_nung_expiry_date && (
                       <div className="absolute bottom-8 left-1 right-1 text-center">
@@ -1318,43 +1549,175 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
 
       {/* Expiry date modal for song_nung upload */}
       {expiryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setExpiryModal(null)}>
-          <div className="mx-4 w-full max-w-sm rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-semibold text-slate-800">Thông tin Song nưng</h3>
-            <p className="mt-1 text-xs text-slate-500">Nhập ngày hết hạn</p>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4"
+          data-testid="song-nung-expiry-modal"
+          onClick={() => {
+            if (!expirySaving) {
+              setExpiryModal(null)
+              setExpiryModalError(null)
+              setExpiryModalProgress(null)
+            }
+          }}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 shadow-xl sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Thông tin Song nưng</h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {expiryModal.files.length > 0
+                    ? `Đã chọn ${expiryModal.files.length} ảnh — nhập ngày hết hạn rồi bấm Lưu`
+                    : 'Xác nhận lưu ngày hết hạn'}
+                </p>
+              </div>
+              {!expirySaving && (
+                <button
+                  type="button"
+                  aria-label="Đóng"
+                  onClick={() => {
+                    setExpiryModal(null)
+                    setExpiryModalError(null)
+                    setExpiryModalProgress(null)
+                  }}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X size={18} />
+                </button>
+              )}
+            </div>
+
+            {expiryModalError && (
+              <div
+                data-testid="song-nung-modal-error"
+                className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700"
+              >
+                <AlertCircle size={15} className="mt-0.5 shrink-0 text-red-600" />
+                <span>{expiryModalError}</span>
+              </div>
+            )}
+
+            {expirySaving && (
+              <div
+                data-testid="song-nung-modal-progress"
+                className="mt-3 flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-xs font-semibold text-sky-800"
+              >
+                <Loader2 size={15} className="shrink-0 animate-spin text-sky-600" />
+                <span>
+                  {expiryModalProgress
+                    ? `Đang tối ưu & tải ảnh (${expiryModalProgress.completed}/${expiryModalProgress.total})...`
+                    : 'Đang lưu thông tin Song nưng...'}
+                </span>
+              </div>
+            )}
+
             <div className="mt-3 space-y-3">
               <div>
-                <label className="text-xs font-medium text-slate-600">Ngày hết hạn Song nưng</label>
-                <input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="input mt-1 w-full" />
+                <label className="block text-xs font-medium text-slate-700">Ngày hết hạn Song nưng</label>
+                <input
+                  type="date"
+                  value={expiryDate}
+                  disabled={expirySaving}
+                  onChange={(e) => setExpiryDate(e.target.value)}
+                  className="input mt-1 min-h-[44px] w-full text-base"
+                />
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-600">Ngày hết hạn đăng kiểm</label>
-                <input type="date" value={regExpiryDate} onChange={(e) => setRegExpiryDate(e.target.value)} className="input mt-1 w-full" />
+                <label className="block text-xs font-medium text-slate-700">Ngày hết hạn đăng kiểm</label>
+                <input
+                  type="date"
+                  value={regExpiryDate}
+                  disabled={expirySaving}
+                  onChange={(e) => setRegExpiryDate(e.target.value)}
+                  className="input mt-1 min-h-[44px] w-full text-base"
+                />
               </div>
             </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setExpiryModal(null)} className="btn-secondary px-4 py-2 text-sm">Hủy</button>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
               <button
+                type="button"
+                disabled={expirySaving}
+                onClick={() => {
+                  setExpiryModal(null)
+                  setExpiryModalError(null)
+                  setExpiryModalProgress(null)
+                }}
+                className="btn-secondary min-h-[44px] px-4 py-2 text-sm disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={expirySaving}
+                data-testid="song-nung-modal-save"
                 onClick={async () => {
-                  if (expiryModal) {
+                  if (!expiryModal || expirySavingRef.current) return
+                  expirySavingRef.current = true
+                  setExpirySaving(true)
+                  setExpiryModalError(null)
+                  setExpiryModalProgress(
+                    expiryModal.files.length > 0
+                      ? { completed: 0, total: expiryModal.files.length }
+                      : null,
+                  )
+                  try {
                     const normalizedExpiry = toInputDateFormat(expiryDate) || null
                     const normalizedReg = toInputDateFormat(regExpiryDate) || null
-                    await handleUpload(expiryModal.files, expiryModal.category, normalizedExpiry)
-                    // Update vehicle-level expiry dates
+
+                    if (expiryModal.files.length > 0) {
+                      const res = await handleUpload(
+                        expiryModal.files,
+                        expiryModal.category,
+                        normalizedExpiry,
+                        (completed, total) => setExpiryModalProgress({ completed, total }),
+                      )
+                      if (res.failedCount > 0 || res.uploadedCount === 0) {
+                        setExpiryModalError(
+                          `Tải ảnh lên thất bại (${res.failedCount}/${expiryModal.files.length} ảnh): ${res.firstError || 'Lỗi kết nối máy chủ hoặc R2'}. Không đóng hộp thoại và chưa cập nhật hạn. Vui lòng thử lại.`,
+                        )
+                        if (res.failedFiles.length > 0) {
+                          setExpiryModal({ ...expiryModal, files: res.failedFiles })
+                        }
+                        return
+                      }
+                    }
+
+                    // Only update vehicle expiry dates AFTER image upload succeeded!
                     if (vehicle?.id) {
                       const patch: Partial<Vehicle> = {}
                       if (normalizedExpiry) patch.songNungExpiryDate = normalizedExpiry
                       if (normalizedReg) patch.registrationExpiryDate = normalizedReg
                       if (Object.keys(patch).length > 0) {
-                        await useStore.getState().updateVehicle(vehicle.id, patch)
+                        const ok = await useStore.getState().updateVehicle(vehicle.id, patch)
+                        if (!ok) {
+                          setExpiryModal({ ...expiryModal, files: [] })
+                          setExpiryModalError('Đã tải ảnh lên R2 nhưng lưu ngày hết hạn lên hồ sơ xe thất bại. Bấm Lưu để thử lại.')
+                          return
+                        }
                       }
                     }
+
                     setExpiryModal(null)
+                    setExpiryModalError(null)
+                    setExpiryModalProgress(null)
+                  } finally {
+                    expirySavingRef.current = false
+                    setExpirySaving(false)
                   }
                 }}
-                className="btn-primary px-4 py-2 text-sm"
+                className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-1.5 px-5 py-2 text-sm disabled:opacity-60"
               >
-                Lưu
+                {expirySaving ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    <span>Đang tải...</span>
+                  </>
+                ) : (
+                  <span>{expiryModalError ? 'Thử lại' : 'Lưu'}</span>
+                )}
               </button>
             </div>
           </div>
@@ -1363,37 +1726,73 @@ function CategorizedPhotoViewer({ vehicle }: { vehicle: Vehicle }) {
 
       {/* Edit expiry date modal for song_nung */}
       {editingExpiry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={() => setEditingExpiry(null)}>
-          <div className="mx-4 w-full max-w-sm rounded-xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-sm font-semibold text-slate-800">Sửa ngày hết hạn</h3>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4"
+          data-testid="song-nung-edit-expiry-modal"
+          onClick={() => {
+            if (!editExpirySaving) {
+              setEditingExpiry(null)
+              setEditExpiryError(null)
+            }
+          }}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-4 shadow-xl sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-slate-900">Sửa ngày hết hạn</h3>
+            {editExpiryError && (
+              <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-700">
+                {editExpiryError}
+              </div>
+            )}
             <input
               type="date"
               value={editExpiryDate}
+              disabled={editExpirySaving}
               onChange={(e) => setEditExpiryDate(e.target.value)}
-              className="input mt-3 w-full"
+              className="input mt-3 min-h-[44px] w-full text-base"
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
-                onClick={() => setEditingExpiry(null)}
-                className="btn-secondary px-4 py-2 text-sm"
+                type="button"
+                disabled={editExpirySaving}
+                onClick={() => {
+                  setEditingExpiry(null)
+                  setEditExpiryError(null)
+                }}
+                className="btn-secondary min-h-[44px] px-4 py-2 text-sm disabled:opacity-50"
               >
                 Hủy
               </button>
               <button
+                type="button"
+                disabled={editExpirySaving}
                 onClick={async () => {
-                  if (editingExpiry) {
+                  if (!editingExpiry || editExpirySaving) return
+                  setEditExpirySaving(true)
+                  setEditExpiryError(null)
+                  try {
                     const normalizedExpiry = toInputDateFormat(editExpiryDate) || null
                     await vehicleMediaService.updateVehicleImageExpiry(editingExpiry.id, normalizedExpiry)
                     if (normalizedExpiry && vehicle?.id) {
-                      await useStore.getState().updateVehicle(vehicle.id, { songNungExpiryDate: normalizedExpiry })
+                      const ok = await useStore.getState().updateVehicle(vehicle.id, { songNungExpiryDate: normalizedExpiry })
+                      if (!ok) {
+                        setEditExpiryError('Không thể cập nhật hạn Song nưng trên hồ sơ xe. Vui lòng thử lại.')
+                        return
+                      }
                     }
                     setEditingExpiry(null)
                     await loadImages()
+                  } catch (err: any) {
+                    setEditExpiryError(err?.message || 'Lưu ngày hết hạn thất bại. Vui lòng thử lại.')
+                  } finally {
+                    setEditExpirySaving(false)
                   }
                 }}
-                className="btn-primary px-4 py-2 text-sm"
+                className="btn-primary min-h-[44px] px-5 py-2 text-sm disabled:opacity-60"
               >
-                Lưu
+                {editExpirySaving ? 'Đang lưu...' : 'Lưu'}
               </button>
             </div>
           </div>
