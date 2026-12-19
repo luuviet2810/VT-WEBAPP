@@ -213,12 +213,15 @@ function TaskOverviewSection() {
   const tasks = useStore((s) => s.tasks)
   const vehicles = useStore((s) => s.vehicles)
   const summaryGroups = buildTaskSummary(tasks, vehicles)
+  const topGroups = [...summaryGroups]
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'vi'))
+    .slice(0, 6)
 
   return (
     <div>
       {/* Summary — what needs to be done */}
       {summaryGroups.length > 0 && (
-        <div className="card border-2 border-brand-100 p-4">
+        <div className="card border-2 border-brand-100 p-4" data-testid="task-overview-section">
           <div className="mb-3 flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm font-semibold text-slate-700">
               📋 Tổng quan nhiệm vụ
@@ -226,14 +229,18 @@ function TaskOverviewSection() {
             </span>
             <Link to="/nhiem-vu" className="text-xs font-medium text-brand-600 hover:underline">Xem tất cả →</Link>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {summaryGroups.map((g) => (
-              <div key={g.key} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2">
-                <div className="flex min-w-0 items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-3" data-testid="task-overview-grid">
+            {topGroups.map((g) => (
+              <div
+                key={g.key}
+                data-testid="task-overview-card"
+                className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-2.5 py-2 sm:px-3"
+              >
+                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
                   <span className="shrink-0 text-base">{g.icon}</span>
-                  <span className="truncate text-sm font-medium text-slate-700">{g.label}</span>
+                  <span className="truncate text-xs font-medium text-slate-700 sm:text-sm">{g.label}</span>
                 </div>
-                <span className="shrink-0 text-sm font-semibold text-slate-800">{g.count} {g.isManual ? 'việc' : 'xe'}</span>
+                <span className="shrink-0 text-xs font-semibold text-slate-800 sm:text-sm">{g.count} {g.isManual ? 'việc' : 'xe'}</span>
               </div>
             ))}
           </div>
