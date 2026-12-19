@@ -6306,87 +6306,500 @@ var vehicleOptions_routes_default = router11;
 // gara-bot-server/src/routes/websiteSettings.routes.ts
 import { Router as Router12 } from "npm:express@4.21.2";
 
-// gara-bot-server/src/controllers/websiteSettings.controller.ts
-async function getWebsiteSettings(req, res) {
+// gara-bot-server/src/middleware/white-label.middleware.ts
+import { z as z3 } from "npm:zod@4.6.7";
+import jwt3 from "npm:jsonwebtoken@9.0.2";
+var MAX_BANNER_IMAGES = 10;
+var BANNER_ASSET_PATH_RE = /^\/api\/branding-assets\/(?:site-[1-9]\d{0,17}|draft)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
+function isSafeBannerImageUrl(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (BANNER_ASSET_PATH_RE.test(trimmed)) return true;
   try {
-    const result = await query(
-      `SELECT * FROM website_settings WHERE id = 1 LIMIT 1`
-    );
-    if (result.rows.length === 0) {
-      return res.status(200).json({
-        ok: true,
-        data: null
-      });
-    }
-    return res.status(200).json({
-      ok: true,
-      data: result.rows[0]
-    });
-  } catch (err) {
-    console.error("[WebsiteSettings Controller] getWebsiteSettings error:", err);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_error",
-      message: "Kh\xF4ng th\u1EC3 t\u1EA3i c\u1EA5u h\xECnh website"
-    });
+    const url = new URL(trimmed);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  } catch {
+    return false;
   }
 }
-async function updateWebsiteSettings(req, res) {
+var text = (max) => z3.string().max(max);
+var webUrl = z3.string().max(2048).refine((value) => {
+  if (!value) return true;
   try {
-    const patch = req.body;
-    const allowedKeys = [
-      "site_name",
-      "slogan",
-      "logo_url",
-      "logo_height",
-      "office_address_1",
-      "office_address_2",
-      "phone_display",
-      "phone_raw",
-      "kakao_url",
-      "zalo_url",
-      "tiktok_url",
-      "tiktok_display",
-      "facebook_url",
-      "messenger_url",
-      "social_title",
-      "social_description",
-      "social_image_url",
-      "favicon_url"
-    ];
-    const fields = [];
-    const values = [];
-    for (const key of allowedKeys) {
-      if (patch[key] !== void 0) {
-        values.push(patch[key]);
-        fields.push(`${key} = $${values.length}`);
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+});
+var bannerImageUrl = z3.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl, {
+  message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh banner kh\xF4ng h\u1EE3p l\u1EC7."
+});
+var hexColor = z3.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
+var elementIdEnum = z3.enum([
+  "page",
+  "header",
+  "logo",
+  "navigation",
+  "search-bar",
+  "filter-section",
+  "vehicle-listing",
+  "vehicle-card",
+  "vehicle-image",
+  "vehicle-name",
+  "vehicle-specs",
+  "vehicle-price",
+  "request-button",
+  "contact-button",
+  "footer",
+  "footer-contact",
+  "footer-addresses",
+  "footer-social",
+  "footer-copyright"
+]);
+var safeCssProp = z3.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
+var elementStyleSchema = z3.object({
+  fontFamily: safeCssProp.optional(),
+  fontSize: safeCssProp.optional(),
+  fontWeight: safeCssProp.optional(),
+  color: hexColor.optional(),
+  textAlign: z3.enum(["left", "center", "right"]).optional(),
+  lineHeight: safeCssProp.optional(),
+  letterSpacing: safeCssProp.optional(),
+  textTransform: z3.enum(["none", "uppercase", "capitalize"]).optional(),
+  backgroundColor: hexColor.optional(),
+  backgroundGradient: z3.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
+  backgroundImage: webUrl.optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: safeCssProp.optional(),
+  borderStyle: z3.enum(["solid", "dashed", "none"]).optional(),
+  borderRadius: safeCssProp.optional(),
+  boxShadow: safeCssProp.optional(),
+  opacity: z3.number().min(0).max(100).optional(),
+  width: safeCssProp.optional(),
+  height: safeCssProp.optional(),
+  padding: safeCssProp.optional(),
+  margin: safeCssProp.optional(),
+  gap: safeCssProp.optional(),
+  justifyContent: z3.enum(["flex-start", "center", "flex-end", "space-between"]).optional(),
+  alignItems: z3.enum(["flex-start", "center", "flex-end"]).optional(),
+  objectFit: z3.enum(["cover", "contain", "fill"]).optional(),
+  objectPosition: z3.enum(["center", "top", "bottom", "left", "right"]).optional(),
+  iconSize: z3.number().min(12).max(48).optional(),
+  hidden: z3.boolean().optional()
+}).strict();
+var elementStyleMapSchema = z3.partialRecord(elementIdEnum, elementStyleSchema);
+var designConfigSchema = z3.object({
+  version: z3.literal(1),
+  layout: z3.object({
+    sectionOrder: z3.array(z3.enum(["search-filter", "vehicle-listing"])).max(2),
+    footerColumnOrder: z3.array(z3.enum(["brand-contact", "addresses", "social"])).max(3),
+    headerAlignment: z3.enum(["spread", "center", "left"]),
+    elements: elementStyleMapSchema,
+    responsive: z3.object({
+      tablet: elementStyleMapSchema.optional(),
+      mobile: elementStyleMapSchema.optional()
+    }).strict(),
+    customText: z3.object({
+      listingHeading: text(120).optional(),
+      footerAddressHeading: text(120).optional(),
+      footerSocialHeading: text(120).optional(),
+      requestButtonLabel: text(120).optional()
+    }).strict().optional()
+  }).strict()
+}).strict();
+var brandingFields = {
+  siteName: text(120),
+  tagline: text(250),
+  slogan: text(250),
+  logoUrl: webUrl,
+  logoHeight: z3.number().min(20).max(120).optional(),
+  faviconUrl: webUrl,
+  primaryColor: hexColor,
+  themePreset: z3.enum(["default", "neon-sport"]).optional(),
+  themeSecondaryColor: hexColor.optional(),
+  themeAccentColor: hexColor.optional(),
+  themePageBackground: hexColor.optional(),
+  themeFooterBackground: hexColor.optional(),
+  themeTextColor: hexColor.optional(),
+  themeGradient: z3.string().max(300).optional(),
+  bgDesktopUrl: webUrl.optional(),
+  bgMobileUrl: webUrl.optional(),
+  bgHeaderUrl: webUrl.optional(),
+  bgFooterUrl: webUrl.optional(),
+  bgOpacity: z3.number().min(0).max(100).optional(),
+  bgSize: z3.enum(["cover", "contain", "auto"]).optional(),
+  bgPosition: z3.enum(["center", "top", "bottom", "left", "right"]).optional(),
+  bgOverlayColor: hexColor.optional(),
+  bgOverlayOpacity: z3.number().min(0).max(95).optional(),
+  bgBlur: z3.number().min(0).max(16).optional(),
+  bgAttachment: z3.enum(["scroll", "fixed"]).optional(),
+  bgHeaderOpacity: z3.number().min(0).max(100).optional(),
+  bgFooterOpacity: z3.number().min(0).max(100).optional(),
+  designConfig: designConfigSchema.optional(),
+  socialTitle: text(200),
+  socialDescription: text(500),
+  socialImageUrl: webUrl,
+  address1: text(300),
+  address2: text(300),
+  phoneDisplay: text(80),
+  phoneRaw: z3.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
+  kakaoUrl: webUrl,
+  zaloUrl: webUrl,
+  tiktokUrl: webUrl,
+  tiktokDisplay: text(120),
+  facebookUrl: webUrl,
+  messengerUrl: webUrl,
+  bannerEnabled: z3.boolean().optional(),
+  bannerImages: z3.array(bannerImageUrl).max(MAX_BANNER_IMAGES, "T\u1ED1i \u0111a 10 \u1EA3nh banner trang ch\u1EE7.").optional()
+};
+var brandingSchema = z3.object(brandingFields).partial().strict();
+var concurrencyMetadataSchema = z3.object({
+  baseUpdatedAt: z3.string().max(64).nullable().optional(),
+  baseBranding: z3.record(z3.string(), z3.unknown()).nullable().optional(),
+  baseName: z3.string().max(120).nullable().optional(),
+  forceOverwrite: z3.boolean().optional()
+}).strict();
+function publicBranding(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const source = value;
+  const result = {};
+  for (const [key, schema] of Object.entries(brandingFields)) {
+    const parsed = schema.safeParse(source[key]);
+    if (parsed.success && parsed.data !== void 0) {
+      result[key] = parsed.data;
+    } else if (key === "bannerImages" && Array.isArray(source.bannerImages)) {
+      result.bannerImages = source.bannerImages.filter((item) => isSafeBannerImageUrl(item)).slice(0, MAX_BANNER_IMAGES);
+    }
+  }
+  return result;
+}
+function canonicalOrigin(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && !url.hostname.includes("*") && url.origin === value ? value : null;
+  } catch {
+    return null;
+  }
+}
+function originCandidates(origin) {
+  const normalized = canonicalOrigin(origin);
+  if (!normalized) return [];
+  const candidates = [normalized];
+  try {
+    const url = new URL(normalized);
+    const host = url.hostname.toLowerCase();
+    const isLocalOrIp = host === "localhost" || /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
+    if (!isLocalOrIp) {
+      const altHost = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+      url.hostname = altHost;
+      const altOrigin = canonicalOrigin(url.origin);
+      if (altOrigin && !candidates.includes(altOrigin)) {
+        candidates.push(altOrigin);
       }
     }
-    if (fields.length === 0) {
-      return res.status(400).json({
-        ok: false,
-        error: "bad_request",
-        message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
-      });
+  } catch {
+  }
+  return candidates;
+}
+async function findEnabledSite(origin) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return null;
+  const result = await query(
+    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1",
+    [candidates, candidates[0]]
+  );
+  return result.rows[0] || null;
+}
+function isReservedPrimaryOrigin(origin) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return false;
+  const reserved = /* @__PURE__ */ new Set();
+  for (const raw2 of [
+    ...DEFAULT_LEGACY_ORIGINS,
+    config.cors.frontendUrl,
+    process.env.VT_LEGACY_PUBLIC_ORIGIN,
+    process.env.VITE_LEGACY_PUBLIC_ORIGIN
+  ]) {
+    const c = canonicalOrigin(raw2);
+    if (c) {
+      for (const item of originCandidates(c)) reserved.add(item);
     }
-    fields.push("updated_at = now()");
-    const result = await query(
-      `UPDATE website_settings SET ${fields.join(", ")} WHERE id = 1 RETURNING *`,
-      values
-    );
-    return res.status(200).json({
-      ok: true,
-      data: result.rows[0] || null
-    });
-  } catch (err) {
-    console.error("[WebsiteSettings Controller] updateWebsiteSettings error:", err);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_error",
-      message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt c\u1EA5u h\xECnh website"
-    });
+  }
+  return candidates.some((c) => reserved.has(c));
+}
+async function findConflictingSiteByOrigin(origin, excludeSiteId) {
+  const candidates = originCandidates(origin);
+  if (!candidates.length) return null;
+  const res = await query(
+    excludeSiteId ? "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) AND id <> $2 LIMIT 1" : "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) LIMIT 1",
+    excludeSiteId ? [candidates, excludeSiteId] : [candidates]
+  );
+  return res.rows[0] || null;
+}
+async function requirePublicSite(req, res, next) {
+  res.vary("Origin");
+  res.setHeader("Cache-Control", "no-store");
+  const origin = canonicalOrigin(req.get("Origin") ?? req.query?.origin);
+  if (!origin) return res.status(403).json({ ok: false, error: "unknown_origin" });
+  try {
+    const site = await findEnabledSite(origin);
+    if (!site) return res.status(403).json({ ok: false, error: "unknown_origin" });
+    req.whiteLabelSite = site;
+    return next();
+  } catch {
+    return res.status(503).json({ ok: false, error: "site_unavailable" });
   }
 }
+function rejectPreviewCredentials(req, res, next) {
+  const match = /^\s*Bearer\s+(\S+)\s*$/i.exec(req.get("Authorization") || "");
+  const payload = match && jwt3.decode(match[1]);
+  if (payload && typeof payload !== "string" && payload.scope === "white-label-preview") {
+    return res.status(403).json({ ok: false, error: "preview_write_forbidden" });
+  }
+  return next();
+}
+var DEFAULT_LEGACY_ORIGINS = [
+  "https://vtautocustomer.vercel.app",
+  "https://admin-vtauto.vercel.app"
+];
+function isAllowedLegacyRequestOrigin(originHeader) {
+  if (!originHeader) return true;
+  const normalized = canonicalOrigin(originHeader);
+  if (!normalized) return false;
+  const allowed = new Set(DEFAULT_LEGACY_ORIGINS);
+  for (const candidate of [
+    config.cors.frontendUrl,
+    process.env.VT_LEGACY_PUBLIC_ORIGIN,
+    process.env.VITE_LEGACY_PUBLIC_ORIGIN
+  ]) {
+    const c = canonicalOrigin(candidate);
+    if (c) allowed.add(c);
+  }
+  if (allowed.has(normalized)) return true;
+  if (config.env !== "production") {
+    try {
+      const u = new URL(normalized);
+      if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+function signSiteAttributionToken(site) {
+  if (!site.origin) {
+    throw new Error("Cannot sign attribution token for site without origin");
+  }
+  const payload = {
+    purpose: "public-site-attribution",
+    siteId: String(site.id),
+    brandKey: site.brand_key,
+    origin: site.origin
+  };
+  return jwt3.sign(payload, config.jwt.secret, {
+    algorithm: "HS256",
+    expiresIn: "6h"
+  });
+}
+function verifySiteAttributionToken(token) {
+  try {
+    const decoded = jwt3.verify(token, config.jwt.secret, { algorithms: ["HS256"] });
+    if (!decoded || typeof decoded === "string" || decoded.purpose !== "public-site-attribution" || typeof decoded.siteId !== "string" || typeof decoded.brandKey !== "string" || typeof decoded.origin !== "string") {
+      return null;
+    }
+    const origin = canonicalOrigin(decoded.origin);
+    if (!origin || !/^[1-9]\d{0,17}$/.test(decoded.siteId)) {
+      return null;
+    }
+    return {
+      purpose: "public-site-attribution",
+      siteId: decoded.siteId,
+      brandKey: decoded.brandKey,
+      origin
+    };
+  } catch {
+    return null;
+  }
+}
+async function resolveVehicleRequestSite(req, res, next) {
+  const attributionHeader = (req.get("X-Site-Attribution") || "").trim();
+  const originHeader = req.get("Origin");
+  if (attributionHeader) {
+    const attribution = verifySiteAttributionToken(attributionHeader);
+    if (!attribution) {
+      return res.status(403).json({ ok: false, error: "invalid_site_attribution" });
+    }
+    if (originHeader !== void 0) {
+      const normalizedOrigin = canonicalOrigin(originHeader);
+      if (!normalizedOrigin || normalizedOrigin !== attribution.origin) {
+        return res.status(403).json({ ok: false, error: "origin_mismatch" });
+      }
+    }
+    try {
+      const candidates = originCandidates(attribution.origin);
+      const result = await query(
+        `SELECT id, brand_key, origin, name
+         FROM public.white_label_sites
+         WHERE id = $1 AND enabled = true AND origin = ANY($2::text[])
+         LIMIT 1`,
+        [attribution.siteId, candidates]
+      );
+      const site = result.rows[0];
+      if (!site || !site.origin) {
+        return res.status(403).json({ ok: false, error: "site_not_active" });
+      }
+      req.vehicleRequestSite = {
+        id: String(site.id),
+        brandKey: site.brand_key,
+        name: site.name,
+        origin: site.origin
+      };
+      return next();
+    } catch {
+      return res.status(503).json({ ok: false, error: "site_unavailable" });
+    }
+  }
+  if (!isAllowedLegacyRequestOrigin(originHeader)) {
+    return res.status(403).json({ ok: false, error: "vehicle_requests_origin_forbidden" });
+  }
+  req.vehicleRequestSite = null;
+  return next();
+}
+
+// gara-bot-server/src/controllers/websiteSettings.controller.ts
+function createWebsiteSettingsHandlers(dbQuery = query) {
+  async function getWebsiteSettings2(_req, res) {
+    try {
+      const result = await dbQuery(
+        `SELECT * FROM website_settings WHERE id = 1 LIMIT 1`
+      );
+      if (result.rows.length === 0) {
+        return res.status(200).json({
+          ok: true,
+          data: null
+        });
+      }
+      return res.status(200).json({
+        ok: true,
+        data: result.rows[0]
+      });
+    } catch (err) {
+      console.error("[WebsiteSettings Controller] getWebsiteSettings error:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 t\u1EA3i c\u1EA5u h\xECnh website"
+      });
+    }
+  }
+  async function updateWebsiteSettings2(req, res) {
+    try {
+      const patch = req.body;
+      const allowedKeys = [
+        "site_name",
+        "slogan",
+        "logo_url",
+        "logo_height",
+        "office_address_1",
+        "office_address_2",
+        "phone_display",
+        "phone_raw",
+        "kakao_url",
+        "zalo_url",
+        "tiktok_url",
+        "tiktok_display",
+        "facebook_url",
+        "messenger_url",
+        "social_title",
+        "social_description",
+        "social_image_url",
+        "favicon_url",
+        "banner_enabled",
+        "banner_images"
+      ];
+      const fields = [];
+      const values = [];
+      for (const key of allowedKeys) {
+        if (patch[key] !== void 0) {
+          if (key === "banner_enabled") {
+            if (typeof patch[key] !== "boolean") {
+              return res.status(400).json({
+                ok: false,
+                error: "invalid_banner_enabled",
+                message: "Tr\u1EA1ng th\xE1i b\u1EADt/t\u1EAFt banner kh\xF4ng h\u1EE3p l\u1EC7."
+              });
+            }
+            values.push(patch[key]);
+            fields.push(`${key} = $${values.length}`);
+            continue;
+          }
+          if (key === "banner_images") {
+            if (!Array.isArray(patch[key])) {
+              return res.status(400).json({
+                ok: false,
+                error: "invalid_banner_images",
+                message: "Danh s\xE1ch \u1EA3nh banner ph\u1EA3i l\xE0 m\u1EA3ng h\u1EE3p l\u1EC7."
+              });
+            }
+            if (patch[key].length > MAX_BANNER_IMAGES) {
+              return res.status(400).json({
+                ok: false,
+                error: "banner_limit_exceeded",
+                message: `T\u1ED1i \u0111a ${MAX_BANNER_IMAGES} \u1EA3nh banner trang ch\u1EE7.`
+              });
+            }
+            const sanitized = [];
+            for (const item of patch[key]) {
+              if (!isSafeBannerImageUrl(item)) {
+                return res.status(400).json({
+                  ok: false,
+                  error: "invalid_banner_images",
+                  message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh banner kh\xF4ng h\u1EE3p l\u1EC7."
+                });
+              }
+              sanitized.push(item.trim());
+            }
+            values.push(JSON.stringify(sanitized));
+            fields.push(`${key} = $${values.length}::jsonb`);
+            continue;
+          }
+          values.push(patch[key]);
+          fields.push(`${key} = $${values.length}`);
+        }
+      }
+      if (fields.length === 0) {
+        return res.status(400).json({
+          ok: false,
+          error: "bad_request",
+          message: "Kh\xF4ng c\xF3 d\u1EEF li\u1EC7u c\u1EADp nh\u1EADt"
+        });
+      }
+      fields.push("updated_at = now()");
+      const result = await dbQuery(
+        `UPDATE website_settings SET ${fields.join(", ")} WHERE id = 1 RETURNING *`,
+        values
+      );
+      return res.status(200).json({
+        ok: true,
+        data: result.rows[0] || null
+      });
+    } catch (err) {
+      console.error("[WebsiteSettings Controller] updateWebsiteSettings error:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt c\u1EA5u h\xECnh website"
+      });
+    }
+  }
+  return { getWebsiteSettings: getWebsiteSettings2, updateWebsiteSettings: updateWebsiteSettings2 };
+}
+var defaultHandlers = createWebsiteSettingsHandlers();
+var getWebsiteSettings = defaultHandlers.getWebsiteSettings;
+var updateWebsiteSettings = defaultHandlers.updateWebsiteSettings;
 
 // gara-bot-server/src/routes/websiteSettings.routes.ts
 var router12 = Router12();
@@ -6826,7 +7239,7 @@ async function getPublicOptionDefs(req, res) {
 }
 
 // gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
-import { z as z3, ZodError as ZodError2 } from "npm:zod@4.6.7";
+import { z as z4, ZodError as ZodError2 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/utils/carCatalog.ts
 var SEAT_VALUES = ["4-5", "7", "9", "11-12", "any"];
@@ -9108,31 +9521,31 @@ async function purgeExpiredNotificationHistory(params) {
 }
 
 // gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
-var brandIdSchema = z3.string().trim().min(1).max(40);
-var modelKeySchema = z3.string().trim().min(1).max(100);
-var publicCarRequestSchema = z3.object({
-  seats: z3.enum(SEAT_VALUES).nullable().optional().default(null),
-  brands: z3.array(brandIdSchema).max(15).optional().default([]),
-  otherBrand: z3.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
-  models: z3.array(modelKeySchema).max(40).optional().default([]),
-  otherModel: z3.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
-  budgetMinKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  budgetMaxKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  fuels: z3.array(z3.enum(FUEL_VALUES)).max(6).optional().default([]),
-  paymentMethod: z3.enum(PAYMENT_VALUES).nullable().optional().default(null),
-  downPaymentKrw: z3.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
-  otherNotes: z3.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
-  fullName: z3.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
-  visaType: z3.enum(VISA_VALUES).nullable().optional().default(null),
-  otherVisa: z3.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
-  needsCosigner: z3.boolean().optional().default(false),
-  phoneRaw: z3.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
-  phoneNormalized: z3.string().trim().max(20).optional(),
-  consentAccepted: z3.boolean(),
-  privacyNoticeVersion: z3.string().trim().min(1).max(50),
-  submittedAt: z3.string().trim().max(40).nullable().optional().default(null),
-  idempotencyKey: z3.string().trim().min(16).max(80).optional(),
-  _hp: z3.string().max(100).optional()
+var brandIdSchema = z4.string().trim().min(1).max(40);
+var modelKeySchema = z4.string().trim().min(1).max(100);
+var publicCarRequestSchema = z4.object({
+  seats: z4.enum(SEAT_VALUES).nullable().optional().default(null),
+  brands: z4.array(brandIdSchema).max(15).optional().default([]),
+  otherBrand: z4.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
+  models: z4.array(modelKeySchema).max(40).optional().default([]),
+  otherModel: z4.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
+  budgetMinKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  budgetMaxKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  fuels: z4.array(z4.enum(FUEL_VALUES)).max(6).optional().default([]),
+  paymentMethod: z4.enum(PAYMENT_VALUES).nullable().optional().default(null),
+  downPaymentKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
+  otherNotes: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
+  fullName: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
+  visaType: z4.enum(VISA_VALUES).nullable().optional().default(null),
+  otherVisa: z4.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
+  needsCosigner: z4.boolean().optional().default(false),
+  phoneRaw: z4.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
+  phoneNormalized: z4.string().trim().max(20).optional(),
+  consentAccepted: z4.boolean(),
+  privacyNoticeVersion: z4.string().trim().min(1).max(50),
+  submittedAt: z4.string().trim().max(40).nullable().optional().default(null),
+  idempotencyKey: z4.string().trim().min(16).max(80).optional(),
+  _hp: z4.string().max(100).optional()
 }).strict();
 function validateAndNormalizeDomainPayload(rawBody) {
   if (rawBody.consentAccepted !== true) {
@@ -9368,348 +9781,6 @@ async function postPublicVehicleRequest(req, res) {
 
 // gara-bot-server/src/controllers/analytics.controller.ts
 import { z as z5 } from "npm:zod@4.6.7";
-
-// gara-bot-server/src/middleware/white-label.middleware.ts
-import { z as z4 } from "npm:zod@4.6.7";
-import jwt3 from "npm:jsonwebtoken@9.0.2";
-var text = (max) => z4.string().max(max);
-var webUrl = z4.string().max(2048).refine((value) => {
-  if (!value) return true;
-  try {
-    const url = new URL(value);
-    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-});
-var hexColor = z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
-var elementIdEnum = z4.enum([
-  "page",
-  "header",
-  "logo",
-  "navigation",
-  "search-bar",
-  "filter-section",
-  "vehicle-listing",
-  "vehicle-card",
-  "vehicle-image",
-  "vehicle-name",
-  "vehicle-specs",
-  "vehicle-price",
-  "request-button",
-  "contact-button",
-  "footer",
-  "footer-contact",
-  "footer-addresses",
-  "footer-social",
-  "footer-copyright"
-]);
-var safeCssProp = z4.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
-var elementStyleSchema = z4.object({
-  fontFamily: safeCssProp.optional(),
-  fontSize: safeCssProp.optional(),
-  fontWeight: safeCssProp.optional(),
-  color: hexColor.optional(),
-  textAlign: z4.enum(["left", "center", "right"]).optional(),
-  lineHeight: safeCssProp.optional(),
-  letterSpacing: safeCssProp.optional(),
-  textTransform: z4.enum(["none", "uppercase", "capitalize"]).optional(),
-  backgroundColor: hexColor.optional(),
-  backgroundGradient: z4.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
-  backgroundImage: webUrl.optional(),
-  borderColor: hexColor.optional(),
-  borderWidth: safeCssProp.optional(),
-  borderStyle: z4.enum(["solid", "dashed", "none"]).optional(),
-  borderRadius: safeCssProp.optional(),
-  boxShadow: safeCssProp.optional(),
-  opacity: z4.number().min(0).max(100).optional(),
-  width: safeCssProp.optional(),
-  height: safeCssProp.optional(),
-  padding: safeCssProp.optional(),
-  margin: safeCssProp.optional(),
-  gap: safeCssProp.optional(),
-  justifyContent: z4.enum(["flex-start", "center", "flex-end", "space-between"]).optional(),
-  alignItems: z4.enum(["flex-start", "center", "flex-end"]).optional(),
-  objectFit: z4.enum(["cover", "contain", "fill"]).optional(),
-  objectPosition: z4.enum(["center", "top", "bottom", "left", "right"]).optional(),
-  iconSize: z4.number().min(12).max(48).optional(),
-  hidden: z4.boolean().optional()
-}).strict();
-var elementStyleMapSchema = z4.partialRecord(elementIdEnum, elementStyleSchema);
-var designConfigSchema = z4.object({
-  version: z4.literal(1),
-  layout: z4.object({
-    sectionOrder: z4.array(z4.enum(["search-filter", "vehicle-listing"])).max(2),
-    footerColumnOrder: z4.array(z4.enum(["brand-contact", "addresses", "social"])).max(3),
-    headerAlignment: z4.enum(["spread", "center", "left"]),
-    elements: elementStyleMapSchema,
-    responsive: z4.object({
-      tablet: elementStyleMapSchema.optional(),
-      mobile: elementStyleMapSchema.optional()
-    }).strict(),
-    customText: z4.object({
-      listingHeading: text(120).optional(),
-      footerAddressHeading: text(120).optional(),
-      footerSocialHeading: text(120).optional(),
-      requestButtonLabel: text(120).optional()
-    }).strict().optional()
-  }).strict()
-}).strict();
-var brandingFields = {
-  siteName: text(120),
-  tagline: text(250),
-  slogan: text(250),
-  logoUrl: webUrl,
-  logoHeight: z4.number().min(20).max(120).optional(),
-  faviconUrl: webUrl,
-  primaryColor: hexColor,
-  themePreset: z4.enum(["default", "neon-sport"]).optional(),
-  themeSecondaryColor: hexColor.optional(),
-  themeAccentColor: hexColor.optional(),
-  themePageBackground: hexColor.optional(),
-  themeFooterBackground: hexColor.optional(),
-  themeTextColor: hexColor.optional(),
-  themeGradient: z4.string().max(300).optional(),
-  bgDesktopUrl: webUrl.optional(),
-  bgMobileUrl: webUrl.optional(),
-  bgHeaderUrl: webUrl.optional(),
-  bgFooterUrl: webUrl.optional(),
-  bgOpacity: z4.number().min(0).max(100).optional(),
-  bgSize: z4.enum(["cover", "contain", "auto"]).optional(),
-  bgPosition: z4.enum(["center", "top", "bottom", "left", "right"]).optional(),
-  bgOverlayColor: hexColor.optional(),
-  bgOverlayOpacity: z4.number().min(0).max(95).optional(),
-  bgBlur: z4.number().min(0).max(16).optional(),
-  bgAttachment: z4.enum(["scroll", "fixed"]).optional(),
-  bgHeaderOpacity: z4.number().min(0).max(100).optional(),
-  bgFooterOpacity: z4.number().min(0).max(100).optional(),
-  designConfig: designConfigSchema.optional(),
-  socialTitle: text(200),
-  socialDescription: text(500),
-  socialImageUrl: webUrl,
-  address1: text(300),
-  address2: text(300),
-  phoneDisplay: text(80),
-  phoneRaw: z4.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
-  kakaoUrl: webUrl,
-  zaloUrl: webUrl,
-  tiktokUrl: webUrl,
-  tiktokDisplay: text(120),
-  facebookUrl: webUrl,
-  messengerUrl: webUrl
-};
-var brandingSchema = z4.object(brandingFields).partial().strict();
-var concurrencyMetadataSchema = z4.object({
-  baseUpdatedAt: z4.string().max(64).nullable().optional(),
-  baseBranding: z4.record(z4.string(), z4.unknown()).nullable().optional(),
-  baseName: z4.string().max(120).nullable().optional(),
-  forceOverwrite: z4.boolean().optional()
-}).strict();
-function publicBranding(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const source = value;
-  const result = {};
-  for (const [key, schema] of Object.entries(brandingFields)) {
-    const parsed = schema.safeParse(source[key]);
-    if (parsed.success && parsed.data !== void 0) result[key] = parsed.data;
-  }
-  return result;
-}
-function canonicalOrigin(value) {
-  if (typeof value !== "string") return null;
-  try {
-    const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") && !url.hostname.includes("*") && url.origin === value ? value : null;
-  } catch {
-    return null;
-  }
-}
-function originCandidates(origin) {
-  const normalized = canonicalOrigin(origin);
-  if (!normalized) return [];
-  const candidates = [normalized];
-  try {
-    const url = new URL(normalized);
-    const host = url.hostname.toLowerCase();
-    const isLocalOrIp = host === "localhost" || /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":");
-    if (!isLocalOrIp) {
-      const altHost = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
-      url.hostname = altHost;
-      const altOrigin = canonicalOrigin(url.origin);
-      if (altOrigin && !candidates.includes(altOrigin)) {
-        candidates.push(altOrigin);
-      }
-    }
-  } catch {
-  }
-  return candidates;
-}
-async function findEnabledSite(origin) {
-  const candidates = originCandidates(origin);
-  if (!candidates.length) return null;
-  const result = await query(
-    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1",
-    [candidates, candidates[0]]
-  );
-  return result.rows[0] || null;
-}
-function isReservedPrimaryOrigin(origin) {
-  const candidates = originCandidates(origin);
-  if (!candidates.length) return false;
-  const reserved = /* @__PURE__ */ new Set();
-  for (const raw2 of [
-    ...DEFAULT_LEGACY_ORIGINS,
-    config.cors.frontendUrl,
-    process.env.VT_LEGACY_PUBLIC_ORIGIN,
-    process.env.VITE_LEGACY_PUBLIC_ORIGIN
-  ]) {
-    const c = canonicalOrigin(raw2);
-    if (c) {
-      for (const item of originCandidates(c)) reserved.add(item);
-    }
-  }
-  return candidates.some((c) => reserved.has(c));
-}
-async function findConflictingSiteByOrigin(origin, excludeSiteId) {
-  const candidates = originCandidates(origin);
-  if (!candidates.length) return null;
-  const res = await query(
-    excludeSiteId ? "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) AND id <> $2 LIMIT 1" : "SELECT id, name, origin FROM public.white_label_sites WHERE origin = ANY($1::text[]) LIMIT 1",
-    excludeSiteId ? [candidates, excludeSiteId] : [candidates]
-  );
-  return res.rows[0] || null;
-}
-async function requirePublicSite(req, res, next) {
-  res.vary("Origin");
-  res.setHeader("Cache-Control", "no-store");
-  const origin = canonicalOrigin(req.get("Origin") ?? req.query?.origin);
-  if (!origin) return res.status(403).json({ ok: false, error: "unknown_origin" });
-  try {
-    const site = await findEnabledSite(origin);
-    if (!site) return res.status(403).json({ ok: false, error: "unknown_origin" });
-    req.whiteLabelSite = site;
-    return next();
-  } catch {
-    return res.status(503).json({ ok: false, error: "site_unavailable" });
-  }
-}
-function rejectPreviewCredentials(req, res, next) {
-  const match = /^\s*Bearer\s+(\S+)\s*$/i.exec(req.get("Authorization") || "");
-  const payload = match && jwt3.decode(match[1]);
-  if (payload && typeof payload !== "string" && payload.scope === "white-label-preview") {
-    return res.status(403).json({ ok: false, error: "preview_write_forbidden" });
-  }
-  return next();
-}
-var DEFAULT_LEGACY_ORIGINS = [
-  "https://vtautocustomer.vercel.app",
-  "https://admin-vtauto.vercel.app"
-];
-function isAllowedLegacyRequestOrigin(originHeader) {
-  if (!originHeader) return true;
-  const normalized = canonicalOrigin(originHeader);
-  if (!normalized) return false;
-  const allowed = new Set(DEFAULT_LEGACY_ORIGINS);
-  for (const candidate of [
-    config.cors.frontendUrl,
-    process.env.VT_LEGACY_PUBLIC_ORIGIN,
-    process.env.VITE_LEGACY_PUBLIC_ORIGIN
-  ]) {
-    const c = canonicalOrigin(candidate);
-    if (c) allowed.add(c);
-  }
-  if (allowed.has(normalized)) return true;
-  if (config.env !== "production") {
-    try {
-      const u = new URL(normalized);
-      if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-function signSiteAttributionToken(site) {
-  if (!site.origin) {
-    throw new Error("Cannot sign attribution token for site without origin");
-  }
-  const payload = {
-    purpose: "public-site-attribution",
-    siteId: String(site.id),
-    brandKey: site.brand_key,
-    origin: site.origin
-  };
-  return jwt3.sign(payload, config.jwt.secret, {
-    algorithm: "HS256",
-    expiresIn: "6h"
-  });
-}
-function verifySiteAttributionToken(token) {
-  try {
-    const decoded = jwt3.verify(token, config.jwt.secret, { algorithms: ["HS256"] });
-    if (!decoded || typeof decoded === "string" || decoded.purpose !== "public-site-attribution" || typeof decoded.siteId !== "string" || typeof decoded.brandKey !== "string" || typeof decoded.origin !== "string") {
-      return null;
-    }
-    const origin = canonicalOrigin(decoded.origin);
-    if (!origin || !/^[1-9]\d{0,17}$/.test(decoded.siteId)) {
-      return null;
-    }
-    return {
-      purpose: "public-site-attribution",
-      siteId: decoded.siteId,
-      brandKey: decoded.brandKey,
-      origin
-    };
-  } catch {
-    return null;
-  }
-}
-async function resolveVehicleRequestSite(req, res, next) {
-  const attributionHeader = (req.get("X-Site-Attribution") || "").trim();
-  const originHeader = req.get("Origin");
-  if (attributionHeader) {
-    const attribution = verifySiteAttributionToken(attributionHeader);
-    if (!attribution) {
-      return res.status(403).json({ ok: false, error: "invalid_site_attribution" });
-    }
-    if (originHeader !== void 0) {
-      const normalizedOrigin = canonicalOrigin(originHeader);
-      if (!normalizedOrigin || normalizedOrigin !== attribution.origin) {
-        return res.status(403).json({ ok: false, error: "origin_mismatch" });
-      }
-    }
-    try {
-      const candidates = originCandidates(attribution.origin);
-      const result = await query(
-        `SELECT id, brand_key, origin, name
-         FROM public.white_label_sites
-         WHERE id = $1 AND enabled = true AND origin = ANY($2::text[])
-         LIMIT 1`,
-        [attribution.siteId, candidates]
-      );
-      const site = result.rows[0];
-      if (!site || !site.origin) {
-        return res.status(403).json({ ok: false, error: "site_not_active" });
-      }
-      req.vehicleRequestSite = {
-        id: String(site.id),
-        brandKey: site.brand_key,
-        name: site.name,
-        origin: site.origin
-      };
-      return next();
-    } catch {
-      return res.status(503).json({ ok: false, error: "site_unavailable" });
-    }
-  }
-  if (!isAllowedLegacyRequestOrigin(originHeader)) {
-    return res.status(403).json({ ok: false, error: "vehicle_requests_origin_forbidden" });
-  }
-  req.vehicleRequestSite = null;
-  return next();
-}
-
-// gara-bot-server/src/controllers/analytics.controller.ts
 var BOT_UA_RE = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegrambot|headless|playwright|puppeteer|lighthouse|curl|wget|python-requests|axios|node-fetch|postman/i;
 var EVENT_TYPES = [
   "page_view",
@@ -11620,7 +11691,9 @@ var ALLOWED_PARTNER_BRANDING_KEYS = [
   "zaloUrl",
   "kakaoUrl",
   "tiktokUrl",
-  "tiktokDisplay"
+  "tiktokDisplay",
+  "bannerEnabled",
+  "bannerImages"
 ];
 var MAX_BRANDING_BYTES2 = 2 * 1024 * 1024;
 var R2_TIMEOUT_MS2 = 15e3;

@@ -19,6 +19,7 @@ import {
 import { useAuthStore } from '../store/useAuthStore'
 import { WebsiteManagersSection, type WhiteLabelSite } from './WhiteLabelSitesEditor'
 import SiteAdminSettingsPanel from './SiteAdminSettingsPanel'
+import SiteBannerManagerSection from './SiteBannerManagerSection'
 import WebsiteAnalyticsPanel from './WebsiteAnalyticsPanel'
 import {
   saveSiteBrandingFields,
@@ -157,6 +158,7 @@ export default function SiteManagementWorkspace({
   const [socialToast, setSocialToast] = useState<string | null>(null)
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialDirty, setSocialDirty] = useState(false)
+  const [bannerDirty, setBannerDirty] = useState(false)
 
   const logoInputRef = useRef<HTMLInputElement>(null)
   const socialImageInputRef = useRef<HTMLInputElement>(null)
@@ -181,6 +183,7 @@ export default function SiteManagementWorkspace({
     setIdentityDirty(false)
     setContactDirty(false)
     setSocialDirty(false)
+    setBannerDirty(false)
     setIdentityToast(null)
     setIdentityError(null)
     setContactToast(null)
@@ -203,8 +206,8 @@ export default function SiteManagementWorkspace({
   }, [])
 
   useEffect(() => {
-    onDirtyChange?.(identityDirty || contactDirty || socialDirty)
-  }, [identityDirty, contactDirty, socialDirty, onDirtyChange])
+    onDirtyChange?.(identityDirty || contactDirty || socialDirty || bannerDirty)
+  }, [identityDirty, contactDirty, socialDirty, bannerDirty, onDirtyChange])
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -787,6 +790,15 @@ export default function SiteManagementWorkspace({
                 </div>
               </div>
             </form>
+
+            <SiteBannerManagerSection
+              key={`banner-${site.id}`}
+              mode={mode}
+              site={site}
+              themePrimary={themePrimary}
+              onSiteUpdated={(updated) => onSiteUpdated?.(updated)}
+              onDirtyChange={setBannerDirty}
+            />
 
             <WebsiteAnalyticsPanel
               key={`analytics-${site.id}`}

@@ -4,6 +4,23 @@ import { config } from '../config/index.js';
 import { z } from 'zod';
 import jwt from 'jsonwebtoken';
 
+export const MAX_BANNER_IMAGES = 10;
+const BANNER_ASSET_PATH_RE =
+  /^\/api\/branding-assets\/(?:site-[1-9]\d{0,17}|draft)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
+
+export function isSafeBannerImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (BANNER_ASSET_PATH_RE.test(trimmed)) return true;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 const text = (max: number) => z.string().max(max);
 const webUrl = z.string().max(2048).refine(value => {
   if (!value) return true;
@@ -11,6 +28,9 @@ const webUrl = z.string().max(2048).refine(value => {
     const url = new URL(value);
     return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
   } catch { return false; }
+});
+const bannerImageUrl = z.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl, {
+  message: 'Đường dẫn ảnh banner không hợp lệ.',
 });
 const hexColor = z.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
 const elementIdEnum = z.enum([
@@ -115,6 +135,8 @@ const brandingFields = {
   address1: text(300), address2: text(300), phoneDisplay: text(80),
   phoneRaw: z.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
   kakaoUrl: webUrl, zaloUrl: webUrl, tiktokUrl: webUrl, tiktokDisplay: text(120), facebookUrl: webUrl, messengerUrl: webUrl,
+  bannerEnabled: z.boolean().optional(),
+  bannerImages: z.array(bannerImageUrl).max(MAX_BANNER_IMAGES, 'Tối đa 10 ảnh banner trang chủ.').optional(),
 };
 export const brandingSchema = z.object(brandingFields).partial().strict();
 
@@ -134,7 +156,13 @@ export function publicBranding(value: unknown): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(brandingFields)) {
     const parsed = schema.safeParse(source[key]);
-    if (parsed.success && parsed.data !== undefined) result[key] = parsed.data;
+    if (parsed.success && parsed.data !== undefined) {
+      result[key] = parsed.data;
+    } else if (key === 'bannerImages' && Array.isArray(source.bannerImages)) {
+      result.bannerImages = source.bannerImages
+        .filter((item): item is string => isSafeBannerImageUrl(item))
+        .slice(0, MAX_BANNER_IMAGES);
+    }
   }
   return result;
 }

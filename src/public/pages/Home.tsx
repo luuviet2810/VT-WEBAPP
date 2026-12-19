@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Car, PhoneCall, RotateCcw } from 'lucide-react'
 import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
 import PublicHeader from '../components/PublicHeader'
-import BannerCarousel, { type BannerSlide } from '../components/BannerCarousel'
+import BannerCarousel from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
 import { formatKRW, fuelLabel } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
@@ -201,6 +201,7 @@ function UpcomingVehicleCard({
  * - Section 2: "XE SẮP VỀ" (hiển thị các xe chuẩn bị về, giá luôn là "Liên hệ")
  */
 export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => void }) {
+  const { name: siteName, bannerEnabled, bannerImages } = useBranding()
   const [vehicles, setVehicles] = useState<PublicVehicle[] | null>(null)
   const [upcomingList, setUpcomingList] = useState<PublicVehicle[]>([])
   const [filteredVehicles, setFilteredVehicles] = useState<PublicVehicle[] | null>(null)
@@ -267,17 +268,10 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     return map
   }, [images])
 
-  const bannerSlides: BannerSlide[] = useMemo(() => {
-    if (!PUBLIC_BANNER_ENABLED || !availableVehicles) return []
-    const candidates = availableVehicles.filter((v) => coverByVehicle.has(v.id))
-    // Chọn ngẫu nhiên tối đa 8 xe, không thay đổi thứ tự danh sách chính.
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
-      ;[candidates[i], candidates[j]] = [candidates[j], candidates[i]]
-    }
-    return candidates.slice(0, 8)
-      .map((v) => ({ vehicle: v, image: coverByVehicle.get(v.id) }))
-  }, [availableVehicles, coverByVehicle])
+  const visibleBannerImages = useMemo(() => {
+    if (!PUBLIC_BANNER_ENABLED || !bannerEnabled) return []
+    return bannerImages
+  }, [bannerEnabled, bannerImages])
 
   const displayList = filteredVehicles ?? availableVehicles ?? []
 
@@ -287,7 +281,11 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} onOpenCarRequest={onOpenCarRequest} />
     <main className="public-theme-main bg-[#f5f7f9]">
       {/* BANNER */}
-      {PUBLIC_BANNER_ENABLED && bannerSlides.length > 0 && <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5"><BannerCarousel slides={bannerSlides} /></div>}
+      {visibleBannerImages.length > 0 && (
+        <div className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5">
+          <BannerCarousel images={visibleBannerImages} siteName={siteName} />
+        </div>
+      )}
 
       <div className="mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8">
         {/* ======================================================== */}

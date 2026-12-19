@@ -18,8 +18,8 @@ export const SITE_CONFIG = {
 // Chỉ bật sau khi luồng kiểm tra trả góp đã hoàn thiện và được duyệt.
 export const PUBLIC_FINANCING_ENABLED = false
 
-// Tạm ẩn slideshow; giữ component để thiết kế lại sau.
-export const PUBLIC_BANNER_ENABLED = false
+// Bật hiển thị banner trang chủ (mỗi website tự bật/tắt và cấu hình ảnh trong Quản lý website).
+export const PUBLIC_BANNER_ENABLED = true
 
 export interface SiteSettings {
   address1: string

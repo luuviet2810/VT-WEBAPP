@@ -6,11 +6,23 @@ import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; bannerEnabled: boolean; bannerImages: string[]; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
+const MAX_PUBLIC_BANNER_IMAGES = 10
 
 function text(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
 const DEFAULT_THEME: PublicTheme = deriveThemeFromBranding({ themePreset: 'default' })
+
+function bannerUrlList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const urls: string[] = []
+  for (const item of raw) {
+    const u = webUrl(item)
+    if (u) urls.push(u)
+    if (urls.length >= MAX_PUBLIC_BANNER_IMAGES) break
+  }
+  return urls
+}
 
 function brandingFromPayload(
   siteNameFallback: string,
@@ -30,6 +42,8 @@ function brandingFromPayload(
     socialTitle: text(b.socialTitle),
     socialDescription: text(b.socialDescription),
     socialImageUrl: webUrl(b.socialImageUrl),
+    bannerEnabled: b.bannerEnabled === true || b.banner_enabled === true,
+    bannerImages: bannerUrlList(b.bannerImages ?? b.banner_images),
     siteAttributionToken: opts.siteAttributionToken || '',
     isPreview: opts.isPreview,
     settings: {
@@ -49,8 +63,14 @@ function brandingFromPayload(
 }
 
 function webUrl(value: unknown): string {
+  const raw = text(value)
+  if (!raw) return ''
+  if (/^\/api\/branding-assets\//.test(raw)) {
+    const base = getApiBaseUrl().replace(/\/+$/, '')
+    return `${base}${raw}`
+  }
   try {
-    const url = new URL(text(value))
+    const url = new URL(raw)
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : ''
   } catch { return '' }
 }
@@ -111,6 +131,8 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             socialTitle: resolvedTitle,
             socialDescription: resolvedDesc,
             socialImageUrl: resolvedSocialImage,
+            bannerEnabled: row.banner_enabled === true || row.bannerEnabled === true,
+            bannerImages: bannerUrlList(row.banner_images ?? row.bannerImages),
             isPreview: isPrimaryPreview,
             settings: {
               address1: field('office_address_1', 'address1', DEFAULT_SITE_SETTINGS.address1),

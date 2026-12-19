@@ -68,6 +68,8 @@ const ALLOWED_PARTNER_BRANDING_KEYS = [
   'kakaoUrl',
   'tiktokUrl',
   'tiktokDisplay',
+  'bannerEnabled',
+  'bannerImages',
 ] as const;
 
 const MAX_BRANDING_BYTES = 2 * 1024 * 1024;

@@ -8,6 +8,22 @@ export interface ManagedSiteSummary extends WhiteLabelSite {
 
 const ALLOWED_LOGO_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const MAX_LOGO_BYTES = 2 * 1024 * 1024
+export const MAX_BANNER_IMAGES = 10
+
+export function normalizeBannerImages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const result: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (!trimmed) continue
+    if (/^https?:\/\//i.test(trimmed) || /^\/api\/branding-assets\//.test(trimmed)) {
+      result.push(resolveAssetUrl(trimmed))
+    }
+    if (result.length >= MAX_BANNER_IMAGES) break
+  }
+  return result
+}
 
 function logoErrorMessage(err: unknown, stage: string): string {
   const apiErr = err as { statusCode?: number; errorCode?: string; details?: { message?: string }; message?: string }
@@ -72,6 +88,75 @@ async function optimizeLogoFile(file: File): Promise<File> {
   throw new Error('Không thể tối ưu logo xuống dưới 2 MB mà vẫn giữ chất lượng ảnh.')
 }
 
+async function optimizeBannerFile(file: File): Promise<File> {
+  const extensionType = /\.jpe?g$/i.test(file.name) ? 'image/jpeg' : /\.webp$/i.test(file.name) ? 'image/webp' : /\.png$/i.test(file.name) ? 'image/png' : ''
+  const declaredType = file.type || extensionType
+  if (!ALLOWED_LOGO_MIME_TYPES.has(declaredType)) {
+    throw new Error('Không nhận diện được ảnh banner. Chỉ hỗ trợ PNG, JPEG hoặc WebP.')
+  }
+
+  let bitmap: ImageBitmap
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image', premultiplyAlpha: 'none' })
+  } catch {
+    throw new Error('File không phải ảnh PNG, JPEG hoặc WebP hợp lệ hoặc đã bị hỏng.')
+  }
+
+  try {
+    const maxDimension = 1800
+    const alreadyCompact =
+      file.size > 0 &&
+      file.size <= 350 * 1024 &&
+      bitmap.width <= maxDimension &&
+      bitmap.height <= maxDimension &&
+      file.type === declaredType
+    if (alreadyCompact) {
+      return file
+    }
+
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+    let width = Math.max(1, Math.round(bitmap.width * scale))
+    let height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Trình duyệt không hỗ trợ xử lý ảnh banner.')
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      canvas.width = width
+      canvas.height = height
+      ctx.clearRect(0, 0, width, height)
+      ctx.drawImage(bitmap, 0, 0, width, height)
+      const candidates: Array<{ mime: 'image/webp' | 'image/jpeg' | 'image/png'; ext: string; blob: Blob | null }> = []
+      const webpBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85))
+      candidates.push({ mime: 'image/webp', ext: '.webp', blob: webpBlob })
+      if (declaredType === 'image/jpeg') {
+        const jpgBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+        candidates.push({ mime: 'image/jpeg', ext: '.jpg', blob: jpgBlob })
+      } else if (declaredType === 'image/png' && file.size <= MAX_LOGO_BYTES) {
+        const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+        candidates.push({ mime: 'image/png', ext: '.png', blob: pngBlob })
+      }
+      const valid = candidates
+        .filter((c): c is { mime: 'image/webp' | 'image/jpeg' | 'image/png'; ext: string; blob: Blob } => Boolean(c.blob && c.blob.size <= MAX_LOGO_BYTES))
+        .sort((a, b) => a.blob.size - b.blob.size)
+      if (valid.length > 0) {
+        const best = valid[0]
+        if (file.size <= MAX_LOGO_BYTES && bitmap.width <= maxDimension && bitmap.height <= maxDimension && best.blob.size >= file.size && file.type === declaredType) {
+          return file
+        }
+        return new File([best.blob], file.name.replace(/\.[^.]+$/, best.ext), { type: best.mime, lastModified: Date.now() })
+      }
+      width = Math.max(480, Math.round(width * 0.8))
+      height = Math.max(160, Math.round(height * 0.8))
+    }
+  } finally {
+    bitmap.close()
+  }
+  throw new Error('Không thể tối ưu ảnh banner xuống dưới 2 MB mà vẫn giữ chất lượng ảnh.')
+}
+
 function resolveAssetUrl(pathOrUrl: string): string {
   const trimmed = (pathOrUrl || '').trim()
   if (!trimmed) return ''
@@ -123,6 +208,8 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
           : 'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.',
       socialImageUrl: typeof s.social_image_url === 'string' ? s.social_image_url : '',
       faviconUrl: typeof s.favicon_url === 'string' ? s.favicon_url : '',
+      bannerEnabled: Boolean(s.banner_enabled ?? s.bannerEnabled),
+      bannerImages: normalizeBannerImages(s.banner_images ?? s.bannerImages),
     },
   }
 }
@@ -164,6 +251,11 @@ export async function saveSiteBrandingFields(
   // and Partner Domain Admin saves.
   mergedBranding.logoUrl = String(mergedBranding.logoUrl ?? '')
   mergedBranding.logoHeight = persistedLogoHeight
+  if (Array.isArray(patch.bannerImages) && patch.bannerImages.length > MAX_BANNER_IMAGES) {
+    throw new Error(`Tối đa ${MAX_BANNER_IMAGES} ảnh banner trang chủ.`)
+  }
+  mergedBranding.bannerEnabled = Boolean(mergedBranding.bannerEnabled)
+  mergedBranding.bannerImages = normalizeBannerImages(mergedBranding.bannerImages)
 
   if (mode === 'partner') {
     const updated = await apiPut<WhiteLabelSite>(
@@ -207,6 +299,8 @@ export async function saveSiteBrandingFields(
       social_description: String(mergedBranding.socialDescription ?? ''),
       social_image_url: String(mergedBranding.socialImageUrl ?? ''),
       favicon_url: String(mergedBranding.faviconUrl ?? ''),
+      banner_enabled: Boolean(mergedBranding.bannerEnabled),
+      banner_images: normalizeBannerImages(mergedBranding.bannerImages),
     }, { timeoutMs: 20000 })
 
     const nextName = typeof saved?.site_name === 'string' && saved.site_name.trim() ? saved.site_name : resolvedName
@@ -233,6 +327,8 @@ export async function saveSiteBrandingFields(
         socialDescription: typeof saved?.social_description === 'string' ? saved.social_description : String(mergedBranding.socialDescription ?? ''),
         socialImageUrl: typeof saved?.social_image_url === 'string' ? saved.social_image_url : String(mergedBranding.socialImageUrl ?? ''),
         faviconUrl: typeof saved?.favicon_url === 'string' ? saved.favicon_url : String(mergedBranding.faviconUrl ?? ''),
+        bannerEnabled: typeof saved?.banner_enabled === 'boolean' ? saved.banner_enabled : Boolean(mergedBranding.bannerEnabled),
+        bannerImages: saved?.banner_images !== undefined ? normalizeBannerImages(saved.banner_images) : normalizeBannerImages(mergedBranding.bannerImages),
       },
     }
   }
@@ -279,15 +375,16 @@ export async function createSitePreviewUrl(
   return `${origin}/?mode=public&previewScope=${encodeURIComponent(String(site.id))}#preview=${encodeURIComponent(res.token)}`
 }
 
-export async function uploadSiteLogoToR2(
+async function uploadBrandingAssetFileToR2(
   mode: 'admin' | 'partner',
   siteId: string,
-  file: File,
+  preparedFile: File,
+  assetLabel: 'logo' | 'banner',
   signal?: AbortSignal,
 ): Promise<string> {
-  const preparedFile = await optimizeLogoFile(file)
+  const labelText = assetLabel === 'banner' ? 'ảnh banner' : 'logo'
   if (!preparedFile.size || preparedFile.size > MAX_LOGO_BYTES) {
-    throw new Error('Dung lượng ảnh sau tối ưu vẫn vượt quá 2 MB.')
+    throw new Error(`Dung lượng ${labelText} sau tối ưu vẫn vượt quá 2 MB.`)
   }
 
   const isNumericSiteId = /^[1-9]\d{0,17}$/.test(String(siteId))
@@ -304,10 +401,11 @@ export async function uploadSiteLogoToR2(
       ? `/api/partner/sites/${encodeURIComponent(siteId)}/assets/confirm-upload`
       : '/api/branding-assets/confirm-upload'
 
+  const defaultName = assetLabel === 'banner' ? 'banner.webp' : 'logo.png'
   const presignPayload =
     mode === 'partner'
-      ? { fileName: preparedFile.name || 'logo.png', fileSize: preparedFile.size, mimeType: preparedFile.type }
-      : { siteId: isNumericSiteId ? String(siteId) : null, fileName: preparedFile.name || 'logo.png', fileSize: preparedFile.size, mimeType: preparedFile.type }
+      ? { fileName: preparedFile.name || defaultName, fileSize: preparedFile.size, mimeType: preparedFile.type }
+      : { siteId: isNumericSiteId ? String(siteId) : null, fileName: preparedFile.name || defaultName, fileSize: preparedFile.size, mimeType: preparedFile.type }
 
   let presign: { uploadUrl: string; key: string; path?: string }
   try {
@@ -317,16 +415,16 @@ export async function uploadSiteLogoToR2(
       { signal, timeoutMs: 15000 },
     )
   } catch (err) {
-    throw new Error(logoErrorMessage(err, 'Yêu cầu cấp URL tải logo'))
+    throw new Error(logoErrorMessage(err, `Yêu cầu cấp URL tải ${labelText}`))
   }
   if (!presign?.uploadUrl || !presign?.key) {
-    throw new Error('Yêu cầu cấp URL tải logo thất bại: máy chủ không trả về presigned URL.')
+    throw new Error(`Yêu cầu cấp URL tải ${labelText} thất bại: máy chủ không trả về presigned URL.`)
   }
 
   try {
     await directPutToPresignedR2(presign.uploadUrl, preparedFile, signal ?? new AbortController().signal, 25000)
   } catch (err) {
-    throw new Error(`Tải logo lên R2 thất bại: ${err instanceof Error ? err.message : 'R2 không chấp nhận tệp.'}`)
+    throw new Error(`Tải ${labelText} lên R2 thất bại: ${err instanceof Error ? err.message : 'R2 không chấp nhận tệp.'}`)
   }
 
   let confirmed: { verified?: boolean; path?: string; assetPath?: string }
@@ -337,7 +435,7 @@ export async function uploadSiteLogoToR2(
       { signal, timeoutMs: 15000 },
     )
   } catch (err) {
-    throw new Error(logoErrorMessage(err, 'Xác nhận logo'))
+    throw new Error(logoErrorMessage(err, `Xác nhận ${labelText}`))
   }
 
   const rawPath = confirmed?.path || confirmed?.assetPath || presign.path || ''
@@ -345,4 +443,24 @@ export async function uploadSiteLogoToR2(
     throw new Error('Máy chủ không trả về đường dẫn ảnh sau khi xác nhận.')
   }
   return resolveAssetUrl(rawPath)
+}
+
+export async function uploadSiteLogoToR2(
+  mode: 'admin' | 'partner',
+  siteId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<string> {
+  const preparedFile = await optimizeLogoFile(file)
+  return uploadBrandingAssetFileToR2(mode, siteId, preparedFile, 'logo', signal)
+}
+
+export async function uploadSiteBannerToR2(
+  mode: 'admin' | 'partner',
+  siteId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<string> {
+  const preparedFile = await optimizeBannerFile(file)
+  return uploadBrandingAssetFileToR2(mode, siteId, preparedFile, 'banner', signal)
 }

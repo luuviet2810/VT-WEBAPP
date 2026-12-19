@@ -1,161 +1,440 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
-import type { PublicVehicle, PublicVehicleImage } from '../publicApi'
-import { formatKRW, fuelLabel, mileageLabel } from '../format'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
-export interface BannerSlide {
-  vehicle: PublicVehicle
-  image?: PublicVehicleImage
+export interface BannerCarouselProps {
+  images: string[]
+  siteName?: string
 }
 
-const AUTOPLAY_MS = 4000
+const AUTOPLAY_INTERVAL_MS = 4000
+const TRANSITION_MS = 420
+const MAX_BANNER_SLIDES = 10
 
-function vehicleTitle(v: PublicVehicle): string {
-  const model = v.model.trim()
-  const brand = v.brand?.trim() ?? ''
-  if (!brand || model.toLowerCase() === brand.toLowerCase() || model.toLowerCase().startsWith(brand.toLowerCase() + ' ')) return model
-  return [brand, model].filter(Boolean).join(' ')
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReduced(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+  return reduced
 }
 
-function PreviewTile({ slide, direction, onClick }: { slide: BannerSlide; direction: 'prev' | 'next'; onClick: () => void }) {
-  const { vehicle, image } = slide
-  return (
-    <button type="button" data-testid="banner-neighbor" aria-label={direction === 'prev' ? 'Xem trước: ' + vehicleTitle(vehicle) : 'Xem tiếp: ' + vehicleTitle(vehicle)}
-      onClick={onClick} className="group relative min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors hover:border-[var(--public-primary,#14243e)] focus-visible:outline-[var(--public-primary,#14243e)]">
-      <div className="flex aspect-[4/3] max-h-[208px] w-full items-center justify-center overflow-hidden bg-[#f5f7f9]">
-        {image && <img src={image.thumbnail || image.url} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />}
-      </div>
-      <div className="flex items-center justify-between gap-2 px-3 py-2">
-        <span className="min-w-0 truncate text-xs font-semibold text-slate-600">{vehicleTitle(vehicle)}</span>
-        <span className="shrink-0 text-[var(--public-secondary,#14243e)]">{direction === 'prev' ? <ChevronLeft size={17} /> : <ChevronRight size={17} />}</span>
-      </div>
-    </button>
+export default function BannerCarousel({ images, siteName }: BannerCarouselProps) {
+  const slides = useMemo(
+    () =>
+      (Array.isArray(images) ? images : [])
+        .map((src) => (typeof src === 'string' ? src.trim() : ''))
+        .filter(Boolean)
+        .slice(0, MAX_BANNER_SLIDES),
+    [images],
   )
-}
+  const count = slides.length
+  const isInteractive = count >= 2
+  const reducedMotion = usePrefersReducedMotion()
 
-/**
- * Carousel đầu trang — scroll-snap native (vuốt mượt trên mobile),
- * tự chuyển slide, indicator "n / N" + dots. Chỉ nhận xe public
- * (dữ liệu do Home fetch từ public_vehicles).
- */
-export default function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const idxRef = useRef(0)
-  const [idx, setIdx] = useState(0)
-  const n = slides.length
-  const [paused, setPaused] = useState(false)
+  // Track layout for infinite loop: [lastClone, ...slides, firstClone]
+  // Real slide `i` sits at trackIndex `i + 1`.
+  const trackSlides = useMemo(() => {
+    if (count < 2) return slides
+    return [slides[count - 1], ...slides, slides[0]]
+  }, [count, slides])
 
-  function goTo(i: number) {
-    const el = ref.current
-    if (!el || n < 1) return
-    const next = (i + n) % n
-    el.scrollTo({ left: next * el.clientWidth, behavior: Math.abs(next - idxRef.current) > 1 ? 'auto' : 'smooth' })
-  }
+  const [trackIndex, setTrackIndex] = useState(isInteractive ? 1 : 0)
+  const [isTransitionEnabled, setIsTransitionEnabled] = useState(true)
+  const [dragOffsetPx, setDragOffsetPx] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  const [isTabHidden, setIsTabHidden] = useState(
+    () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  )
 
-  // Auto-advance
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const trackIndexRef = useRef(trackIndex)
+  trackIndexRef.current = trackIndex
+  const isTransitionRef = useRef(isTransitionEnabled)
+  isTransitionRef.current = isTransitionEnabled
+
+  const normalizeBoundaryIfNeeded = useCallback(() => {
+    if (!isInteractive) return
+    const current = trackIndexRef.current
+    if (current === 0) {
+      setIsTransitionEnabled(false)
+      setTrackIndex(count)
+      trackIndexRef.current = count
+    } else if (current === count + 1) {
+      setIsTransitionEnabled(false)
+      setTrackIndex(1)
+      trackIndexRef.current = 1
+    }
+  }, [count, isInteractive])
+
+  // Reset position cleanly if slide array changes length/contents
   useEffect(() => {
-    if (n < 2 || paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const timer = setInterval(() => {
-      const el = ref.current
-      if (!el) return
-      const next = (idxRef.current + 1) % n
-      el.scrollTo({ left: next * el.clientWidth, behavior: next === 0 ? 'auto' : 'smooth' })
-    }, AUTOPLAY_MS)
-    return () => clearInterval(timer)
-  }, [n, paused])
+    setIsTransitionEnabled(false)
+    setTrackIndex(isInteractive ? 1 : 0)
+    setDragOffsetPx(0)
+    setIsDragging(false)
+  }, [isInteractive, count, slides.join('|')])
 
-  // Keep the selected vehicle aligned when viewport size/orientation changes.
+  // Auto-snap clone boundaries cleanly (immediate under reduced-motion, fallback timer if transitionend is skipped)
   useEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    let lastWidth = el.clientWidth
-    const observer = new ResizeObserver(() => {
-      const width = el.clientWidth
-      if (!width || width === lastWidth) return
-      lastWidth = width
-      el.scrollTo({ left: idxRef.current * width, behavior: 'auto' })
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
+    if (!isInteractive || isDragging) return
+    if (trackIndex !== 0 && trackIndex !== count + 1) return
+    if (reducedMotion) {
+      setIsTransitionEnabled(false)
+      setTrackIndex(trackIndex === 0 ? count : 1)
+      return
+    }
+    const fallback = window.setTimeout(() => {
+      normalizeBoundaryIfNeeded()
+    }, TRANSITION_MS + 80)
+    return () => window.clearTimeout(fallback)
+  }, [isInteractive, isDragging, trackIndex, count, reducedMotion, normalizeBoundaryIfNeeded])
+
+  // Re-enable CSS transition after any instant clone wrap snap
+  useEffect(() => {
+    if (!isTransitionEnabled && !isDragging) {
+      const raf = requestAnimationFrame(() => {
+        setIsTransitionEnabled(true)
+      })
+      return () => cancelAnimationFrame(raf)
+    }
+  }, [isTransitionEnabled, isDragging])
+
+  // Pause autoplay while document tab is hidden
+  useEffect(() => {
+    const onVisibility = () => setIsTabHidden(document.visibilityState === 'hidden')
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
 
-  function handleScroll() {
-    const el = ref.current
-    if (!el) return
-    if (!el.clientWidth) return
-    const i = Math.max(0, Math.min(n - 1, Math.round(el.scrollLeft / el.clientWidth)))
-    if (i !== idxRef.current) {
-      idxRef.current = i
-      setIdx(i)
+  const activeRealIndex = useMemo(() => {
+    if (count <= 1) return 0
+    if (trackIndex === 0) return count - 1
+    if (trackIndex === count + 1) return 0
+    return Math.max(0, Math.min(count - 1, trackIndex - 1))
+  }, [count, trackIndex])
+
+  const goStep = useCallback(
+    (delta: -1 | 1) => {
+      if (!isInteractive) return
+      if (reducedMotion) {
+        const nextReal = (activeRealIndex + delta + count) % count
+        setIsTransitionEnabled(false)
+        setTrackIndex(nextReal + 1)
+        return
+      }
+      let base = trackIndexRef.current
+      if (base === 0 || base === count + 1) {
+        base = base === 0 ? count : 1
+        setIsTransitionEnabled(false)
+        setTrackIndex(base)
+        trackIndexRef.current = base
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setIsTransitionEnabled(true)
+            setTrackIndex(base + delta)
+          })
+        })
+        return
+      }
+      setIsTransitionEnabled(true)
+      setTrackIndex(base + delta)
+    },
+    [activeRealIndex, count, isInteractive, reducedMotion],
+  )
+
+  const goToReal = useCallback(
+    (realIdx: number) => {
+      if (!isInteractive) return
+      const clamped = Math.max(0, Math.min(count - 1, realIdx))
+      setIsTransitionEnabled(true)
+      setTrackIndex(clamped + 1)
+    },
+    [count, isInteractive],
+  )
+
+  // Auto-advance every 4 seconds (only for >= 2 slides, paused on drag/hover/reduced motion/hidden tab)
+  useEffect(() => {
+    if (!isInteractive || reducedMotion || isDragging || isHovered || isTabHidden) return
+    const timer = window.setInterval(() => {
+      goStep(1)
+    }, AUTOPLAY_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [isInteractive, reducedMotion, isDragging, isHovered, isTabHidden, trackIndex, goStep])
+
+  // Non-passive mobile touch listeners so vertical page scrolling ALWAYS passes through cleanly
+  // while horizontal swipes prevent horizontal rubberband and smoothly follow the finger.
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el || !isInteractive) return
+
+    let startX = 0
+    let startY = 0
+    let lastX = 0
+    let gestureLock: 'horizontal' | 'vertical' | null = null
+    let tracking = false
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        tracking = false
+        return
+      }
+      normalizeBoundaryIfNeeded()
+      const touch = e.touches[0]
+      startX = touch.clientX
+      startY = touch.clientY
+      lastX = touch.clientX
+      gestureLock = null
+      tracking = true
     }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!tracking || e.touches.length !== 1) return
+      const touch = e.touches[0]
+      const dx = touch.clientX - startX
+      const dy = touch.clientY - startY
+
+      if (!gestureLock) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          gestureLock = 'vertical'
+          return
+        }
+        gestureLock = 'horizontal'
+        setIsDragging(true)
+        setIsTransitionEnabled(false)
+      }
+
+      if (gestureLock === 'horizontal') {
+        if (e.cancelable) e.preventDefault()
+        lastX = touch.clientX
+        setDragOffsetPx(dx)
+      }
+    }
+
+    const finishTouch = () => {
+      if (!tracking) return
+      tracking = false
+      if (gestureLock === 'horizontal') {
+        const dx = lastX - startX
+        const width = el.clientWidth || 320
+        const threshold = Math.min(72, width * 0.16)
+        setIsDragging(false)
+        setDragOffsetPx(0)
+        setIsTransitionEnabled(true)
+        if (dx <= -threshold) {
+          goStep(1)
+        } else if (dx >= threshold) {
+          goStep(-1)
+        }
+      }
+      gestureLock = null
+    }
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: true })
+    el.addEventListener('touchmove', handleTouchMove, { passive: false })
+    el.addEventListener('touchend', finishTouch, { passive: true })
+    el.addEventListener('touchcancel', finishTouch, { passive: true })
+
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart)
+      el.removeEventListener('touchmove', handleTouchMove)
+      el.removeEventListener('touchend', finishTouch)
+      el.removeEventListener('touchcancel', finishTouch)
+    }
+  }, [isInteractive, goStep, normalizeBoundaryIfNeeded])
+
+  // Desktop mouse drag support (ignores clicks on nav buttons & pagination dots)
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isInteractive || e.button !== 0) return
+    if ((e.target as HTMLElement).closest('button')) return
+    normalizeBoundaryIfNeeded()
+    const el = viewportRef.current
+    const startX = e.clientX
+    let currentDx = 0
+    let dragging = false
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const dx = moveEvent.clientX - startX
+      if (!dragging && Math.abs(dx) < 6) return
+      if (!dragging) {
+        dragging = true
+        setIsDragging(true)
+        setIsTransitionEnabled(false)
+      }
+      currentDx = dx
+      setDragOffsetPx(dx)
+    }
+
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+      if (!dragging) return
+      const width = el?.clientWidth || 640
+      const threshold = Math.min(84, width * 0.14)
+      setIsDragging(false)
+      setDragOffsetPx(0)
+      setIsTransitionEnabled(true)
+      if (currentDx <= -threshold) {
+        goStep(1)
+      } else if (currentDx >= threshold) {
+        goStep(-1)
+      }
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
   }
 
-  if (n === 0) return null
+  if (count === 0) return null
 
-  const showNeighbors = n >= 3
-  const previous = (idx + n - 1) % n
-  const following = (idx + 1) % n
+  const altPrefix = siteName?.trim() || 'VT AUTO'
+
+  // Single static image (no loop, no arrows, no dots)
+  if (count === 1) {
+    return (
+      <section
+        aria-label={`Banner ${altPrefix}`}
+        data-testid="homepage-banner"
+        data-banner-mode="static"
+        className="w-full"
+      >
+        <div className="relative aspect-[3/1] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100 shadow-xs">
+          <img
+            src={slides[0]}
+            alt={`Banner ${altPrefix}`}
+            className="block h-full w-full select-none object-cover"
+            loading="eager"
+            decoding="async"
+            draggable={false}
+          />
+        </div>
+      </section>
+    )
+  }
+
+  const transitionCss =
+    !isDragging && isTransitionEnabled && !reducedMotion
+      ? `transform ${TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+      : 'none'
 
   return (
     <section
-      aria-label="Xe nổi bật"
-      data-testid="public-banner"
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+      aria-roledescription="carousel"
+      aria-label={`Banner ${altPrefix}`}
+      data-testid="homepage-banner"
+      data-banner-mode="carousel"
+      tabIndex={0}
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') setIsHovered(true)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') setIsHovered(false)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          goStep(-1)
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          goStep(1)
+        }
+      }}
+      className="group relative w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
     >
-      <div className={`items-center gap-3 md:px-4 md:pt-4 ${showNeighbors ? 'md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)_minmax(0,1fr)]' : 'md:mx-auto md:max-w-2xl'}`}>
-        {showNeighbors && (
-          <div className="hidden md:block">
-            <PreviewTile slide={slides[previous]} direction="prev" onClick={() => goTo(previous)} />
-          </div>
-        )}
-        <div ref={ref} onScroll={handleScroll} className="flex min-w-0 snap-x snap-mandatory overflow-x-auto rounded-xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {slides.map(({ vehicle: v, image }) => (
-            <Link key={v.id} to={`/xe/${v.id}`} className="block w-full min-w-0 flex-none snap-center" data-testid="banner-slide">
-              <div data-testid="banner-photo-frame" className="relative flex aspect-[16/10] max-h-[220px] w-full items-center justify-center overflow-hidden bg-[#f5f7f9] md:max-h-[250px] md:rounded-xl">
-                {image ? (
-                  <img data-testid="banner-photo" src={image.url} alt={vehicleTitle(v)} className="h-full w-full object-contain" loading={v.id === slides[0]?.vehicle.id ? 'eager' : 'lazy'} decoding="async" />
-                ) : (
-                  <span className="text-xs text-slate-500">Chưa có ảnh</span>
-                )}
+      <div
+        ref={viewportRef}
+        data-testid="banner-viewport"
+        onMouseDown={handleMouseDown}
+        style={{ touchAction: 'pan-y' }}
+        className="relative aspect-[3/1] w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100 shadow-xs"
+      >
+        <div
+          data-testid="banner-track"
+          data-active-index={activeRealIndex}
+          onTransitionEnd={(e) => {
+            if (e.target !== e.currentTarget || e.propertyName !== 'transform') return
+            normalizeBoundaryIfNeeded()
+          }}
+          style={{
+            transform: `translate3d(calc(-${trackIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+            transition: transitionCss,
+            willChange: 'transform',
+          }}
+          className="flex h-full w-full"
+        >
+          {trackSlides.map((src, idx) => {
+            const logicalIdx =
+              idx === 0 ? count - 1 : idx === count + 1 ? 0 : idx - 1
+            return (
+              <div
+                key={`${idx}-${src}`}
+                className="h-full w-full shrink-0 grow-0 basis-full"
+                aria-hidden={idx === 0 || idx === count + 1 ? true : idx - 1 !== activeRealIndex}
+              >
+                <img
+                  src={src}
+                  alt={`Banner ${logicalIdx + 1} — ${altPrefix}`}
+                  className="block h-full w-full select-none object-cover"
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                />
               </div>
-              <div data-testid="banner-metadata" className="flex min-h-[76px] items-center justify-between gap-2 px-3 py-2.5 md:px-2 md:py-3">
-                <div className="min-w-0">
-                  <div className="truncate text-base font-extrabold leading-tight text-[var(--public-secondary,#14243e)] md:text-xl" title={vehicleTitle(v)}>{vehicleTitle(v)}</div>
-                  <div className="mt-1 flex flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] leading-snug text-slate-600 md:text-xs">
-                    {[v.year, fuelLabel(v.fuelType), mileageLabel(v.mileage)].filter(x => x != null && x !== '').map((value, i) => <span key={i}>{i > 0 ? '· ' : ''}{value}</span>)}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="whitespace-nowrap text-[clamp(13px,3.7vw,17px)] font-extrabold tracking-tight text-[var(--public-secondary,#14243e)] md:text-lg">{formatKRW(v.sellPrice)}</div>
-                  <span className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-600">Chi tiết <ChevronRight size={13} /></span>
-                </div>
-              </div>
-            </Link>
-          ))}
+            )
+          })}
         </div>
-        {showNeighbors && (
-          <div className="hidden md:block">
-            <PreviewTile slide={slides[following]} direction="next" onClick={() => goTo(following)} />
-          </div>
-        )}
-      </div>
 
-      {n > 1 && (
-        <div className="relative flex h-10 items-center justify-center border-t border-slate-100 bg-white">
-          <span className="absolute left-3 text-[11px] font-semibold tabular-nums text-slate-500 md:left-5">{idx + 1} / {n}</span>
-          <button type="button" aria-label="Xe trước" onClick={() => goTo(idxRef.current - 1)} className="absolute left-20 hidden h-10 w-10 items-center justify-center rounded-md text-[var(--public-secondary,#14243e)] hover:bg-slate-100 md:flex"><ChevronLeft size={19} /></button>
-          <button type="button" aria-label="Xe tiếp theo" onClick={() => goTo(idxRef.current + 1)} className="absolute right-16 hidden h-10 w-10 items-center justify-center rounded-md text-[var(--public-secondary,#14243e)] hover:bg-slate-100 md:flex"><ChevronRight size={19} /></button>
-          <div className="flex items-center">
-            {slides.map((s, i) => (
-              <button key={s.vehicle.id} type="button" aria-label={`Slide ${i + 1}`} aria-current={i === idx ? 'true' : undefined} onClick={() => goTo(i)} className="flex h-10 w-5 items-center justify-center rounded-md md:w-7">
-                <span className={`h-1.5 rounded-full transition-all ${i === idx ? 'w-3.5 bg-[var(--public-secondary,#14243e)]' : 'w-1.5 bg-slate-300'}`} />
-              </button>
-            ))}
-          </div>
-          <button type="button" aria-label={paused ? 'Chạy slideshow' : 'Tạm dừng slideshow'} onClick={() => setPaused(p => !p)} className="absolute right-1 flex h-10 w-10 items-center justify-center rounded-md text-[var(--public-secondary,#14243e)] hover:bg-slate-100 md:right-3">{paused ? <Play size={15} /> : <Pause size={15} />}</button>
+        {/* Navigation buttons */}
+        <button
+          type="button"
+          onClick={() => goStep(-1)}
+          aria-label="Banner trước"
+          data-testid="banner-prev"
+          className="absolute left-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/45 text-white backdrop-blur-xs transition hover:bg-slate-900/70 focus-visible:outline-2 focus-visible:outline-white sm:left-3 sm:h-9 sm:w-9"
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={() => goStep(1)}
+          aria-label="Banner tiếp theo"
+          data-testid="banner-next"
+          className="absolute right-2 top-1/2 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-slate-900/45 text-white backdrop-blur-xs transition hover:bg-slate-900/70 focus-visible:outline-2 focus-visible:outline-white sm:right-3 sm:h-9 sm:w-9"
+        >
+          <ChevronRight size={18} />
+        </button>
+
+        {/* Pagination dots */}
+        <div
+          className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/35 px-2.5 py-1 backdrop-blur-xs sm:bottom-3"
+          role="tablist"
+          aria-label="Chọn banner"
+        >
+          {slides.map((_, idx) => {
+            const isActive = idx === activeRealIndex
+            return (
+              <button
+                key={idx}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={`Banner ${idx + 1} / ${count}`}
+                data-testid={`banner-dot-${idx}`}
+                onClick={() => goToReal(idx)}
+                className={`h-2 rounded-full transition-all focus-visible:outline-2 focus-visible:outline-white ${
+                  isActive ? 'w-5 bg-white' : 'w-2 bg-white/55 hover:bg-white/85'
+                }`}
+              />
+            )
+          })}
         </div>
-      )}
+      </div>
     </section>
   )
 }
