@@ -207,17 +207,17 @@ export default function PublicFooter() {
             {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && isVtAutoV2 ? (
               <div
                 data-testid="vtauto-v2-footer-grid"
-                className="grid grid-cols-1 gap-3 text-center md:grid-cols-2 md:items-center md:gap-8 md:text-left"
+                className="grid grid-cols-1 gap-3 text-center md:grid-cols-2 md:items-stretch md:gap-0"
               >
-                {/* Cột trái: Logo + slogan cùng 1 hàng, bên dưới "Liên hệ ngay:" + hàng icon tròn navy */}
+                {/* Cột trái (50%): căn giữa ngang & dọc logo + slogan, "Liên hệ ngay:" và hàng icon */}
                 <div
                   data-wb-id="footer-contact"
                   style={contactStyle}
-                  className="flex flex-col items-center gap-2 md:items-start md:gap-3"
+                  className="flex flex-col items-center justify-center gap-2 text-center md:gap-2.5 md:px-6"
                 >
                   <div
                     data-testid="vtauto-v2-footer-brand"
-                    className="flex max-w-full flex-nowrap items-center justify-center gap-3 md:justify-start"
+                    className="flex max-w-full flex-nowrap items-center justify-center gap-3"
                   >
                     <div className="public-theme-footer-logo vtauto-v2-footer-logo shrink-0">
                       <PublicLogo className="h-7 w-auto sm:h-[30px] md:h-9" />
@@ -235,13 +235,13 @@ export default function PublicFooter() {
                   </div>
 
                   {displayLinks.length > 0 && (
-                    <div className="flex flex-col items-center gap-1.5 md:items-start md:gap-2">
+                    <div className="flex flex-col items-center gap-1.5 md:gap-2">
                       <h3 className="text-xs font-bold tracking-wide text-[#13233B] sm:text-sm">
                         Liên hệ ngay:
                       </h3>
                       <div
                         data-testid="vtauto-v2-footer-icons"
-                        className="flex flex-nowrap items-center justify-center gap-3 md:justify-start"
+                        className="flex flex-nowrap items-center justify-center gap-3"
                       >
                         {displayLinks.map((l) => (
                           <a
@@ -267,34 +267,28 @@ export default function PublicFooter() {
                   )}
                 </div>
 
-                {/* Cột phải: Địa chỉ văn phòng + đường phân cách dọc nhẹ */}
+                {/* Cột phải (50%): đường phân cách dọc chính giữa; căn giữa khối văn phòng, địa chỉ căn trái */}
                 {addresses.length > 0 && (
                   <div
                     data-wb-id="footer-addresses"
                     style={addressStyle}
-                    className="space-y-1 border-t border-[#E0E5EA] pt-2.5 md:border-l md:border-t-0 md:pl-8 md:pt-0 md:space-y-1.5"
+                    className="flex flex-col items-center justify-center border-t border-[#E0E5EA] pt-2.5 md:border-l md:border-t-0 md:px-6 md:pt-0"
                   >
-                    <h3
-                      className={`flex items-center justify-center gap-2 text-sm font-bold ${
-                        addressStyle.textAlign === 'center'
-                          ? 'md:justify-center'
-                          : addressStyle.textAlign === 'right'
-                            ? 'md:justify-end'
-                            : 'md:justify-start'
-                      }`}
-                    >
-                      <MapPin size={17} /> {customText.footerAddressHeading?.trim() || 'Địa chỉ văn phòng'}
-                    </h3>
-                    {addresses.map((a) => (
-                      <p
-                        key={a}
-                        className={`break-words text-xs leading-relaxed sm:text-sm ${
-                          addressStyle.color || footerStyle.color ? '' : 'text-[#697786]'
-                        }`}
-                      >
-                        {a}
-                      </p>
-                    ))}
+                    <div className="w-fit max-w-full space-y-1 text-center md:space-y-1.5 md:text-left">
+                      <h3 className="flex items-center justify-center gap-2 text-sm font-bold md:justify-start">
+                        <MapPin size={17} /> {customText.footerAddressHeading?.trim() || 'Địa chỉ văn phòng'}
+                      </h3>
+                      {addresses.map((a) => (
+                        <p
+                          key={a}
+                          className={`break-words text-xs leading-relaxed sm:text-sm ${
+                            addressStyle.color || footerStyle.color ? '' : 'text-[#697786]'
+                          }`}
+                        >
+                          {a}
+                        </p>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
