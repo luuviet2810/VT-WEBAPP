@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Menu, Phone, Search, X } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
 import { withPublicPreviewSearch } from '../aboutConfig'
-import { isAboutPageActive, useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { isAboutPageActive, isInstallmentPageActive, useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
 import { trackPublicEvent } from '../analytics'
 
@@ -57,10 +57,13 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
   const { name, theme, uiVersion, about, isPreview, siteAttributionToken } = branding
   const { pathname, search } = useLocation()
   const isV1 = uiVersion.family === 'v1'
+  const showInstallmentNav = !isV1 && isInstallmentPageActive(branding)
   const showAboutNav = !isV1 && isAboutPageActive(branding)
+  const isOnInstallment = pathname === '/tinh-tra-gop'
   const isOnAbout = pathname === '/about'
   const aboutLabel = about.menuLabel.trim() || 'Về VT AUTO'
   const homeTo = withPublicPreviewSearch('/', search)
+  const installmentTo = withPublicPreviewSearch('/tinh-tra-gop', search)
   const aboutTo = withPublicPreviewSearch('/about', search)
   const [menuOpen, setMenuOpen] = useState(false)
   const headerStyle = useBuilderElementStyle('header')
@@ -321,6 +324,15 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                     Tìm xe
                   </button>
                 )}
+                {showInstallmentNav && (
+                  <Link
+                    to={installmentTo}
+                    onClick={() => setMenuOpen(false)}
+                    className={`flex min-h-12 items-center ${isOnInstallment ? 'text-[#13233B]' : ''}`}
+                  >
+                    Tính trả góp
+                  </Link>
+                )}
                 {showAboutNav && (
                   <Link
                     to={aboutTo}
@@ -394,6 +406,22 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                 >
                   Tìm xe
                 </button>
+              )}
+              {showInstallmentNav && (
+                <Link
+                  to={installmentTo}
+                  style={{ color: navStyle.color || undefined }}
+                  aria-current={isOnInstallment ? 'page' : undefined}
+                  className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
+                    isOnInstallment
+                      ? `public-theme-nav-active border-b-2 ${navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'}`
+                      : navStyle.color
+                        ? 'hover:opacity-80'
+                        : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+                  }`}
+                >
+                  Tính trả góp
+                </Link>
               )}
               {showAboutNav && (
                 <Link

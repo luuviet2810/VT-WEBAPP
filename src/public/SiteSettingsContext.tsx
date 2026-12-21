@@ -251,3 +251,7 @@ export function useSiteSettings(): SiteSettings { return useBranding().settings 
 export function isAboutPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion' | 'about'>): boolean {
   return branding.siteCode === 'vtauto' && branding.uiVersion.id === 'vtauto-v2' && branding.about.enabled
 }
+
+export function isInstallmentPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion'>): boolean {
+  return branding.siteCode === 'vtauto' && branding.uiVersion.id === 'vtauto-v2'
+}

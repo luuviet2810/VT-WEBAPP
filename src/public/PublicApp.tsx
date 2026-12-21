@@ -8,7 +8,7 @@ import {
   trackCarRequestFunnelEvent,
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
-import { SiteSettingsProvider, isAboutPageActive, useBranding, useSiteSettings } from './SiteSettingsContext'
+import { SiteSettingsProvider, isAboutPageActive, isInstallmentPageActive, useBranding, useSiteSettings } from './SiteSettingsContext'
 import { BuilderPreviewProvider, useBuilderElementStyle } from './BuilderBridge'
 import { resetAllScrollLocks } from './utils/scrollLock'
 import PublicFooter from './components/PublicFooter'
@@ -19,6 +19,7 @@ import CarRequestTriggerButton from './components/CarRequestTriggerButton'
 import Home from './pages/Home'
 import VehicleDetailPage from './pages/VehicleDetailPage'
 import AboutPage from './pages/AboutPage'
+import InstallmentCalculatorPage from './pages/InstallmentCalculatorPage'
 
 const CarRequestModal = lazy(() => import('./components/CarRequestModal'))
 
@@ -99,11 +100,14 @@ function PublicAppShell() {
 
   useEffect(() => {
     const isAboutSeo = pathname === '/about' && isAboutPageActive(branding)
+    const isInstallmentSeo = pathname === '/tinh-tra-gop' && isInstallmentPageActive(branding)
     const defaultTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')
     const defaultDescription = socialDescription || slogan
     const effectiveTitle = isAboutSeo
       ? about.seoTitle.trim() || [about.menuLabel.trim() || 'Về VT AUTO', name].filter(Boolean).join(' — ')
-      : defaultTitle
+      : isInstallmentSeo
+        ? `Tính trả góp — ${name}`
+        : defaultTitle
     const effectiveDescription = isAboutSeo
       ? about.seoDescription.trim() || defaultDescription
       : defaultDescription
@@ -322,6 +326,10 @@ function PublicAppShell() {
         <Route
           path="/about"
           element={<AboutPage onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
+        />
+        <Route
+          path="/tinh-tra-gop"
+          element={<InstallmentCalculatorPage onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
