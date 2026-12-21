@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { query } from '../database/index.js';
 import { generatePresignedDownloadUrl, isR2Configured } from '../storage/r2.service.js';
 import { resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
+import { sanitizePublicAboutConfig } from '../utils/aboutConfig.js';
 
 function isThumbnailRow(r: any): boolean {
   const p = String(r.path || r.url || '');
@@ -299,6 +300,7 @@ export async function getPublicSettings(req: Request, res: Response) {
         ui_version: resolvedUi.id,
         ui_family: resolvedUi.family,
         auto_update_ui: Boolean(r.auto_update_ui),
+        about_config: sanitizePublicAboutConfig(r.about_config),
         carRequestEnabled,
       },
     });

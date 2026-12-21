@@ -2,9 +2,11 @@ import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { directPutToPresignedR2, type WhiteLabelSite } from '../components/WhiteLabelSitesEditor'
 import { DEFAULT_SITE_SETTINGS } from '../public/contactConfig'
 import { normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegistry'
+import { normalizeAboutConfig, type AboutPageConfig } from '../public/aboutConfig'
 
 export interface ManagedSiteSummary extends WhiteLabelSite {
   isPrimaryVtAuto?: boolean
+  about_config?: AboutPageConfig
 }
 
 const ALLOWED_LOGO_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
@@ -191,6 +193,7 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
     ui_version: resolvedUi.id,
     previous_ui_version: typeof s.previous_ui_version === 'string' ? s.previous_ui_version : 'vtauto-v1',
     auto_update_ui: Boolean(s.auto_update_ui),
+    about_config: normalizeAboutConfig(s.about_config, resolveAssetUrl),
     branding: {
       isPrimaryVtAuto: true,
       siteName: resolvedName,
@@ -532,4 +535,22 @@ export async function createQuickPartnerSite(payload: {
     ...created,
     isPrimaryVtAuto: false,
   }
+}
+
+export async function saveVtAutoAboutConfig(aboutConfig: AboutPageConfig): Promise<AboutPageConfig> {
+  const saved = await apiPut<Record<string, unknown>>(
+    '/api/website-settings/about',
+    aboutConfig,
+    { timeoutMs: 20000 },
+  )
+  return normalizeAboutConfig(saved?.about_config ?? aboutConfig, resolveAssetUrl)
+}
+
+export async function uploadAboutPhotoToR2(
+  mode: 'admin' | 'partner',
+  siteId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<string> {
+  return uploadSiteBannerToR2(mode, siteId, file, signal)
 }

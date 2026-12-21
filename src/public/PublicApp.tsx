@@ -8,7 +8,7 @@ import {
   trackCarRequestFunnelEvent,
 } from './config/welcomePopupConfig'
 import type { CarRequestFormState } from './types/carRequest'
-import { SiteSettingsProvider, useBranding, useSiteSettings } from './SiteSettingsContext'
+import { SiteSettingsProvider, isAboutPageActive, useBranding, useSiteSettings } from './SiteSettingsContext'
 import { BuilderPreviewProvider, useBuilderElementStyle } from './BuilderBridge'
 import { resetAllScrollLocks } from './utils/scrollLock'
 import PublicFooter from './components/PublicFooter'
@@ -18,6 +18,7 @@ import { trackPublicEvent } from './analytics'
 import CarRequestTriggerButton from './components/CarRequestTriggerButton'
 import Home from './pages/Home'
 import VehicleDetailPage from './pages/VehicleDetailPage'
+import AboutPage from './pages/AboutPage'
 
 const CarRequestModal = lazy(() => import('./components/CarRequestModal'))
 
@@ -64,7 +65,8 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
-  const { name, tagline, slogan, faviconUrl, primaryColor, theme, siteCode, uiVersion, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = useBranding()
+  const branding = useBranding()
+  const { name, tagline, slogan, faviconUrl, primaryColor, theme, siteCode, uiVersion, about, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = branding
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -96,8 +98,18 @@ function PublicAppShell() {
   }, [])
 
   useEffect(() => {
-    const effectiveTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')
-    const effectiveDescription = socialDescription || slogan
+    const isAboutSeo = pathname === '/about' && isAboutPageActive(branding)
+    const defaultTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')
+    const defaultDescription = socialDescription || slogan
+    const effectiveTitle = isAboutSeo
+      ? about.seoTitle.trim() || [about.menuLabel.trim() || 'Về VT AUTO', name].filter(Boolean).join(' — ')
+      : defaultTitle
+    const effectiveDescription = isAboutSeo
+      ? about.seoDescription.trim() || defaultDescription
+      : defaultDescription
+    const effectiveOgImage = isAboutSeo
+      ? about.seoImageUrl.trim() || socialImageUrl
+      : socialImageUrl
     document.title = effectiveTitle
     const nodes: HTMLElement[] = []
     if (effectiveDescription) {
@@ -117,7 +129,7 @@ function PublicAppShell() {
     }
     meta('og:title', effectiveTitle)
     meta('og:description', effectiveDescription)
-    meta('og:image', socialImageUrl)
+    meta('og:image', effectiveOgImage)
     if (faviconUrl) {
       const icon = document.createElement('link')
       icon.rel = 'icon'
@@ -133,7 +145,7 @@ function PublicAppShell() {
       nodes.push(style)
     }
     return () => nodes.forEach(node => node.remove())
-  }, [name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl])
+  }, [name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, pathname, about, branding])
 
   useEffect(() => {
     if (!carRequestFeatureOn) {
@@ -307,6 +319,10 @@ function PublicAppShell() {
           element={<Home onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
         />
         <Route path="/xe/:id" element={<VehicleDetailPage />} />
+        <Route
+          path="/about"
+          element={<AboutPage onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <PublicFooter />

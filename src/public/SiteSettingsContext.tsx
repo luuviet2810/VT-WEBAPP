@@ -3,11 +3,12 @@ import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
 import { normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
+import { DEFAULT_VT_ABOUT_CONFIG, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
 import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; siteCode: string; uiVersion: UiVersionDefinition; autoUpdateUi: boolean; socialTitle: string; socialDescription: string; socialImageUrl: string; bannerEnabled: boolean; bannerImages: string[]; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; siteCode: string; uiVersion: UiVersionDefinition; autoUpdateUi: boolean; about: AboutPageConfig; socialTitle: string; socialDescription: string; socialImageUrl: string; bannerEnabled: boolean; bannerImages: string[]; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 const MAX_PUBLIC_BANNER_IMAGES = 10
 
@@ -45,6 +46,7 @@ function brandingFromPayload(
     siteCode,
     uiVersion: resolveSiteUiVersion(opts.rawUiVersion, siteCode, false, autoUpdateUi),
     autoUpdateUi,
+    about: { ...DEFAULT_VT_ABOUT_CONFIG, enabled: false },
     socialTitle: text(b.socialTitle),
     socialDescription: text(b.socialDescription),
     socialImageUrl: webUrl(b.socialImageUrl),
@@ -140,6 +142,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             siteCode: primarySiteCode,
             uiVersion: primaryUiVersion,
             autoUpdateUi: primaryAutoUpdate,
+            about: normalizeAboutConfig(row.about_config ?? row.aboutConfig, webUrl),
             socialTitle: resolvedTitle,
             socialDescription: resolvedDesc,
             socialImageUrl: resolvedSocialImage,
@@ -244,3 +247,7 @@ export function useBranding(): Branding {
   return branding
 }
 export function useSiteSettings(): SiteSettings { return useBranding().settings }
+
+export function isAboutPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion' | 'about'>): boolean {
+  return branding.siteCode === 'vtauto' && branding.uiVersion.id === 'vtauto-v2' && branding.about.enabled
+}

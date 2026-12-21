@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query } from '../database/index.js';
 import { isSafeBannerImageUrl, MAX_BANNER_IMAGES } from '../middleware/white-label.middleware.js';
 import { computeUiVersionUpdate, resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
+import { aboutPageConfigSchema } from '../utils/aboutConfig.js';
 
 const uiVersionBodySchema = z
   .object({
@@ -220,10 +221,45 @@ export function createWebsiteSettingsHandlers(dbQuery: typeof query = query) {
     }
   }
 
-  return { getWebsiteSettings, updateWebsiteSettings, updateWebsiteUiVersion };
+  async function updateWebsiteAboutConfig(req: Request, res: Response) {
+    const parsed = aboutPageConfigSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        ok: false,
+        error: 'invalid_about_config',
+        message: parsed.error.issues[0]?.message || 'Nội dung trang giới thiệu không hợp lệ.',
+      });
+    }
+
+    try {
+      const updated = await dbQuery(
+        `UPDATE website_settings
+         SET about_config = $1::jsonb,
+             updated_at = now()
+         WHERE id = 1
+         RETURNING *`,
+        [JSON.stringify(parsed.data)],
+      );
+
+      return res.status(200).json({
+        ok: true,
+        data: updated.rows[0] || null,
+      });
+    } catch (err: any) {
+      console.error('[WebsiteSettings Controller] updateWebsiteAboutConfig error:', err);
+      return res.status(500).json({
+        ok: false,
+        error: 'internal_error',
+        message: 'Không thể lưu nội dung trang giới thiệu.',
+      });
+    }
+  }
+
+  return { getWebsiteSettings, updateWebsiteSettings, updateWebsiteUiVersion, updateWebsiteAboutConfig };
 }
 
 const defaultHandlers = createWebsiteSettingsHandlers();
 export const getWebsiteSettings = defaultHandlers.getWebsiteSettings;
 export const updateWebsiteSettings = defaultHandlers.updateWebsiteSettings;
 export const updateWebsiteUiVersion = defaultHandlers.updateWebsiteUiVersion;
+export const updateWebsiteAboutConfig = defaultHandlers.updateWebsiteAboutConfig;

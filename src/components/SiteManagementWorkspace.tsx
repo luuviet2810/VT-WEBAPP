@@ -3,6 +3,7 @@ import {
   BarChart3,
   Check,
   ExternalLink,
+  FileText,
   Globe2,
   Image as ImageIcon,
   Loader2,
@@ -20,13 +21,15 @@ import { useAuthStore } from '../store/useAuthStore'
 import { WebsiteManagersSection, type WhiteLabelSite } from './WhiteLabelSitesEditor'
 import SiteAdminSettingsPanel from './SiteAdminSettingsPanel'
 import SiteBannerManagerSection from './SiteBannerManagerSection'
+import SiteAboutManagerPanel from './SiteAboutManagerPanel'
 import WebsiteAnalyticsPanel from './WebsiteAnalyticsPanel'
 import {
   saveSiteBrandingFields,
   uploadSiteLogoToR2,
+  type ManagedSiteSummary,
 } from '../services/siteManagement.service'
 
-export type SiteSection = 'overview' | 'contact' | 'account' | 'settings'
+export type SiteSection = 'overview' | 'contact' | 'about' | 'account' | 'settings'
 
 interface BrandIdentityFormState {
   siteName: string
@@ -159,6 +162,7 @@ export default function SiteManagementWorkspace({
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialDirty, setSocialDirty] = useState(false)
   const [bannerDirty, setBannerDirty] = useState(false)
+  const [aboutDirty, setAboutDirty] = useState(false)
 
   const logoInputRef = useRef<HTMLInputElement>(null)
   const socialImageInputRef = useRef<HTMLInputElement>(null)
@@ -168,6 +172,7 @@ export default function SiteManagementWorkspace({
   const socialUploadAbortRef = useRef<AbortController | null>(null)
 
   const showAdminSettingsTab = mode === 'admin'
+  const showAboutTab = mode === 'admin' && isPrimaryVtAuto
 
   useEffect(() => {
     activeSiteIdRef.current = String(site.id)
@@ -184,6 +189,7 @@ export default function SiteManagementWorkspace({
     setContactDirty(false)
     setSocialDirty(false)
     setBannerDirty(false)
+    setAboutDirty(false)
     setIdentityToast(null)
     setIdentityError(null)
     setContactToast(null)
@@ -196,7 +202,10 @@ export default function SiteManagementWorkspace({
     if (section === 'settings' && !showAdminSettingsTab) {
       setSection('overview')
     }
-  }, [section, showAdminSettingsTab])
+    if (section === 'about' && !showAboutTab) {
+      setSection('overview')
+    }
+  }, [section, showAdminSettingsTab, showAboutTab])
 
   useEffect(() => {
     return () => {
@@ -206,8 +215,8 @@ export default function SiteManagementWorkspace({
   }, [])
 
   useEffect(() => {
-    onDirtyChange?.(identityDirty || contactDirty || socialDirty || bannerDirty)
-  }, [identityDirty, contactDirty, socialDirty, bannerDirty, onDirtyChange])
+    onDirtyChange?.(identityDirty || contactDirty || socialDirty || bannerDirty || aboutDirty)
+  }, [identityDirty, contactDirty, socialDirty, bannerDirty, aboutDirty, onDirtyChange])
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -383,6 +392,7 @@ export default function SiteManagementWorkspace({
   const navItems: Array<{ id: SiteSection; label: string; icon: typeof BarChart3 }> = [
     { id: 'overview', label: 'Tổng quan', icon: BarChart3 },
     { id: 'contact', label: 'Liên hệ & Mạng xã hội', icon: Phone },
+    ...(showAboutTab ? [{ id: 'about' as const, label: 'Giới thiệu', icon: FileText }] : []),
     { id: 'account', label: 'Tài khoản', icon: User },
     ...(showAdminSettingsTab ? [{ id: 'settings' as const, label: 'Cài đặt', icon: Settings }] : []),
   ]
@@ -912,6 +922,18 @@ export default function SiteManagementWorkspace({
               )}
             </div>
           )
+        )}
+
+        {section === 'about' && showAboutTab && (
+          <SiteAboutManagerPanel
+            key={`about-${site.id}`}
+            site={site as ManagedSiteSummary}
+            publicBaseUrl={openWebsiteHref}
+            onDirtyChange={setAboutDirty}
+            onAboutSaved={(nextAbout) => {
+              onSiteUpdated?.({ ...(site as ManagedSiteSummary), about_config: nextAbout } as WhiteLabelSite)
+            }}
+          />
         )}
 
         {section === 'settings' && showAdminSettingsTab && (

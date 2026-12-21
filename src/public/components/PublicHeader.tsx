@@ -1,7 +1,9 @@
 import { useEffect, useState, type CSSProperties } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { Menu, Phone, Search, X } from 'lucide-react'
 import { PUBLIC_FINANCING_ENABLED } from '../contactConfig'
-import { useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { withPublicPreviewSearch } from '../aboutConfig'
+import { isAboutPageActive, useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle } from '../BuilderBridge'
 import { trackPublicEvent } from '../analytics'
 
@@ -51,8 +53,15 @@ interface Props {
 
 export default function PublicHeader({ searchInput = '', onSearchChange, onOpenCarRequest }: Props) {
   const s = useSiteSettings()
-  const { name, theme, uiVersion, isPreview, siteAttributionToken } = useBranding()
+  const branding = useBranding()
+  const { name, theme, uiVersion, about, isPreview, siteAttributionToken } = branding
+  const { pathname, search } = useLocation()
   const isV1 = uiVersion.family === 'v1'
+  const showAboutNav = !isV1 && isAboutPageActive(branding)
+  const isOnAbout = pathname === '/about'
+  const aboutLabel = about.menuLabel.trim() || 'Về VT AUTO'
+  const homeTo = withPublicPreviewSearch('/', search)
+  const aboutTo = withPublicPreviewSearch('/about', search)
   const [menuOpen, setMenuOpen] = useState(false)
   const headerStyle = useBuilderElementStyle('header')
   const logoStyle = useBuilderElementStyle('logo')
@@ -248,16 +257,29 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
               {menuOpen ? <X size={22} /> : <Menu size={22} />}
             </button>
 
-            <a
-              data-wb-id="logo"
-              style={logoStyle}
-              href="#top"
-              aria-label={`${name} — Trang chủ`}
-              onClick={() => setMenuOpen(false)}
-              className="flex min-w-0 flex-1 items-center justify-center px-1"
-            >
-              <PublicLogo className="h-9 max-h-9 w-auto max-w-[180px]" style={{ ...logoStyle, maxHeight: '36px' }} />
-            </a>
+            {pathname === '/' ? (
+              <a
+                data-wb-id="logo"
+                style={logoStyle}
+                href="#top"
+                aria-label={`${name} — Trang chủ`}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-w-0 flex-1 items-center justify-center px-1"
+              >
+                <PublicLogo className="h-9 max-h-9 w-auto max-w-[180px]" style={{ ...logoStyle, maxHeight: '36px' }} />
+              </a>
+            ) : (
+              <Link
+                data-wb-id="logo"
+                style={logoStyle}
+                to={homeTo}
+                aria-label={`${name} — Trang chủ`}
+                onClick={() => setMenuOpen(false)}
+                className="flex min-w-0 flex-1 items-center justify-center px-1"
+              >
+                <PublicLogo className="h-9 max-h-9 w-auto max-w-[180px]" style={{ ...logoStyle, maxHeight: '36px' }} />
+              </Link>
+            )}
 
             {s.phoneRaw ? (
               <a
@@ -278,9 +300,15 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                 aria-label="Menu mobile"
                 className="absolute inset-x-0 top-full z-50 divide-y divide-slate-100 border-b border-slate-200 bg-white px-4 text-sm font-semibold shadow-lg"
               >
-                <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
-                  Danh sách xe
-                </a>
+                {pathname === '/' ? (
+                  <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
+                    Danh sách xe
+                  </a>
+                ) : (
+                  <Link to={homeTo} onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
+                    Danh sách xe
+                  </Link>
+                )}
                 {onOpenCarRequest && (
                   <button
                     type="button"
@@ -292,6 +320,15 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                   >
                     Tìm xe
                   </button>
+                )}
+                {showAboutNav && (
+                  <Link
+                    to={aboutTo}
+                    onClick={() => setMenuOpen(false)}
+                    className={`flex min-h-12 items-center ${isOnAbout ? 'text-[#1765BA]' : ''}`}
+                  >
+                    {aboutLabel}
+                  </Link>
                 )}
                 {PUBLIC_FINANCING_ENABLED && (
                   <span aria-disabled="true" className="flex min-h-12 items-center justify-between gap-2 text-slate-500">
@@ -315,19 +352,37 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
           </div>
           {/* V2 Desktop giữ điều hướng gọn trên nền trắng đồng nhất */}
           <div className={`relative z-10 mx-auto hidden max-w-7xl items-center ${desktopJustify} px-6 py-2.5 md:flex`}>
-            <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
-              <PublicLogo className="h-12 w-auto" style={logoStyle} />
-            </a>
-            <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-              <a
-                href="#available-vehicles"
-                style={{ color: navStyle.color || undefined }}
-                className={`public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 py-2 ${
-                  navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'
-                }`}
-              >
-                Danh sách xe
+            {pathname === '/' ? (
+              <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
+                <PublicLogo className="h-12 w-auto" style={logoStyle} />
               </a>
+            ) : (
+              <Link data-wb-id="logo" style={logoStyle} to={homeTo} aria-label={`${name} — Trang chủ`} className="shrink-0">
+                <PublicLogo className="h-12 w-auto" style={logoStyle} />
+              </Link>
+            )}
+            <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
+              {pathname === '/' ? (
+                <a
+                  href="#available-vehicles"
+                  style={{ color: navStyle.color || undefined }}
+                  className={`public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 py-2 ${
+                    navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'
+                  }`}
+                >
+                  Danh sách xe
+                </a>
+              ) : (
+                <Link
+                  to={homeTo}
+                  style={{ color: navStyle.color || undefined }}
+                  className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
+                    navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+                  }`}
+                >
+                  Danh sách xe
+                </Link>
+              )}
               {onOpenCarRequest && (
                 <button
                   type="button"
@@ -339,6 +394,22 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                 >
                   Tìm xe
                 </button>
+              )}
+              {showAboutNav && (
+                <Link
+                  to={aboutTo}
+                  style={{ color: navStyle.color || undefined }}
+                  aria-current={isOnAbout ? 'page' : undefined}
+                  className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
+                    isOnAbout
+                      ? `public-theme-nav-active border-b-2 ${navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'}`
+                      : navStyle.color
+                        ? 'hover:opacity-80'
+                        : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+                  }`}
+                >
+                  {aboutLabel}
+                </Link>
               )}
               {PUBLIC_FINANCING_ENABLED && (
                 <span aria-disabled="true" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap py-2 text-slate-500">
