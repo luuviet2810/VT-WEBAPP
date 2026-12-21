@@ -6,6 +6,7 @@ import { config } from '../config/index.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin } from '../middleware/rbac.middleware.js';
 import { publicBranding } from '../middleware/white-label.middleware.js';
+import { resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
 
 const router = Router();
 const expiresIn = 900;
@@ -65,10 +66,23 @@ router.get('/branding', async (req, res, next) => {
         return res.status(401).json({ ok: false, error: 'preview_access_revoked' });
       }
     }
-    const result = await query('SELECT id, name, branding FROM white_label_sites WHERE id=$1', [siteId]);
+    const result = await query('SELECT id, brand_key, name, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE id=$1', [siteId]);
     const site = result.rows[0];
     if (!site) return res.status(404).json({ ok: false, error: 'not_found' });
-    return res.json({ ok: true, data: { id: site.id, name: site.name, branding: publicBranding(site.branding), preview: true } });
+    const resolvedUi = resolveSiteUiVersion(site.ui_version, site.brand_key, false, Boolean(site.auto_update_ui));
+    return res.json({
+      ok: true,
+      data: {
+        id: site.id,
+        brand_key: site.brand_key,
+        name: site.name,
+        uiVersion: resolvedUi.id,
+        uiFamily: resolvedUi.family,
+        autoUpdateUi: Boolean(site.auto_update_ui),
+        branding: publicBranding(site.branding),
+        preview: true,
+      },
+    });
   } catch (err) { return next(err); }
 });
 export default router;

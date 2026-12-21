@@ -61,6 +61,9 @@ export type WhiteLabelSite = {
   name: string
   status: SiteStatus
   branding: Record<string, unknown>
+  ui_version?: string | null
+  previous_ui_version?: string | null
+  auto_update_ui?: boolean
   telegram_chat_id?: string | null
   telegram_topic_id?: number | null
   telegram_enabled?: boolean

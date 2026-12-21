@@ -167,7 +167,7 @@ export default function SiteManagementWorkspace({
   const uploadAbortRef = useRef<AbortController | null>(null)
   const socialUploadAbortRef = useRef<AbortController | null>(null)
 
-  const showAdminSettingsTab = mode === 'admin' && !isPrimaryVtAuto
+  const showAdminSettingsTab = mode === 'admin'
 
   useEffect(() => {
     activeSiteIdRef.current = String(site.id)
@@ -918,6 +918,7 @@ export default function SiteManagementWorkspace({
           <SiteAdminSettingsPanel
             key={`admin-settings-${site.id}`}
             site={site}
+            isPrimaryVtAuto={isPrimaryVtAuto}
             onSiteUpdated={(updated) => onSiteUpdated?.(updated)}
           />
         )}

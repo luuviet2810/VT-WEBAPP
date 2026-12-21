@@ -101,7 +101,8 @@ export function extractContactIdentifier(
 
 export default function PublicFooter() {
   const s = useSiteSettings()
-  const { name, tagline, slogan, theme, isPreview, siteAttributionToken } = useBranding()
+  const { name, tagline, slogan, theme, uiVersion, isPreview, siteAttributionToken } = useBranding()
+  const isV1 = uiVersion.family === 'v1'
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
   const footerStyle = useBuilderElementStyle('footer')
@@ -137,7 +138,11 @@ export default function PublicFooter() {
       id="vt-footer"
       data-wb-id="footer"
       style={footerStyle}
-      className="public-theme-footer relative mt-auto scroll-mt-24 overflow-hidden border-t border-slate-200 bg-white pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:border-t-0 md:bg-[var(--public-footer-bg,#14243e)] md:px-6 md:pt-5 md:pb-16"
+      className={`public-theme-footer relative mt-auto overflow-hidden border-t border-slate-200 bg-white md:scroll-mt-24 md:border-t-0 md:bg-[var(--public-footer-bg,#14243e)] ${
+        isV1
+          ? 'scroll-mt-36 pb-[calc(5rem+env(safe-area-inset-bottom))] md:px-6 md:py-5'
+          : 'scroll-mt-24 pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:px-6 md:pt-5 md:pb-16'
+      }`}
     >
       {theme.bgFooterUrl && (
         <div

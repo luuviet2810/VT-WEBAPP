@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useImperativeHandle, forwa
 import { Search, SlidersHorizontal, RotateCcw, X } from 'lucide-react'
 import type { PublicVehicle } from '../publicApi'
 import { formatKRW, fuelLabel } from '../format'
+import { useBranding } from '../SiteSettingsContext'
 
 /** Chuẩn hóa chuỗi tìm kiếm tiếng Việt & tiếng Anh, loại bỏ dấu và ký tự đặc biệt */
 export function normalizeText(str?: string | null): string {
@@ -41,7 +42,9 @@ interface PublicVehicleFilterProps {
 }
 
 export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehicleFilterProps>(
-  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, searchBarStyle }, ref) {
+  function PublicVehicleFilter({ vehicles, onFilteredChange, totalCount, selectedFuel = '', onFuelChange, searchValue, onSearchChange, mobileSearchInHeader = false, searchBarStyle }, ref) {
+    const { uiVersion } = useBranding()
+    const isV1 = uiVersion.family === 'v1'
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
@@ -255,79 +258,143 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     const widthPercent = totalSteps > 0 ? ((maxStepIdx - minStepIdx) / totalSteps) * 100 : 100
 
     return (
-      <div className="mb-3 space-y-2.5 sm:mb-4">
-        {/* THANH TÌM KIẾM CHÍNH + NÚT ICON BỘ LỌC (Mobile-first) */}
-        <div className="flex items-center gap-2">
-          {/* Ô TÌM KIẾM */}
-          <div className="relative min-w-0 flex-1">
-            <Search
-              size={18}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              aria-label="Tìm kiếm xe"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Tìm tên xe, hãng xe, dòng xe..."
-              style={{
-                backgroundColor: searchBarStyle?.backgroundColor,
-                borderColor: searchBarStyle?.borderColor,
-                borderWidth: searchBarStyle?.borderWidth,
-                borderStyle: searchBarStyle?.borderStyle,
-                borderRadius: searchBarStyle?.borderRadius,
-                color: searchBarStyle?.color,
-                fontSize: searchBarStyle?.fontSize,
-                fontFamily: searchBarStyle?.fontFamily,
-                opacity: searchBarStyle?.opacity,
-              }}
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder:text-sm placeholder-slate-400 transition-colors focus:border-[var(--public-primary,#14243e)] focus:outline-none focus:ring-2 focus:ring-[var(--public-primary-soft,#e6ebf1)] sm:h-12 sm:text-base"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                aria-label="Xóa tìm kiếm"
-                onClick={() => {
-                  setSearchInput('')
-                  setDebouncedQuery('')
+      <div className={isV1 ? 'mb-5 space-y-2.5' : 'mb-3 space-y-2.5 sm:mb-4'}>
+        {isV1 ? (
+          /* V1: THANH TÌM KIẾM CHÍNH + NÚT BẬT/TẮT BỘ LỌC */
+          <div className={`flex items-center gap-2 ${mobileSearchInHeader ? 'justify-end md:justify-start' : ''}`}>
+            {/* Ô TÌM KIẾM */}
+            <div className={`relative flex-1 ${mobileSearchInHeader ? 'hidden md:block' : ''}`}>
+              <Search
+                size={18}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Tìm tên xe, hãng xe, dòng xe..."
+                style={{
+                  backgroundColor: searchBarStyle?.backgroundColor,
+                  borderColor: searchBarStyle?.borderColor,
+                  borderWidth: searchBarStyle?.borderWidth,
+                  borderStyle: searchBarStyle?.borderStyle,
+                  borderRadius: searchBarStyle?.borderRadius,
+                  color: searchBarStyle?.color,
+                  fontSize: searchBarStyle?.fontSize,
+                  fontFamily: searchBarStyle?.fontFamily,
+                  opacity: searchBarStyle?.opacity,
                 }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                title="Xóa tìm kiếm"
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder-slate-400 shadow-sm transition-all focus:border-[var(--public-primary,#14243e)] focus:outline-none focus:ring-2 focus:ring-[var(--public-primary-soft,#e6ebf1)] sm:h-12 sm:text-base"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput('')
+                    setDebouncedQuery('')
+                  }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  title="Xóa tìm kiếm"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
 
-          {/* NÚT BỘ LỌC CHI TIẾT (chỉ icon SlidersHorizontal, cùng chiều cao & bo góc với ô tìm kiếm) */}
-          <button
-            type="button"
-            onClick={() => setIsOpen(!isOpen)}
-            aria-label="Bộ lọc nâng cao"
-            aria-expanded={isOpen}
-            style={
-              searchBarStyle?.borderRadius
-                ? { borderRadius: searchBarStyle.borderRadius }
-                : undefined
-            }
-            className={`relative flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-xl border transition-colors sm:h-12 sm:w-12 ${
-              isOpen || activeFilterCount > 0
-                ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-primary-soft,#f3f5f8)] text-[var(--public-secondary,#14243e)]'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
-            }`}
-            title="Bộ lọc nâng cao"
-          >
-            <SlidersHorizontal size={19} />
-            {activeFilterCount > 0 && (
-              <span
-                data-testid="active-filter-count"
-                className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
-              >
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-        </div>
+            {/* V1 NÚT BỘ LỌC CHI TIẾT */}
+            <button
+              type="button"
+              onClick={() => setIsOpen(!isOpen)}
+              className={`relative flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-all sm:h-12 sm:px-4 sm:text-sm ${
+                isOpen || activeFilterCount > 0
+                  ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-primary-soft,#f3f5f8)] text-[var(--public-secondary,#14243e)] shadow-sm'
+                  : 'border-slate-200 bg-white text-slate-600 shadow-sm hover:border-slate-300 hover:bg-slate-50'
+              }`}
+              title="Bộ lọc nâng cao"
+            >
+              <SlidersHorizontal size={16} />
+              <span className={mobileSearchInHeader ? 'inline' : 'hidden sm:inline'}>Bộ lọc</span>
+              {activeFilterCount > 0 && (
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-[10px] font-bold text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+        ) : (
+          /* V2: THANH TÌM KIẾM CHÍNH + NÚT ICON BỘ LỌC (Mobile-first) */
+          <div className="flex items-center gap-2">
+            {/* Ô TÌM KIẾM */}
+            <div className="relative min-w-0 flex-1">
+              <Search
+                size={18}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                aria-label="Tìm kiếm xe"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Tìm tên xe, hãng xe, dòng xe..."
+                style={{
+                  backgroundColor: searchBarStyle?.backgroundColor,
+                  borderColor: searchBarStyle?.borderColor,
+                  borderWidth: searchBarStyle?.borderWidth,
+                  borderStyle: searchBarStyle?.borderStyle,
+                  borderRadius: searchBarStyle?.borderRadius,
+                  color: searchBarStyle?.color,
+                  fontSize: searchBarStyle?.fontSize,
+                  fontFamily: searchBarStyle?.fontFamily,
+                  opacity: searchBarStyle?.opacity,
+                }}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-9 text-base text-slate-900 placeholder:text-sm placeholder-slate-400 transition-colors focus:border-[var(--public-primary,#14243e)] focus:outline-none focus:ring-2 focus:ring-[var(--public-primary-soft,#e6ebf1)] sm:h-12 sm:text-base"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  aria-label="Xóa tìm kiếm"
+                  onClick={() => {
+                    setSearchInput('')
+                    setDebouncedQuery('')
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  title="Xóa tìm kiếm"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+
+            {/* NÚT BỘ LỌC CHI TIẾT (chỉ icon SlidersHorizontal, cùng chiều cao & bo góc với ô tìm kiếm) */}
+            <button
+              type="button"
+              onClick={() => setIsOpen(!isOpen)}
+              aria-label="Bộ lọc nâng cao"
+              aria-expanded={isOpen}
+              style={
+                searchBarStyle?.borderRadius
+                  ? { borderRadius: searchBarStyle.borderRadius }
+                  : undefined
+              }
+              className={`relative flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-xl border transition-colors sm:h-12 sm:w-12 ${
+                isOpen || activeFilterCount > 0
+                  ? 'border-[var(--public-primary,#14243e)] bg-[var(--public-primary-soft,#f3f5f8)] text-[var(--public-secondary,#14243e)]'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+              }`}
+              title="Bộ lọc nâng cao"
+            >
+              <SlidersHorizontal size={19} />
+              {activeFilterCount > 0 && (
+                <span
+                  data-testid="active-filter-count"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white"
+                >
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* ACTIVE FILTER PILLS / TAGS (Hiển thị các tiêu chí đang lọc) */}
         {hasActiveFilters && (

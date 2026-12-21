@@ -174,6 +174,9 @@ export interface WhiteLabelSite {
   name: string;
   enabled: boolean;
   branding: Record<string, unknown>;
+  ui_version?: string | null;
+  previous_ui_version?: string | null;
+  auto_update_ui?: boolean;
 }
 
 export interface VehicleRequestSiteContext {
@@ -228,7 +231,7 @@ export async function findEnabledSite(origin: string): Promise<WhiteLabelSite | 
   const candidates = originCandidates(origin);
   if (!candidates.length) return null;
   const result = await query<WhiteLabelSite & import('pg').QueryResultRow>(
-    'SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1',
+    'SELECT id, brand_key, origin, name, enabled, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1',
     [candidates, candidates[0]],
   );
   return result.rows[0] || null;

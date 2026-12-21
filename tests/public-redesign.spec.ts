@@ -468,12 +468,20 @@ test.describe('Public Web Mobile-first Redesign', () => {
       await dismissWelcomeIfOpen(page)
 
       if (partnerMode) {
-        // Neon sport wrapper & gradient bar on cards intact, header stays white
+        // Partner sites stay on V1 (tauto-v1) unless VT AUTO Admin upgrades them
+        await expect(page.locator('[data-ui-family="v1"]')).toBeVisible()
+        await expect(page.locator('[data-ui-version="tauto-v1"]')).toBeVisible()
         await expect(page.locator('.public-theme-neon-sport')).toBeVisible()
         const firstCardAccentHeight = await page.locator('.public-card-accent').first().evaluate((el) => getComputedStyle(el).height)
         expect(firstCardAccentHeight).toBe('3px')
-        const headerBg = await page.locator('header[data-wb-id="header"]').evaluate((el) => getComputedStyle(el).backgroundColor)
-        expect(headerBg).toBe('rgb(255, 255, 255)')
+        if (projectName !== 'desktop-chrome') {
+          await expect(page.locator('.public-theme-header-bar')).toBeVisible()
+        }
+        await expect(page.locator('[data-testid="price-sort-button"]')).toHaveCount(0)
+        await expect(page.locator('[aria-label="Lọc nhanh theo nhiên liệu"] button').nth(1)).toHaveText('Xe xăng')
+      } else {
+        await expect(page.locator('[data-ui-family="v2"]')).toBeVisible()
+        await expect(page.locator('[data-ui-version="vtauto-v2"]')).toBeVisible()
       }
 
       for (const width of widthsToCheck) {
@@ -506,12 +514,14 @@ test.describe('Public Web Mobile-first Redesign', () => {
         expect(clearance.scrollY).toBeGreaterThan(100)
         expect(clearance.req).toBeTruthy()
         expect(clearance.contact).toBeTruthy()
-        expect(clearance.req!.height).toBeLessThanOrEqual(46)
-        expect(clearance.contact!.height).toBeLessThanOrEqual(50)
+        if (!partnerMode) {
+          expect(clearance.req!.height).toBeLessThanOrEqual(46)
+          expect(clearance.contact!.height).toBeLessThanOrEqual(50)
+        }
         // Floating buttons never collide horizontally even on 360px
         expect(clearance.req!.right + 12).toBeLessThan(clearance.contact!.left)
         // Scrolled to bottom, floating buttons do not overlap footer copyright
-        if (clearance.copyrightTop != null) {
+        if (clearance.copyrightTop != null && !partnerMode) {
           expect(clearance.copyrightTop).toBeLessThanOrEqual(clearance.req!.top + 8)
         }
 

@@ -6341,6 +6341,9 @@ var vehicleOptions_routes_default = router11;
 // gara-bot-server/src/routes/websiteSettings.routes.ts
 import { Router as Router12 } from "npm:express@4.21.2";
 
+// gara-bot-server/src/controllers/websiteSettings.controller.ts
+import { z as z4 } from "npm:zod@4.6.7";
+
 // gara-bot-server/src/middleware/white-label.middleware.ts
 import { z as z3 } from "npm:zod@4.6.7";
 import jwt3 from "npm:jsonwebtoken@9.0.2";
@@ -6543,7 +6546,7 @@ async function findEnabledSite(origin) {
   const candidates = originCandidates(origin);
   if (!candidates.length) return null;
   const result = await query(
-    "SELECT id, brand_key, origin, name, enabled, branding FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1",
+    "SELECT id, brand_key, origin, name, enabled, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE origin = ANY($1::text[]) AND enabled = true ORDER BY (origin = $2) DESC LIMIT 1",
     [candidates, candidates[0]]
   );
   return result.rows[0] || null;
@@ -6704,7 +6707,169 @@ async function resolveVehicleRequestSite(req, res, next) {
   return next();
 }
 
+// gara-bot-server/src/utils/uiVersionRegistry.ts
+var SAFE_UI_VERSION_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+var UI_VERSION_REGISTRY = [
+  {
+    id: "vtauto-v2",
+    family: "v2",
+    scope: "vtauto",
+    name: "VT AUTO V2 (Mobile-first)",
+    description: "Header tr\u1EAFng g\u1ECDn, t\xECm ki\u1EBFm + icon l\u1ECDc, s\u1EAFp x\u1EBFp gi\xE1, l\u1ECDc nhi\xEAn li\u1EC7u 1 h\xE0ng, th\u1EBB 3 c\u1ED9t \u0111\xE1y \u0111\u1ED3ng \u0111\u1EC1u.",
+    released: true,
+    isCustom: false
+  },
+  {
+    id: "vtauto-v1",
+    family: "v1",
+    scope: "vtauto",
+    name: "VT AUTO V1 (C\u1ED5 \u0111i\u1EC3n)",
+    description: "Giao di\u1EC7n VT AUTO V1 nguy\xEAn b\u1EA3n tr\u01B0\u1EDBc \u0111\u1EE3t n\xE2ng c\u1EA5p V2.",
+    released: true,
+    isCustom: false
+  },
+  {
+    id: "tauto-v1",
+    family: "v1",
+    scope: "t_auto",
+    name: "T-AUTO V1 (\u0110\u1ED9c l\u1EADp)",
+    description: "Giao di\u1EC7n V1 \u0111\u1ED9c l\u1EADp d\xE0nh ri\xEAng cho website T-AUTO, kh\xF4ng b\u1ECB \u1EA3nh h\u01B0\u1EDFng khi VT AUTO n\xE2ng c\u1EA5p V2.",
+    released: true,
+    isCustom: false
+  },
+  {
+    id: "v1",
+    family: "v1",
+    scope: "shared",
+    name: "Giao di\u1EC7n V1 (Chu\u1EA9n \u0111\u1ED1i t\xE1c)",
+    description: "B\u1ED1 c\u1EE5c V1 \u1ED5n \u0111\u1ECBnh d\xF9ng chung cho c\xE1c website \u0111\u1ED1i t\xE1c.",
+    released: true,
+    isCustom: false
+  },
+  {
+    id: "v2",
+    family: "v2",
+    scope: "shared",
+    name: "Giao di\u1EC7n V2 (Mobile-first chu\u1EA9n)",
+    description: "Phi\xEAn b\u1EA3n V2 Mobile-first c\xF3 th\u1EC3 \xE1p d\u1EE5ng th\u1EE7 c\xF4ng ho\u1EB7c \u0111\u1ED3ng b\u1ED9 t\u1EF1 \u0111\u1ED9ng khi Admin cho ph\xE9p.",
+    released: true,
+    isCustom: false
+  }
+];
+var REGISTRY_BY_ID = new Map(UI_VERSION_REGISTRY.map((entry) => [entry.id, entry]));
+function normalizeSiteCode(brandKey, isPrimaryVtAuto = false) {
+  if (isPrimaryVtAuto) return "vtauto";
+  const cleaned = typeof brandKey === "string" ? brandKey.trim().toLowerCase() : "";
+  return cleaned || "partner";
+}
+function getDefaultUiVersionId(siteCode, isPrimaryVtAuto = false) {
+  const code = normalizeSiteCode(siteCode, isPrimaryVtAuto);
+  if (code === "vtauto") return "vtauto-v2";
+  if (code === "t_auto") return "tauto-v1";
+  return "v1";
+}
+function isVersionCompatibleWithSite(entry, siteCode, isPrimaryVtAuto = false) {
+  const code = normalizeSiteCode(siteCode, isPrimaryVtAuto);
+  return entry.scope === "shared" || entry.scope === code;
+}
+function getLatestAutoUpdateTarget(currentVersionId, siteCode, isPrimaryVtAuto = false) {
+  const current = REGISTRY_BY_ID.get(currentVersionId);
+  if (current?.isCustom) return null;
+  const code = normalizeSiteCode(siteCode, isPrimaryVtAuto);
+  if (code === "vtauto") return REGISTRY_BY_ID.get("vtauto-v2") ?? null;
+  return REGISTRY_BY_ID.get("v2") ?? null;
+}
+function resolveSiteUiVersion(rawVersion, siteCode, isPrimaryVtAuto = false, autoUpdateUi = false) {
+  const candidateId = typeof rawVersion === "string" ? rawVersion.trim().toLowerCase() : "";
+  const candidate = SAFE_UI_VERSION_RE.test(candidateId) ? REGISTRY_BY_ID.get(candidateId) : void 0;
+  const baseEntry = candidate && candidate.released && isVersionCompatibleWithSite(candidate, siteCode, isPrimaryVtAuto) ? candidate : REGISTRY_BY_ID.get(getDefaultUiVersionId(siteCode, isPrimaryVtAuto));
+  if (autoUpdateUi && !baseEntry.isCustom) {
+    const autoTarget = getLatestAutoUpdateTarget(baseEntry.id, siteCode, isPrimaryVtAuto);
+    if (autoTarget) return autoTarget;
+  }
+  return baseEntry;
+}
+function validateRequestedUiVersion(versionId, siteCode, isPrimaryVtAuto = false) {
+  if (typeof versionId !== "string") return null;
+  const clean = versionId.trim().toLowerCase();
+  if (!SAFE_UI_VERSION_RE.test(clean)) return null;
+  const entry = REGISTRY_BY_ID.get(clean);
+  if (!entry || !entry.released) return null;
+  if (!isVersionCompatibleWithSite(entry, siteCode, isPrimaryVtAuto)) return null;
+  return entry;
+}
+function computeUiVersionUpdate(params) {
+  const {
+    currentVersion,
+    previousVersion,
+    currentAutoUpdate,
+    siteCode,
+    isPrimaryVtAuto = false,
+    input
+  } = params;
+  const currentResolved = resolveSiteUiVersion(currentVersion, siteCode, isPrimaryVtAuto, false);
+  const currentPrevClean = typeof previousVersion === "string" && SAFE_UI_VERSION_RE.test(previousVersion.trim().toLowerCase()) ? previousVersion.trim().toLowerCase() : null;
+  if (input.rollback === true) {
+    const prevEntry = validateRequestedUiVersion(currentPrevClean, siteCode, isPrimaryVtAuto);
+    if (!prevEntry || prevEntry.id === currentResolved.id) {
+      return {
+        ok: false,
+        error: "no_previous_ui_version",
+        message: "Ch\u01B0a c\xF3 phi\xEAn b\u1EA3n giao di\u1EC7n tr\u01B0\u1EDBc \u0111\xF3 \u0111\u1EC3 quay l\u1EA1i."
+      };
+    }
+    return {
+      ok: true,
+      nextUiVersion: prevEntry.id,
+      nextPreviousUiVersion: currentResolved.id,
+      nextAutoUpdateUi: false,
+      resolved: prevEntry
+    };
+  }
+  let nextAutoUpdateUi = typeof input.autoUpdateUi === "boolean" ? input.autoUpdateUi : Boolean(currentAutoUpdate);
+  let nextUiVersion = currentResolved.id;
+  let nextPreviousUiVersion = currentPrevClean;
+  if (input.uiVersion !== void 0) {
+    const requested = validateRequestedUiVersion(input.uiVersion, siteCode, isPrimaryVtAuto);
+    if (!requested) {
+      return {
+        ok: false,
+        error: "invalid_ui_version",
+        message: "Phi\xEAn b\u1EA3n giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c kh\xF4ng kh\u1EA3 d\u1EE5ng cho website n\xE0y."
+      };
+    }
+    if (requested.id !== currentResolved.id) {
+      nextPreviousUiVersion = currentResolved.id;
+      nextUiVersion = requested.id;
+      if (input.autoUpdateUi === void 0) {
+        nextAutoUpdateUi = false;
+      }
+    }
+  }
+  const afterManualEntry = REGISTRY_BY_ID.get(nextUiVersion) || currentResolved;
+  if (nextAutoUpdateUi && !afterManualEntry.isCustom && input.uiVersion === void 0) {
+    const target = getLatestAutoUpdateTarget(nextUiVersion, siteCode, isPrimaryVtAuto);
+    if (target && target.id !== nextUiVersion) {
+      nextPreviousUiVersion = nextUiVersion;
+      nextUiVersion = target.id;
+    }
+  }
+  const resolved = REGISTRY_BY_ID.get(nextUiVersion) || currentResolved;
+  return {
+    ok: true,
+    nextUiVersion,
+    nextPreviousUiVersion,
+    nextAutoUpdateUi,
+    resolved
+  };
+}
+
 // gara-bot-server/src/controllers/websiteSettings.controller.ts
+var uiVersionBodySchema = z4.object({
+  uiVersion: z4.string().trim().min(1).max(49).optional(),
+  autoUpdateUi: z4.boolean().optional(),
+  rollback: z4.boolean().optional()
+}).strict();
 function createWebsiteSettingsHandlers(dbQuery = query) {
   async function getWebsiteSettings2(_req, res) {
     try {
@@ -6717,9 +6882,20 @@ function createWebsiteSettingsHandlers(dbQuery = query) {
           data: null
         });
       }
+      const row = result.rows[0];
       return res.status(200).json({
         ok: true,
-        data: result.rows[0]
+        data: {
+          ...row,
+          site_code: row.site_code || "vtauto",
+          ui_version: resolveSiteUiVersion(
+            row.ui_version,
+            row.site_code || "vtauto",
+            true,
+            Boolean(row.auto_update_ui)
+          ).id,
+          auto_update_ui: Boolean(row.auto_update_ui)
+        }
       });
     } catch (err) {
       console.error("[WebsiteSettings Controller] getWebsiteSettings error:", err);
@@ -6830,16 +7006,69 @@ function createWebsiteSettingsHandlers(dbQuery = query) {
       });
     }
   }
-  return { getWebsiteSettings: getWebsiteSettings2, updateWebsiteSettings: updateWebsiteSettings2 };
+  async function updateWebsiteUiVersion2(req, res) {
+    const parsed = uiVersionBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        ok: false,
+        error: "invalid_ui_version_payload",
+        message: "D\u1EEF li\u1EC7u c\u1EADp nh\u1EADt phi\xEAn b\u1EA3n giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7."
+      });
+    }
+    try {
+      const currentRes = await dbQuery(`SELECT site_code, ui_version, previous_ui_version, auto_update_ui FROM website_settings WHERE id = 1 LIMIT 1`);
+      const current = currentRes.rows[0] || {};
+      const siteCode = typeof current.site_code === "string" && current.site_code.trim() ? current.site_code.trim().toLowerCase() : "vtauto";
+      const computed = computeUiVersionUpdate({
+        currentVersion: current.ui_version,
+        previousVersion: current.previous_ui_version,
+        currentAutoUpdate: Boolean(current.auto_update_ui),
+        siteCode,
+        isPrimaryVtAuto: true,
+        input: parsed.data
+      });
+      if (!computed.ok) {
+        return res.status(400).json({
+          ok: false,
+          error: computed.error,
+          message: computed.message
+        });
+      }
+      const updated = await dbQuery(
+        `UPDATE website_settings
+         SET ui_version = $1,
+             previous_ui_version = $2,
+             auto_update_ui = $3,
+             updated_at = now()
+         WHERE id = 1
+         RETURNING *`,
+        [computed.nextUiVersion, computed.nextPreviousUiVersion, computed.nextAutoUpdateUi]
+      );
+      return res.status(200).json({
+        ok: true,
+        data: updated.rows[0] || null
+      });
+    } catch (err) {
+      console.error("[WebsiteSettings Controller] updateWebsiteUiVersion error:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt phi\xEAn b\u1EA3n giao di\u1EC7n VT AUTO"
+      });
+    }
+  }
+  return { getWebsiteSettings: getWebsiteSettings2, updateWebsiteSettings: updateWebsiteSettings2, updateWebsiteUiVersion: updateWebsiteUiVersion2 };
 }
 var defaultHandlers = createWebsiteSettingsHandlers();
 var getWebsiteSettings = defaultHandlers.getWebsiteSettings;
 var updateWebsiteSettings = defaultHandlers.updateWebsiteSettings;
+var updateWebsiteUiVersion = defaultHandlers.updateWebsiteUiVersion;
 
 // gara-bot-server/src/routes/websiteSettings.routes.ts
 var router12 = Router12();
 router12.get("/", authenticateJwt, requireStaffOrAdmin, getWebsiteSettings);
 router12.put("/", authenticateJwt, requireAdmin, updateWebsiteSettings);
+router12.put("/ui-version", authenticateJwt, requireAdmin, updateWebsiteUiVersion);
 var websiteSettings_routes_default = router12;
 
 // gara-bot-server/src/api/telegram.routes.ts
@@ -7232,10 +7461,16 @@ async function getPublicSettings(req, res) {
     const result = await query(`SELECT * FROM website_settings LIMIT 1`);
     const r = result.rows[0] || {};
     const carRequestEnabled = process.env.ENABLE_PUBLIC_CAR_REQUEST !== "false";
+    const siteCode = typeof r.site_code === "string" && r.site_code.trim() ? r.site_code.trim().toLowerCase() : "vtauto";
+    const resolvedUi = resolveSiteUiVersion(r.ui_version, siteCode, true, Boolean(r.auto_update_ui));
     return res.status(200).json({
       ok: true,
       data: {
         ...r,
+        site_code: siteCode,
+        ui_version: resolvedUi.id,
+        ui_family: resolvedUi.family,
+        auto_update_ui: Boolean(r.auto_update_ui),
         carRequestEnabled
       }
     });
@@ -7274,7 +7509,7 @@ async function getPublicOptionDefs(req, res) {
 }
 
 // gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
-import { z as z4, ZodError as ZodError2 } from "npm:zod@4.6.7";
+import { z as z5, ZodError as ZodError2 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/utils/carCatalog.ts
 var SEAT_VALUES = ["4-5", "7", "9", "11-12", "any"];
@@ -9556,31 +9791,31 @@ async function purgeExpiredNotificationHistory(params) {
 }
 
 // gara-bot-server/src/controllers/publicVehicleRequests.controller.ts
-var brandIdSchema = z4.string().trim().min(1).max(40);
-var modelKeySchema = z4.string().trim().min(1).max(100);
-var publicCarRequestSchema = z4.object({
-  seats: z4.enum(SEAT_VALUES).nullable().optional().default(null),
-  brands: z4.array(brandIdSchema).max(15).optional().default([]),
-  otherBrand: z4.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
-  models: z4.array(modelKeySchema).max(40).optional().default([]),
-  otherModel: z4.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
-  budgetMinKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  budgetMaxKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
-  fuels: z4.array(z4.enum(FUEL_VALUES)).max(6).optional().default([]),
-  paymentMethod: z4.enum(PAYMENT_VALUES).nullable().optional().default(null),
-  downPaymentKrw: z4.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
-  otherNotes: z4.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
-  fullName: z4.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
-  visaType: z4.enum(VISA_VALUES).nullable().optional().default(null),
-  otherVisa: z4.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
-  needsCosigner: z4.boolean().optional().default(false),
-  phoneRaw: z4.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
-  phoneNormalized: z4.string().trim().max(20).optional(),
-  consentAccepted: z4.boolean(),
-  privacyNoticeVersion: z4.string().trim().min(1).max(50),
-  submittedAt: z4.string().trim().max(40).nullable().optional().default(null),
-  idempotencyKey: z4.string().trim().min(16).max(80).optional(),
-  _hp: z4.string().max(100).optional()
+var brandIdSchema = z5.string().trim().min(1).max(40);
+var modelKeySchema = z5.string().trim().min(1).max(100);
+var publicCarRequestSchema = z5.object({
+  seats: z5.enum(SEAT_VALUES).nullable().optional().default(null),
+  brands: z5.array(brandIdSchema).max(15).optional().default([]),
+  otherBrand: z5.string().trim().max(80, "T\xEAn h\xE3ng nh\u1EADp tay t\u1ED1i \u0111a 80 k\xFD t\u1EF1").nullable().optional().default(null),
+  models: z5.array(modelKeySchema).max(40).optional().default([]),
+  otherModel: z5.string().trim().max(120, "T\xEAn d\xF2ng xe nh\u1EADp tay t\u1ED1i \u0111a 120 k\xFD t\u1EF1").nullable().optional().default(null),
+  budgetMinKrw: z5.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  budgetMaxKrw: z5.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW),
+  fuels: z5.array(z5.enum(FUEL_VALUES)).max(6).optional().default([]),
+  paymentMethod: z5.enum(PAYMENT_VALUES).nullable().optional().default(null),
+  downPaymentKrw: z5.number().int().min(BUDGET_MIN_LIMIT_KRW).max(BUDGET_MAX_LIMIT_KRW).nullable().optional().default(null),
+  otherNotes: z5.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional().default(null),
+  fullName: z5.string().trim().min(1, "Vui l\xF2ng nh\u1EADp h\u1ECD t\xEAn").max(100, "H\u1ECD t\xEAn t\u1ED1i \u0111a 100 k\xFD t\u1EF1"),
+  visaType: z5.enum(VISA_VALUES).nullable().optional().default(null),
+  otherVisa: z5.string().trim().max(60, "Lo\u1EA1i visa nh\u1EADp tay t\u1ED1i \u0111a 60 k\xFD t\u1EF1").nullable().optional().default(null),
+  needsCosigner: z5.boolean().optional().default(false),
+  phoneRaw: z5.string().trim().min(8, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 ng\u1EAFn").max(30, "S\u1ED1 \u0111i\u1EC7n tho\u1EA1i qu\xE1 d\xE0i"),
+  phoneNormalized: z5.string().trim().max(20).optional(),
+  consentAccepted: z5.boolean(),
+  privacyNoticeVersion: z5.string().trim().min(1).max(50),
+  submittedAt: z5.string().trim().max(40).nullable().optional().default(null),
+  idempotencyKey: z5.string().trim().min(16).max(80).optional(),
+  _hp: z5.string().max(100).optional()
 }).strict();
 function validateAndNormalizeDomainPayload(rawBody) {
   if (rawBody.consentAccepted !== true) {
@@ -9815,7 +10050,7 @@ async function postPublicVehicleRequest(req, res) {
 }
 
 // gara-bot-server/src/controllers/analytics.controller.ts
-import { z as z5 } from "npm:zod@4.6.7";
+import { z as z6 } from "npm:zod@4.6.7";
 var BOT_UA_RE = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegrambot|headless|playwright|puppeteer|lighthouse|curl|wget|python-requests|axios|node-fetch|postman/i;
 var EVENT_TYPES = [
   "page_view",
@@ -9829,18 +10064,18 @@ var EVENT_TYPES = [
   "request_form_open",
   "request_submit"
 ];
-var analyticsEventSchema = z5.object({
-  eventType: z5.enum(EVENT_TYPES),
-  sessionId: z5.string().trim().min(8).max(80),
-  visitorId: z5.string().trim().min(8).max(80),
-  pagePath: z5.string().trim().max(240).optional().default("/"),
-  vehicleId: z5.string().trim().max(80).nullable().optional().default(null),
-  referrerHost: z5.string().trim().max(120).nullable().optional().default(null),
-  utmSource: z5.string().trim().max(80).nullable().optional().default(null),
-  utmMedium: z5.string().trim().max(80).nullable().optional().default(null),
-  utmCampaign: z5.string().trim().max(120).nullable().optional().default(null),
-  deviceType: z5.enum(["mobile", "tablet", "desktop"]).optional().default("desktop"),
-  siteAttributionToken: z5.string().max(1024).optional()
+var analyticsEventSchema = z6.object({
+  eventType: z6.enum(EVENT_TYPES),
+  sessionId: z6.string().trim().min(8).max(80),
+  visitorId: z6.string().trim().min(8).max(80),
+  pagePath: z6.string().trim().max(240).optional().default("/"),
+  vehicleId: z6.string().trim().max(80).nullable().optional().default(null),
+  referrerHost: z6.string().trim().max(120).nullable().optional().default(null),
+  utmSource: z6.string().trim().max(80).nullable().optional().default(null),
+  utmMedium: z6.string().trim().max(80).nullable().optional().default(null),
+  utmCampaign: z6.string().trim().max(120).nullable().optional().default(null),
+  deviceType: z6.enum(["mobile", "tablet", "desktop"]).optional().default("desktop"),
+  siteAttributionToken: z6.string().max(1024).optional()
 }).strict();
 var sessionRateMap = /* @__PURE__ */ new Map();
 function checkSessionRateLimit(sessionId) {
@@ -10266,6 +10501,7 @@ router14.get("/options", getPublicOptionDefs);
 router14.get("/branding", requirePublicSite, (req, res) => {
   const site = req.whiteLabelSite;
   const requestOrigin = canonicalOrigin(req.get("Origin") ?? req.query?.origin) || site.origin;
+  const resolvedUi = resolveSiteUiVersion(site.ui_version, site.brand_key, false, Boolean(site.auto_update_ui));
   return res.json({
     ok: true,
     data: {
@@ -10274,6 +10510,9 @@ router14.get("/branding", requirePublicSite, (req, res) => {
       origin: requestOrigin,
       name: site.name,
       enabled: site.enabled,
+      uiVersion: resolvedUi.id,
+      uiFamily: resolvedUi.family,
+      autoUpdateUi: Boolean(site.auto_update_ui),
       branding: publicBranding(site.branding),
       carRequestEnabled: true,
       siteAttributionToken: signSiteAttributionToken({ ...site, origin: requestOrigin })
@@ -10288,34 +10527,34 @@ var public_routes_default = router14;
 import { Router as Router15 } from "npm:express@4.21.2";
 
 // gara-bot-server/src/controllers/vehicleRequests.controller.ts
-import { z as z6, ZodError as ZodError3 } from "npm:zod@4.6.7";
+import { z as z7, ZodError as ZodError3 } from "npm:zod@4.6.7";
 var uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function assertValidUuid(id) {
   if (!uuidRegex.test(id)) {
     throw new ServiceHttpError(400, "invalid_id", "M\xE3 \u0111\u1ECBnh danh y\xEAu c\u1EA7u kh\xF4ng h\u1EE3p l\u1EC7.");
   }
 }
-var listQuerySchema = z6.object({
-  page: z6.coerce.number().int().min(1).max(1e3).optional().default(1),
-  limit: z6.coerce.number().int().min(1).max(50).optional().default(20),
-  search: z6.string().trim().max(100).optional(),
-  status: z6.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
-  brand: z6.string().trim().max(40).optional(),
-  model: z6.string().trim().max(60).optional(),
-  budgetMin: z6.coerce.number().int().min(0).max(1e8).optional(),
-  budgetMax: z6.coerce.number().int().min(0).max(1e8).optional(),
-  assignedTo: z6.string().trim().max(40).optional(),
-  siteId: z6.string().trim().max(30).optional()
+var listQuerySchema = z7.object({
+  page: z7.coerce.number().int().min(1).max(1e3).optional().default(1),
+  limit: z7.coerce.number().int().min(1).max(50).optional().default(20),
+  search: z7.string().trim().max(100).optional(),
+  status: z7.enum(VEHICLE_REQUEST_STATUS_VALUES).optional(),
+  brand: z7.string().trim().max(40).optional(),
+  model: z7.string().trim().max(60).optional(),
+  budgetMin: z7.coerce.number().int().min(0).max(1e8).optional(),
+  budgetMax: z7.coerce.number().int().min(0).max(1e8).optional(),
+  assignedTo: z7.string().trim().max(40).optional(),
+  siteId: z7.string().trim().max(30).optional()
 });
-var updateStatusSchema = z6.object({
-  status: z6.enum(VEHICLE_REQUEST_STATUS_VALUES),
-  note: z6.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
+var updateStatusSchema = z7.object({
+  status: z7.enum(VEHICLE_REQUEST_STATUS_VALUES),
+  note: z7.string().trim().max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1").nullable().optional()
 });
-var assignSchema = z6.object({
-  assignedTo: z6.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
+var assignSchema = z7.object({
+  assignedTo: z7.string().uuid("M\xE3 nh\xE2n vi\xEAn kh\xF4ng h\u1EE3p l\u1EC7").nullable()
 });
-var addNoteSchema = z6.object({
-  note: z6.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
+var addNoteSchema = z7.object({
+  note: z7.string().trim().min(1, "Vui l\xF2ng nh\u1EADp n\u1ED9i dung ghi ch\xFA").max(500, "Ghi ch\xFA t\u1ED1i \u0111a 500 k\xFD t\u1EF1")
 });
 function handleError(res, err, context) {
   if (err instanceof ZodError3) {
@@ -10443,7 +10682,7 @@ var vehicleRequests_routes_default = router15;
 // gara-bot-server/src/routes/branding.routes.ts
 import { Router as Router16 } from "npm:express@4.21.2";
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
-import { z as z7 } from "npm:zod@4.6.7";
+import { z as z8 } from "npm:zod@4.6.7";
 
 // gara-bot-server/src/utils/siteActivityLog.ts
 var SITE_FIELD_LABELS = {
@@ -10518,24 +10757,24 @@ var router16 = Router16();
 var ACTIVATION_OTP_TTL_HOURS = 24;
 var RESET_OTP_TTL_MINUTES = 15;
 var siteBaseShape = {
-  brand_key: z7.string().trim().min(1).max(120),
-  origin: z7.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
-  name: z7.string().trim().min(1).max(120),
-  enabled: z7.boolean().optional(),
-  status: z7.enum(["draft", "active", "disabled"]).optional(),
+  brand_key: z8.string().trim().min(1).max(120),
+  origin: z8.string().max(500).refine((value) => canonicalOrigin(value) !== null).nullable(),
+  name: z8.string().trim().min(1).max(120),
+  enabled: z8.boolean().optional(),
+  status: z8.enum(["draft", "active", "disabled"]).optional(),
   branding: brandingSchema
 };
 function validateSiteLifecycle(site) {
   return (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active"));
 }
-var siteSchema = z7.object(siteBaseShape).strict().refine(validateSiteLifecycle);
-var siteUpdateSchema = z7.object({
+var siteSchema = z8.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+var siteUpdateSchema = z8.object({
   ...siteBaseShape,
   ...concurrencyMetadataSchema.shape
 }).strict().refine(validateSiteLifecycle);
-var inviteSchema = z7.object({
-  email: z7.string().trim().email().max(200),
-  purpose: z7.enum(["activation", "password_reset"]).optional()
+var inviteSchema = z8.object({
+  email: z8.string().trim().email().max(200),
+  purpose: z8.enum(["activation", "password_reset"]).optional()
 }).strict();
 function hashToken(rawToken) {
   return createHash("sha256").update(rawToken).digest("hex");
@@ -10556,12 +10795,90 @@ async function logSiteActivity(siteId, actorUserId, actorEmail, action, details 
     [siteId, actorUserId || null, actorEmail || null, action, JSON.stringify(details)]
   );
 }
+var uiVersionUpdateSchema = z8.object({
+  uiVersion: z8.string().trim().min(1).max(49).optional(),
+  autoUpdateUi: z8.boolean().optional(),
+  rollback: z8.boolean().optional()
+}).strict();
 router16.use(authenticateJwt, requireAdmin);
+router16.get("/ui-registry", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({ ok: true, data: UI_VERSION_REGISTRY });
+});
 router16.get("/sites", async (_req, res, next) => {
   try {
     const result = await query("SELECT * FROM white_label_sites ORDER BY id");
     res.setHeader("Cache-Control", "no-store");
-    return res.json({ ok: true, data: result.rows });
+    const rows = result.rows.map((row) => ({
+      ...row,
+      ui_version: resolveSiteUiVersion(
+        row.ui_version,
+        row.brand_key,
+        isPrimarySiteRow(row),
+        Boolean(row.auto_update_ui)
+      ).id,
+      auto_update_ui: Boolean(row.auto_update_ui)
+    }));
+    return res.json({ ok: true, data: rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+router16.put("/sites/:id/ui-version", async (req, res, next) => {
+  const parsed = uiVersionUpdateSchema.safeParse(req.body);
+  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_ui_version_payload",
+      message: "Y\xEAu c\u1EA7u c\u1EADp nh\u1EADt phi\xEAn b\u1EA3n giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7."
+    });
+  }
+  try {
+    const prevRes = await query(
+      "SELECT id, brand_key, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE id = $1 LIMIT 1",
+      [req.params.id]
+    );
+    if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: "not_found" });
+    const prev = prevRes.rows[0];
+    const isPrimary = isPrimarySiteRow(prev);
+    const computed = computeUiVersionUpdate({
+      currentVersion: prev.ui_version,
+      previousVersion: prev.previous_ui_version,
+      currentAutoUpdate: Boolean(prev.auto_update_ui),
+      siteCode: prev.brand_key,
+      isPrimaryVtAuto: isPrimary,
+      input: parsed.data
+    });
+    if (!computed.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: computed.error,
+        message: computed.message
+      });
+    }
+    const updated = await query(
+      `UPDATE white_label_sites
+       SET ui_version = $1,
+           previous_ui_version = $2,
+           auto_update_ui = $3,
+           updated_at = now()
+       WHERE id = $4
+       RETURNING *`,
+      [computed.nextUiVersion, computed.nextPreviousUiVersion, computed.nextAutoUpdateUi, req.params.id]
+    );
+    await logSiteActivity(
+      req.params.id,
+      req.user?.id,
+      req.user?.email,
+      parsed.data.rollback ? "ui_version_rollback" : "ui_version_updated",
+      {
+        previousVersion: prev.ui_version,
+        nextVersion: computed.nextUiVersion,
+        autoUpdateUi: computed.nextAutoUpdateUi
+      }
+    );
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ ok: true, data: updated.rows[0] });
   } catch (err) {
     return next(err);
   }
@@ -11086,15 +11403,15 @@ router16.delete("/sites/:id/members/:memberId", async (req, res, next) => {
     client.release();
   }
 });
-var telegramConfigSchema = z7.object({
-  telegram_chat_id: z7.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
-  telegram_topic_id: z7.number().int().min(2).max(2147483647).nullable().optional().default(null),
-  telegram_enabled: z7.boolean(),
-  telegram_copy_primary: z7.boolean().optional().default(false)
+var telegramConfigSchema = z8.object({
+  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z8.boolean(),
+  telegram_copy_primary: z8.boolean().optional().default(false)
 }).strict();
-var telegramTestSchema = z7.object({
-  telegram_chat_id: z7.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
-  telegram_topic_id: z7.number().int().min(2).max(2147483647).nullable().optional()
+var telegramTestSchema = z8.object({
+  telegram_chat_id: z8.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z8.number().int().min(2).max(2147483647).nullable().optional()
 }).strict();
 router16.put("/sites/:id/telegram", async (req, res, next) => {
   if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
@@ -11364,7 +11681,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 import { Router as Router17, raw } from "npm:express@4.21.2";
 import { PutObjectCommand as PutObjectCommand2 } from "npm:@aws-sdk/client-s3@3.700.0";
 import { randomUUID as randomUUID2 } from "node:crypto";
-import { z as z8 } from "npm:zod@4.6.7";
+import { z as z9 } from "npm:zod@4.6.7";
 var types = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 var mimeToExt = {
   "image/png": "png",
@@ -11376,14 +11693,14 @@ var R2_TIMEOUT_MS = 15e3;
 var BACKEND_DEADLINE_MS = 2e4;
 var SITE_SCOPED_KEY_RE = /^branding\/(site-[1-9]\d{0,17}|draft)\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp))$/;
 var LEGACY_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(png|jpg|webp)$/;
-var presignedBrandingSchema = z8.object({
-  siteId: z8.string().regex(/^[1-9]\d{0,17}$/).optional().nullable(),
-  fileName: z8.string().trim().min(1).max(255),
-  fileSize: z8.number().int().positive().max(MAX_BRANDING_BYTES),
-  mimeType: z8.enum(["image/png", "image/jpeg", "image/webp"])
+var presignedBrandingSchema = z9.object({
+  siteId: z9.string().regex(/^[1-9]\d{0,17}$/).optional().nullable(),
+  fileName: z9.string().trim().min(1).max(255),
+  fileSize: z9.number().int().positive().max(MAX_BRANDING_BYTES),
+  mimeType: z9.enum(["image/png", "image/jpeg", "image/webp"])
 });
-var confirmBrandingSchema = z8.object({
-  key: z8.string().regex(SITE_SCOPED_KEY_RE)
+var confirmBrandingSchema = z9.object({
+  key: z9.string().regex(SITE_SCOPED_KEY_RE)
 });
 function detectBrandingImage(data) {
   if (data.length >= 8 && data.subarray(0, 8).equals(Buffer2.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "png";
@@ -11667,10 +11984,23 @@ router17.get("/branding", async (req, res, next) => {
         return res.status(401).json({ ok: false, error: "preview_access_revoked" });
       }
     }
-    const result = await query("SELECT id, name, branding FROM white_label_sites WHERE id=$1", [siteId]);
+    const result = await query("SELECT id, brand_key, name, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE id=$1", [siteId]);
     const site = result.rows[0];
     if (!site) return res.status(404).json({ ok: false, error: "not_found" });
-    return res.json({ ok: true, data: { id: site.id, name: site.name, branding: publicBranding(site.branding), preview: true } });
+    const resolvedUi = resolveSiteUiVersion(site.ui_version, site.brand_key, false, Boolean(site.auto_update_ui));
+    return res.json({
+      ok: true,
+      data: {
+        id: site.id,
+        brand_key: site.brand_key,
+        name: site.name,
+        uiVersion: resolvedUi.id,
+        uiFamily: resolvedUi.family,
+        autoUpdateUi: Boolean(site.auto_update_ui),
+        branding: publicBranding(site.branding),
+        preview: true
+      }
+    });
   } catch (err) {
     return next(err);
   }
@@ -11683,7 +12013,7 @@ import { createHash as createHash2, createHmac as createHmac3, randomUUID as ran
 import { Router as Router19 } from "npm:express@4.21.2";
 import bcrypt2 from "npm:bcryptjs@3.0.3";
 import jwt5 from "npm:jsonwebtoken@9.0.2";
-import { z as z9 } from "npm:zod@4.6.7";
+import { z as z10 } from "npm:zod@4.6.7";
 init_brandingMerge();
 var router18 = Router19();
 var ALLOWED_PARTNER_BRANDING_KEYS = [
@@ -11738,37 +12068,37 @@ var mimeToExt2 = {
   "image/jpeg": "jpg",
   "image/webp": "webp"
 };
-var partnerPresignedSchema = z9.object({
-  fileName: z9.string().trim().min(1).max(255),
-  fileSize: z9.number().int().positive().max(MAX_BRANDING_BYTES2),
-  mimeType: z9.enum(["image/png", "image/jpeg", "image/webp"])
+var partnerPresignedSchema = z10.object({
+  fileName: z10.string().trim().min(1).max(255),
+  fileSize: z10.number().int().positive().max(MAX_BRANDING_BYTES2),
+  mimeType: z10.enum(["image/png", "image/jpeg", "image/webp"])
 }).strict();
-var partnerConfirmSchema = z9.object({
-  key: z9.string().min(10).max(200)
+var partnerConfirmSchema = z10.object({
+  key: z10.string().min(10).max(200)
 }).strict();
-var PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
-var PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
-var partnerBrandingUpdateSchema = z9.object({
-  siteName: z9.string().trim().min(1).max(120),
-  origin: z9.string().max(500).nullable().optional(),
+var PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, ui_version, previous_ui_version, auto_update_ui, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
+var PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.ui_version, s.previous_ui_version, s.auto_update_ui, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
+var partnerBrandingUpdateSchema = z10.object({
+  siteName: z10.string().trim().min(1).max(120),
+  origin: z10.string().max(500).nullable().optional(),
   branding: brandingSchema,
   ...concurrencyMetadataSchema.shape
 }).strict();
-var partnerTelegramConfigSchema = z9.object({
-  telegram_chat_id: z9.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
-  telegram_topic_id: z9.number().int().min(2).max(2147483647).nullable().optional().default(null),
-  telegram_enabled: z9.boolean()
+var partnerTelegramConfigSchema = z10.object({
+  telegram_chat_id: z10.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable(),
+  telegram_topic_id: z10.number().int().min(2).max(2147483647).nullable().optional().default(null),
+  telegram_enabled: z10.boolean()
 }).strict();
-var partnerTelegramTestSchema = z9.object({
-  telegram_chat_id: z9.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
-  telegram_topic_id: z9.number().int().min(2).max(2147483647).nullable().optional()
+var partnerTelegramTestSchema = z10.object({
+  telegram_chat_id: z10.string().trim().regex(/^-?[1-9]\d{4,18}$/).nullable().optional(),
+  telegram_topic_id: z10.number().int().min(2).max(2147483647).nullable().optional()
 }).strict();
-var acceptInviteSchema = z9.object({
-  token: z9.string().trim().min(32).max(200),
-  email: z9.string().trim().email().max(200),
-  name: z9.string().trim().max(100).optional().default(""),
-  password: z9.string().min(6).max(128),
-  pin: z9.string().trim().regex(/^\d{6}$/).optional()
+var acceptInviteSchema = z10.object({
+  token: z10.string().trim().min(32).max(200),
+  email: z10.string().trim().email().max(200),
+  name: z10.string().trim().max(100).optional().default(""),
+  password: z10.string().min(6).max(128),
+  pin: z10.string().trim().regex(/^\d{6}$/).optional()
 }).strict();
 function hashToken2(rawToken) {
   return createHash2("sha256").update(rawToken).digest("hex");
@@ -12083,12 +12413,12 @@ async function resolvePartnerSiteFromRequest(req) {
   }
   return site;
 }
-var partnerRegisterSchema = z9.object({
-  name: z9.string().trim().min(1).max(120),
-  email: z9.string().trim().email().max(200),
-  otp: z9.string().trim().regex(/^\d{6}$/),
-  password: z9.string().min(1).max(200),
-  origin: z9.string().max(500).optional()
+var partnerRegisterSchema = z10.object({
+  name: z10.string().trim().min(1).max(120),
+  email: z10.string().trim().email().max(200),
+  otp: z10.string().trim().regex(/^\d{6}$/),
+  password: z10.string().min(1).max(200),
+  origin: z10.string().max(500).optional()
 }).strict();
 router18.post("/auth/register", async (req, res, next) => {
   const parsed = partnerRegisterSchema.safeParse(req.body);
@@ -12246,11 +12576,11 @@ router18.post("/auth/register", async (req, res, next) => {
     client.release();
   }
 });
-var partnerResetPasswordSchema = z9.object({
-  email: z9.string().trim().email().max(200),
-  otp: z9.string().trim().regex(/^\d{6}$/),
-  newPassword: z9.string().min(8).max(200),
-  origin: z9.string().max(500).optional()
+var partnerResetPasswordSchema = z10.object({
+  email: z10.string().trim().email().max(200),
+  otp: z10.string().trim().regex(/^\d{6}$/),
+  newPassword: z10.string().min(8).max(200),
+  origin: z10.string().max(500).optional()
 }).strict();
 router18.post("/auth/reset-password", async (req, res, next) => {
   const parsed = partnerResetPasswordSchema.safeParse(req.body);
@@ -12837,6 +13167,13 @@ router18.get("/sites/:siteId/analytics", authenticateJwt, requirePartnerSiteAcce
   } catch (err) {
     return next(err);
   }
+});
+router18.put("/sites/:siteId/ui-version", authenticateJwt, (_req, res) => {
+  return res.status(403).json({
+    ok: false,
+    error: "forbidden",
+    message: "Ch\u1EC9 qu\u1EA3n tr\u1ECB vi\xEAn VT AUTO m\u1EDBi c\xF3 quy\u1EC1n thay \u0111\u1ED5i phi\xEAn b\u1EA3n giao di\u1EC7n."
+  });
 });
 var partner_routes_default = router18;
 

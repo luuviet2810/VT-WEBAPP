@@ -17,6 +17,11 @@ import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
 import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
+import {
+  UI_VERSION_REGISTRY,
+  computeUiVersionUpdate,
+  resolveSiteUiVersion,
+} from '../utils/uiVersionRegistry.js';
 
 const router = Router();
 const ACTIVATION_OTP_TTL_HOURS = 24;
@@ -82,14 +87,107 @@ async function logSiteActivity(
   );
 }
 
+const uiVersionUpdateSchema = z
+  .object({
+    uiVersion: z.string().trim().min(1).max(49).optional(),
+    autoUpdateUi: z.boolean().optional(),
+    rollback: z.boolean().optional(),
+  })
+  .strict();
+
 router.use(authenticateJwt, requireAdmin);
+
+router.get('/ui-registry', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: true, data: UI_VERSION_REGISTRY });
+});
 
 router.get('/sites', async (_req, res, next) => {
   try {
     const result = await query('SELECT * FROM white_label_sites ORDER BY id');
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, data: result.rows });
+    const rows = result.rows.map((row) => ({
+      ...row,
+      ui_version: resolveSiteUiVersion(
+        row.ui_version,
+        row.brand_key,
+        isPrimarySiteRow(row),
+        Boolean(row.auto_update_ui),
+      ).id,
+      auto_update_ui: Boolean(row.auto_update_ui),
+    }));
+    return res.json({ ok: true, data: rows });
   } catch (err) { return next(err); }
+});
+
+router.put('/sites/:id/ui-version', async (req, res, next) => {
+  const parsed = uiVersionUpdateSchema.safeParse(req.body);
+  if (!parsed.success || !/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_ui_version_payload',
+      message: 'Yêu cầu cập nhật phiên bản giao diện không hợp lệ.',
+    });
+  }
+  try {
+    const prevRes = await query<{
+      id: string;
+      brand_key: string;
+      branding: Record<string, unknown>;
+      ui_version: string | null;
+      previous_ui_version: string | null;
+      auto_update_ui: boolean | null;
+    }>(
+      'SELECT id, brand_key, branding, ui_version, previous_ui_version, auto_update_ui FROM white_label_sites WHERE id = $1 LIMIT 1',
+      [req.params.id],
+    );
+    if (!prevRes.rows.length) return res.status(404).json({ ok: false, error: 'not_found' });
+    const prev = prevRes.rows[0];
+    const isPrimary = isPrimarySiteRow(prev);
+    const computed = computeUiVersionUpdate({
+      currentVersion: prev.ui_version,
+      previousVersion: prev.previous_ui_version,
+      currentAutoUpdate: Boolean(prev.auto_update_ui),
+      siteCode: prev.brand_key,
+      isPrimaryVtAuto: isPrimary,
+      input: parsed.data,
+    });
+    if (!computed.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: computed.error,
+        message: computed.message,
+      });
+    }
+
+    const updated = await query(
+      `UPDATE white_label_sites
+       SET ui_version = $1,
+           previous_ui_version = $2,
+           auto_update_ui = $3,
+           updated_at = now()
+       WHERE id = $4
+       RETURNING *`,
+      [computed.nextUiVersion, computed.nextPreviousUiVersion, computed.nextAutoUpdateUi, req.params.id],
+    );
+
+    await logSiteActivity(
+      req.params.id,
+      req.user?.id,
+      req.user?.email,
+      parsed.data.rollback ? 'ui_version_rollback' : 'ui_version_updated',
+      {
+        previousVersion: prev.ui_version,
+        nextVersion: computed.nextUiVersion,
+        autoUpdateUi: computed.nextAutoUpdateUi,
+      },
+    );
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 router.post('/sites', async (req, res, next) => {

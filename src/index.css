@@ -101,12 +101,13 @@ html.public-native-scroll #root {
     radial-gradient(circle at 90% 16%, color-mix(in srgb, var(--public-accent, #7c3aed) 8%, transparent), transparent 38%),
     linear-gradient(180deg, #ffffff 0%, var(--public-page-bg, #f6f8ff) 100%) !important;
 }
-.public-theme-neon-sport .public-theme-header {
+.ui-v1.public-theme-neon-sport .public-theme-header {
   position: relative;
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
   border-bottom-color: var(--public-border-tint, rgba(37, 99, 235, 0.16));
 }
-.public-theme-neon-sport .public-theme-header::after {
+.ui-v1.public-theme-neon-sport .public-theme-header::after {
   content: '';
   position: absolute;
   left: 0;
@@ -116,7 +117,26 @@ html.public-native-scroll #root {
   background: var(--public-gradient);
   opacity: 0.9;
 }
-.public-theme-neon-sport .public-theme-header-phone {
+.ui-v1.public-theme-neon-sport .public-theme-header-bar {
+  background: var(--public-footer-bg, #10132f) !important;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--public-primary, #2563eb) 30%, transparent);
+}
+.ui-v2.public-theme-neon-sport .public-theme-header {
+  position: relative;
+  background: #ffffff;
+  border-bottom-color: var(--public-border-tint, rgba(37, 99, 235, 0.16));
+}
+.ui-v2.public-theme-neon-sport .public-theme-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--public-gradient);
+  opacity: 0.9;
+}
+.ui-v2.public-theme-neon-sport .public-theme-header-phone {
   color: var(--public-primary, #2563eb);
 }
 .public-theme-neon-sport .public-theme-nav-active {
@@ -158,12 +178,22 @@ html.public-native-scroll #root {
   border-color: var(--public-primary, #2563eb);
   background-color: var(--public-primary-soft, #f8faff);
 }
-.public-theme-neon-sport [data-wb-id="vehicle-card"] {
+.ui-v1.public-theme-neon-sport a.block.min-w-0 {
+  background: #ffffff;
+  border-color: var(--public-border-tint, rgba(37, 99, 235, 0.16));
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+.ui-v1.public-theme-neon-sport a.block.min-w-0:hover {
+  border-color: var(--public-primary, #2563eb);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--public-primary, #2563eb) 14%, transparent);
+}
+.ui-v2.public-theme-neon-sport [data-wb-id="vehicle-card"] {
   background: #ffffff;
   border-color: var(--public-border-tint, rgba(37, 99, 235, 0.16));
   border-radius: 12px;
 }
-.public-theme-neon-sport [data-wb-id="vehicle-card"]:hover {
+.ui-v2.public-theme-neon-sport [data-wb-id="vehicle-card"]:hover {
   border-color: var(--public-primary, #2563eb);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--public-primary, #2563eb) 10%, transparent);
 }

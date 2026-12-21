@@ -64,7 +64,7 @@ export default function PublicApp() {
 function PublicAppShell() {
   const { pathname } = useLocation()
   const { carRequestEnabled } = useSiteSettings()
-  const { name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = useBranding()
+  const { name, tagline, slogan, faviconUrl, primaryColor, theme, siteCode, uiVersion, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = useBranding()
   const carRequestFeatureOn =
     carRequestEnabled !== false && import.meta.env.VITE_ENABLE_CAR_REQUEST !== 'false'
 
@@ -235,8 +235,11 @@ function PublicAppShell() {
   return (
     <div
       data-wb-id="page"
-      className={`public-theme-shell public-theme-${theme.preset} relative flex min-h-screen flex-col bg-slate-50 text-slate-900`}
+      className={`public-theme-shell public-theme-${theme.preset} ui-${uiVersion.family} relative flex min-h-screen flex-col bg-slate-50 text-slate-900`}
       data-theme-preset={theme.preset}
+      data-site-code={siteCode}
+      data-ui-version={uiVersion.id}
+      data-ui-family={uiVersion.family}
       style={
         {
           '--public-primary': theme.primary,

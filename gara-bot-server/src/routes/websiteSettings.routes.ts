@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getWebsiteSettings,
   updateWebsiteSettings,
+  updateWebsiteUiVersion,
 } from '../controllers/websiteSettings.controller.js';
 import { authenticateJwt } from '../middleware/auth.middleware.js';
 import { requireAdmin, requireStaffOrAdmin } from '../middleware/rbac.middleware.js';
@@ -13,5 +14,6 @@ router.get('/', authenticateJwt, requireStaffOrAdmin, getWebsiteSettings);
 
 // Cập nhật cấu hình website: Chỉ Admin
 router.put('/', authenticateJwt, requireAdmin, updateWebsiteSettings);
+router.put('/ui-version', authenticateJwt, requireAdmin, updateWebsiteUiVersion);
 
 export default router;

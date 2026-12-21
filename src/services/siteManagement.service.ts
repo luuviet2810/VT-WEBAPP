@@ -1,6 +1,7 @@
 import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { directPutToPresignedR2, type WhiteLabelSite } from '../components/WhiteLabelSitesEditor'
 import { DEFAULT_SITE_SETTINGS } from '../public/contactConfig'
+import { normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegistry'
 
 export interface ManagedSiteSummary extends WhiteLabelSite {
   isPrimaryVtAuto?: boolean
@@ -178,13 +179,18 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
   const str = (key: string, fallback = '') => (typeof s[key] === 'string' && (s[key] as string).trim() ? (s[key] as string) : fallback)
   const rawHeight = typeof s.logo_height === 'number' && Number.isFinite(s.logo_height) ? s.logo_height : 48
   const resolvedName = str('site_name', 'VT AUTO')
+  const siteCode = normalizeSiteCode(typeof s.site_code === 'string' ? s.site_code : 'vtauto', true)
+  const resolvedUi = resolveSiteUiVersion(s.ui_version, siteCode, true, Boolean(s.auto_update_ui))
   return {
     id: 'vtauto',
     name: resolvedName,
-    brand_key: 'vtauto',
+    brand_key: siteCode,
     origin: publicUrl,
     status: 'active',
     isPrimaryVtAuto: true,
+    ui_version: resolvedUi.id,
+    previous_ui_version: typeof s.previous_ui_version === 'string' ? s.previous_ui_version : 'vtauto-v1',
+    auto_update_ui: Boolean(s.auto_update_ui),
     branding: {
       isPrimaryVtAuto: true,
       siteName: resolvedName,
@@ -463,4 +469,38 @@ export async function uploadSiteBannerToR2(
 ): Promise<string> {
   const preparedFile = await optimizeBannerFile(file)
   return uploadBrandingAssetFileToR2(mode, siteId, preparedFile, 'banner', signal)
+}
+
+export async function updateSiteUiVersion(
+  site: WhiteLabelSite,
+  payload: { uiVersion?: string; autoUpdateUi?: boolean; rollback?: boolean },
+  isPrimaryVtAuto = false,
+): Promise<ManagedSiteSummary> {
+  if (isPrimaryVtAuto || String(site.id) === 'vtauto') {
+    const saved = await apiPut<Record<string, unknown>>(
+      '/api/website-settings/ui-version',
+      payload,
+      { timeoutMs: 15000 },
+    )
+    const siteCode = normalizeSiteCode(typeof saved?.site_code === 'string' ? saved.site_code : 'vtauto', true)
+    const resolvedUi = resolveSiteUiVersion(saved?.ui_version, siteCode, true, Boolean(saved?.auto_update_ui))
+    return {
+      ...site,
+      brand_key: siteCode,
+      isPrimaryVtAuto: true,
+      ui_version: resolvedUi.id,
+      previous_ui_version: typeof saved?.previous_ui_version === 'string' ? saved.previous_ui_version : null,
+      auto_update_ui: Boolean(saved?.auto_update_ui),
+    }
+  }
+
+  const updated = await apiPut<WhiteLabelSite>(
+    `/api/branding/sites/${encodeURIComponent(String(site.id))}/ui-version`,
+    payload,
+    { timeoutMs: 15000 },
+  )
+  return {
+    ...updated,
+    isPrimaryVtAuto: false,
+  }
 }

@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
+import { normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
 import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
 
-type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; socialTitle: string; socialDescription: string; socialImageUrl: string; bannerEnabled: boolean; bannerImages: string[]; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
+type Branding = { name: string; tagline: string; slogan: string; logoUrl: string; logoHeight?: number; faviconUrl: string; primaryColor: string; theme: PublicTheme; siteCode: string; uiVersion: UiVersionDefinition; autoUpdateUi: boolean; socialTitle: string; socialDescription: string; socialImageUrl: string; bannerEnabled: boolean; bannerImages: string[]; siteAttributionToken?: string; isPreview?: boolean; settings: SiteSettings }
 const BrandingContext = createContext<Branding | null>(null)
 const MAX_PUBLIC_BANNER_IMAGES = 10
 
@@ -27,9 +28,11 @@ function bannerUrlList(raw: unknown): string[] {
 function brandingFromPayload(
   siteNameFallback: string,
   b: Record<string, unknown>,
-  opts: { siteAttributionToken?: string; isPreview: boolean; carRequestEnabled: boolean },
+  opts: { siteAttributionToken?: string; isPreview: boolean; carRequestEnabled: boolean; siteCode?: string; rawUiVersion?: unknown; autoUpdateUi?: boolean },
 ): Branding {
   const phoneRaw = text(b.phoneRaw ?? b.phone_raw)
+  const siteCode = normalizeSiteCode(opts.siteCode, false)
+  const autoUpdateUi = Boolean(opts.autoUpdateUi)
   return {
     name: text(b.siteName) || siteNameFallback,
     tagline: text(b.tagline),
@@ -39,6 +42,9 @@ function brandingFromPayload(
     faviconUrl: webUrl(b.faviconUrl) || webUrl(b.logoUrl ?? b.logo_url),
     primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
     theme: deriveThemeFromBranding(b),
+    siteCode,
+    uiVersion: resolveSiteUiVersion(opts.rawUiVersion, siteCode, false, autoUpdateUi),
+    autoUpdateUi,
     socialTitle: text(b.socialTitle),
     socialDescription: text(b.socialDescription),
     socialImageUrl: webUrl(b.socialImageUrl),
@@ -118,6 +124,9 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           const resolvedLogo = webUrl(row.logo_url ?? row.logoUrl) || legacyLogo
           const resolvedSocialImage = webUrl(row.social_image_url ?? row.socialImageUrl) || webUrl(row.logo_url ?? row.logoUrl)
           const resolvedFavicon = webUrl(row.favicon_url ?? row.faviconUrl) || webUrl(row.logo_url ?? row.logoUrl)
+          const primarySiteCode = normalizeSiteCode(text(row.site_code), true)
+          const primaryAutoUpdate = row.auto_update_ui === true || row.autoUpdateUi === true
+          const primaryUiVersion = resolveSiteUiVersion(row.ui_version ?? row.uiVersion, primarySiteCode, true, primaryAutoUpdate)
           document.title = resolvedTitle
           setBranding({
             name: siteName,
@@ -128,6 +137,9 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             faviconUrl: resolvedFavicon,
             primaryColor: '',
             theme: DEFAULT_THEME,
+            siteCode: primarySiteCode,
+            uiVersion: primaryUiVersion,
+            autoUpdateUi: primaryAutoUpdate,
             socialTitle: resolvedTitle,
             socialDescription: resolvedDesc,
             socialImageUrl: resolvedSocialImage,
@@ -171,6 +183,9 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           siteAttributionToken: !isPreview && typeof site.siteAttributionToken === 'string' ? site.siteAttributionToken : '',
           isPreview,
           carRequestEnabled: isPreview || (site.enabled === true && site.carRequestEnabled !== false),
+          siteCode: text(site.brand_key) || text(site.id),
+          rawUiVersion: site.uiVersion ?? site.ui_version,
+          autoUpdateUi: Boolean(site.autoUpdateUi ?? site.auto_update_ui),
         })
         document.title = resolvedBranding.socialTitle || `${resolvedBranding.name} — Xe cũ tại Hàn Quốc`
         if (resolvedBranding.faviconUrl) {
@@ -207,6 +222,9 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
           siteAttributionToken: prev.siteAttributionToken,
           isPreview: true,
           carRequestEnabled: prev.settings.carRequestEnabled !== false,
+          siteCode: prev.siteCode,
+          rawUiVersion: prev.uiVersion.id,
+          autoUpdateUi: prev.autoUpdateUi,
         })
       })
     }

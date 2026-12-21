@@ -1,6 +1,16 @@
 import { Request, Response } from 'express';
+import { z } from 'zod';
 import { query } from '../database/index.js';
 import { isSafeBannerImageUrl, MAX_BANNER_IMAGES } from '../middleware/white-label.middleware.js';
+import { computeUiVersionUpdate, resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
+
+const uiVersionBodySchema = z
+  .object({
+    uiVersion: z.string().trim().min(1).max(49).optional(),
+    autoUpdateUi: z.boolean().optional(),
+    rollback: z.boolean().optional(),
+  })
+  .strict();
 
 export function createWebsiteSettingsHandlers(dbQuery: typeof query = query) {
   async function getWebsiteSettings(_req: Request, res: Response) {
@@ -16,9 +26,20 @@ export function createWebsiteSettingsHandlers(dbQuery: typeof query = query) {
         });
       }
 
+      const row = result.rows[0];
       return res.status(200).json({
         ok: true,
-        data: result.rows[0],
+        data: {
+          ...row,
+          site_code: row.site_code || 'vtauto',
+          ui_version: resolveSiteUiVersion(
+            row.ui_version,
+            row.site_code || 'vtauto',
+            true,
+            Boolean(row.auto_update_ui),
+          ).id,
+          auto_update_ui: Boolean(row.auto_update_ui),
+        },
       });
     } catch (err: any) {
       console.error('[WebsiteSettings Controller] getWebsiteSettings error:', err);
@@ -137,9 +158,72 @@ export function createWebsiteSettingsHandlers(dbQuery: typeof query = query) {
     }
   }
 
-  return { getWebsiteSettings, updateWebsiteSettings };
+  async function updateWebsiteUiVersion(req: Request, res: Response) {
+    const parsed = uiVersionBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        ok: false,
+        error: 'invalid_ui_version_payload',
+        message: 'Dữ liệu cập nhật phiên bản giao diện không hợp lệ.',
+      });
+    }
+
+    try {
+      const currentRes = await dbQuery<{
+        site_code?: string | null;
+        ui_version?: string | null;
+        previous_ui_version?: string | null;
+        auto_update_ui?: boolean | null;
+      }>(`SELECT site_code, ui_version, previous_ui_version, auto_update_ui FROM website_settings WHERE id = 1 LIMIT 1`);
+
+      const current = currentRes.rows[0] || {};
+      const siteCode = typeof current.site_code === 'string' && current.site_code.trim() ? current.site_code.trim().toLowerCase() : 'vtauto';
+      const computed = computeUiVersionUpdate({
+        currentVersion: current.ui_version,
+        previousVersion: current.previous_ui_version,
+        currentAutoUpdate: Boolean(current.auto_update_ui),
+        siteCode,
+        isPrimaryVtAuto: true,
+        input: parsed.data,
+      });
+
+      if (!computed.ok) {
+        return res.status(400).json({
+          ok: false,
+          error: computed.error,
+          message: computed.message,
+        });
+      }
+
+      const updated = await dbQuery(
+        `UPDATE website_settings
+         SET ui_version = $1,
+             previous_ui_version = $2,
+             auto_update_ui = $3,
+             updated_at = now()
+         WHERE id = 1
+         RETURNING *`,
+        [computed.nextUiVersion, computed.nextPreviousUiVersion, computed.nextAutoUpdateUi],
+      );
+
+      return res.status(200).json({
+        ok: true,
+        data: updated.rows[0] || null,
+      });
+    } catch (err: any) {
+      console.error('[WebsiteSettings Controller] updateWebsiteUiVersion error:', err);
+      return res.status(500).json({
+        ok: false,
+        error: 'internal_error',
+        message: 'Không thể cập nhật phiên bản giao diện VT AUTO',
+      });
+    }
+  }
+
+  return { getWebsiteSettings, updateWebsiteSettings, updateWebsiteUiVersion };
 }
 
 const defaultHandlers = createWebsiteSettingsHandlers();
 export const getWebsiteSettings = defaultHandlers.getWebsiteSettings;
 export const updateWebsiteSettings = defaultHandlers.updateWebsiteSettings;
+export const updateWebsiteUiVersion = defaultHandlers.updateWebsiteUiVersion;

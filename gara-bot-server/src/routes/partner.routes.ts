@@ -95,8 +95,8 @@ const partnerConfirmSchema = z
   })
   .strict();
 
-const PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
-const PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
+const PARTNER_SITE_COLUMNS = `id, brand_key, origin, name, status, branding, ui_version, previous_ui_version, auto_update_ui, updated_at, telegram_chat_id, telegram_topic_id, telegram_enabled, telegram_confirmed_at, telegram_last_status, telegram_last_error, telegram_last_tested_at`;
+const PARTNER_SITE_COLUMNS_ALIASED = `s.id, s.brand_key, s.origin, s.name, s.status, s.branding, s.ui_version, s.previous_ui_version, s.auto_update_ui, s.updated_at, s.telegram_chat_id, s.telegram_topic_id, s.telegram_enabled, s.telegram_confirmed_at, s.telegram_last_status, s.telegram_last_error, s.telegram_last_tested_at`;
 
 const partnerBrandingUpdateSchema = z
   .object({
@@ -1375,6 +1375,15 @@ router.get('/sites/:siteId/analytics', authenticateJwt, requirePartnerSiteAccess
   } catch (err) {
     return next(err);
   }
+});
+
+// Partner Admin cannot modify UI version or auto-update configuration directly
+router.put('/sites/:siteId/ui-version', authenticateJwt, (_req, res) => {
+  return res.status(403).json({
+    ok: false,
+    error: 'forbidden',
+    message: 'Chỉ quản trị viên VT AUTO mới có quyền thay đổi phiên bản giao diện.',
+  });
 });
 
 export default router;

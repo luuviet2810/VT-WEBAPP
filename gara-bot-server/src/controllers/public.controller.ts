@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { query } from '../database/index.js';
 import { generatePresignedDownloadUrl, isR2Configured } from '../storage/r2.service.js';
+import { resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
 
 function isThumbnailRow(r: any): boolean {
   const p = String(r.path || r.url || '');
@@ -287,11 +288,17 @@ export async function getPublicSettings(req: Request, res: Response) {
     const result = await query(`SELECT * FROM website_settings LIMIT 1`);
     const r = result.rows[0] || {};
     const carRequestEnabled = process.env.ENABLE_PUBLIC_CAR_REQUEST !== 'false';
+    const siteCode = typeof r.site_code === 'string' && r.site_code.trim() ? r.site_code.trim().toLowerCase() : 'vtauto';
+    const resolvedUi = resolveSiteUiVersion(r.ui_version, siteCode, true, Boolean(r.auto_update_ui));
 
     return res.status(200).json({
       ok: true,
       data: {
         ...r,
+        site_code: siteCode,
+        ui_version: resolvedUi.id,
+        ui_family: resolvedUi.family,
+        auto_update_ui: Boolean(r.auto_update_ui),
         carRequestEnabled,
       },
     });

@@ -18,6 +18,7 @@ import {
   resolveVehicleRequestSite,
   signSiteAttributionToken,
 } from '../middleware/white-label.middleware.js';
+import { resolveSiteUiVersion } from '../utils/uiVersionRegistry.js';
 
 const router = Router();
 
@@ -32,6 +33,7 @@ router.get('/options', getPublicOptionDefs);
 router.get('/branding', requirePublicSite, (req, res) => {
   const site = req.whiteLabelSite!;
   const requestOrigin = canonicalOrigin(req.get('Origin') ?? req.query?.origin) || site.origin;
+  const resolvedUi = resolveSiteUiVersion(site.ui_version, site.brand_key, false, Boolean(site.auto_update_ui));
   return res.json({
     ok: true,
     data: {
@@ -40,6 +42,9 @@ router.get('/branding', requirePublicSite, (req, res) => {
       origin: requestOrigin,
       name: site.name,
       enabled: site.enabled,
+      uiVersion: resolvedUi.id,
+      uiFamily: resolvedUi.family,
+      autoUpdateUi: Boolean(site.auto_update_ui),
       branding: publicBranding(site.branding),
       carRequestEnabled: true,
       siteAttributionToken: signSiteAttributionToken({ ...site, origin: requestOrigin }),
