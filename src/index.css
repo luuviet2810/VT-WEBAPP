@@ -556,6 +556,10 @@ a.card:hover {
 [data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .border-slate-100 {
   border-color: var(--vt-border);
 }
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .public-theme-social-icon {
+  background-color: var(--vt-navy);
+  color: var(--vt-white);
+}
 
 /* Floating Contact Bubble: White bg + Navy border & icon */
 [data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-chat-btn {

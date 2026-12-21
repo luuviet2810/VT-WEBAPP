@@ -134,6 +134,13 @@ export default function PublicFooter() {
       shortText: extractContactIdentifier(l.key, l.href, s.phoneDisplay, s.tiktokDisplay),
     }))
 
+  const displayLinks = isVtAutoV2
+    ? [...links].sort((a, b) => {
+        const order = ['phone', 'facebook', 'messenger', 'tiktok', 'kakao', 'zalo']
+        return order.indexOf(a.key) - order.indexOf(b.key)
+      })
+    : links
+
   return (
     <footer
       id="vt-footer"
@@ -197,55 +204,120 @@ export default function PublicFooter() {
           } ${footerStyle.color ? '' : 'text-[var(--public-secondary,#14243e)]'}`}
         >
           <div className={FOOTER_EXTRA_TABS_ENABLED ? 'min-h-[160px]' : ''}>
-            {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
-              <div className={`grid text-center md:grid-cols-3 md:text-left ${isVtAutoV2 ? 'gap-3.5 md:gap-6' : 'gap-5 md:gap-8'}`}>
+            {(!FOOTER_EXTRA_TABS_ENABLED || active === 0) && isVtAutoV2 ? (
+              <div
+                data-testid="vtauto-v2-footer-grid"
+                className="grid grid-cols-1 gap-3 text-center md:grid-cols-2 md:items-center md:gap-8 md:text-left"
+              >
+                {/* Cột trái: Logo + slogan cùng 1 hàng, bên dưới "Liên hệ ngay:" + hàng icon tròn navy */}
+                <div
+                  data-wb-id="footer-contact"
+                  style={contactStyle}
+                  className="flex flex-col items-center gap-2 md:items-start md:gap-3"
+                >
+                  <div
+                    data-testid="vtauto-v2-footer-brand"
+                    className="flex max-w-full flex-nowrap items-center justify-center gap-3 md:justify-start"
+                  >
+                    <div className="public-theme-footer-logo vtauto-v2-footer-logo shrink-0">
+                      <PublicLogo className="h-7 w-auto sm:h-[30px] md:h-9" />
+                    </div>
+                    {subtitle && (
+                      <p
+                        data-testid="vtauto-v2-footer-slogan"
+                        className={`whitespace-nowrap text-[12px] font-semibold leading-tight tracking-wide sm:text-[13px] ${
+                          contactStyle.color || footerStyle.color ? '' : 'text-[#13233B]'
+                        }`}
+                      >
+                        {subtitle}
+                      </p>
+                    )}
+                  </div>
+
+                  {displayLinks.length > 0 && (
+                    <div className="flex flex-col items-center gap-1.5 md:items-start md:gap-2">
+                      <h3 className="text-xs font-bold tracking-wide text-[#13233B] sm:text-sm">
+                        Liên hệ ngay:
+                      </h3>
+                      <div
+                        data-testid="vtauto-v2-footer-icons"
+                        className="flex flex-nowrap items-center justify-center gap-3 md:justify-start"
+                      >
+                        {displayLinks.map((l) => (
+                          <a
+                            key={l.key}
+                            href={l.href}
+                            target={l.href.startsWith('tel:') ? undefined : '_blank'}
+                            rel="noreferrer"
+                            onClick={() => {
+                              const ev = contactEventForPlatform(l.key)
+                              if (ev) trackPublicEvent(ev, { isPreview, siteAttributionToken })
+                            }}
+                            aria-label={l.ariaLabel}
+                            title={l.ariaLabel}
+                            className="inline-flex transition-opacity hover:opacity-85"
+                          >
+                            <span className="public-theme-social-icon flex h-10 w-10 items-center justify-center rounded-full bg-[#13233B] text-white">
+                              <ContactPlatformIcon platform={l.key} size={18} />
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Cột phải: Địa chỉ văn phòng + đường phân cách dọc nhẹ */}
+                {addresses.length > 0 && (
+                  <div
+                    data-wb-id="footer-addresses"
+                    style={addressStyle}
+                    className="space-y-1 border-t border-[#E0E5EA] pt-2.5 md:border-l md:border-t-0 md:pl-8 md:pt-0 md:space-y-1.5"
+                  >
+                    <h3
+                      className={`flex items-center justify-center gap-2 text-sm font-bold ${
+                        addressStyle.textAlign === 'center'
+                          ? 'md:justify-center'
+                          : addressStyle.textAlign === 'right'
+                            ? 'md:justify-end'
+                            : 'md:justify-start'
+                      }`}
+                    >
+                      <MapPin size={17} /> {customText.footerAddressHeading?.trim() || 'Địa chỉ văn phòng'}
+                    </h3>
+                    {addresses.map((a) => (
+                      <p
+                        key={a}
+                        className={`break-words text-xs leading-relaxed sm:text-sm ${
+                          addressStyle.color || footerStyle.color ? '' : 'text-[#697786]'
+                        }`}
+                      >
+                        {a}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (!FOOTER_EXTRA_TABS_ENABLED || active === 0) && (
+              <div className="grid gap-5 text-center md:grid-cols-3 md:gap-8 md:text-left">
                 <div
                   data-wb-id="footer-contact"
                   style={{ ...contactStyle, order: colOrderIndex('brand-contact') }}
-                  className={
-                    isVtAutoV2
-                      ? 'flex flex-col items-center gap-2.5 md:items-start md:gap-3'
-                      : 'flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between md:gap-5'
-                  }
+                  className="flex flex-col items-center gap-4 md:flex-row md:items-start md:justify-between md:gap-5"
                 >
-                  {isVtAutoV2 ? (
-                    <div
-                      data-testid="vtauto-v2-footer-brand"
-                      className="flex min-w-0 max-w-full items-center justify-center gap-3 self-center"
-                    >
-                      <div className="public-theme-footer-logo vtauto-v2-footer-logo shrink-0">
-                        <PublicLogo className="h-[30px] w-auto md:h-9" />
-                      </div>
-                      {subtitle && (
-                        <p
-                          data-testid="vtauto-v2-footer-slogan"
-                          className={`min-w-0 text-[12.5px] font-semibold leading-tight tracking-wide ${
-                            contactStyle.color || footerStyle.color ? '' : 'text-slate-700'
-                          }`}
-                        >
-                          {subtitle}
-                        </p>
-                      )}
+                  <div className="flex shrink-0 flex-col items-center md:items-start">
+                    <div className="public-theme-footer-logo">
+                      <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
                     </div>
-                  ) : (
-                    <div className="flex shrink-0 flex-col items-center md:items-start">
-                      <div className="public-theme-footer-logo">
-                        <PublicLogo className="h-14 w-auto md:mx-0 md:h-16" />
-                      </div>
-                      {subtitle && (
-                        <p className={`mt-2 text-center text-xs font-semibold tracking-wide md:text-left ${contactStyle.color || footerStyle.color ? '' : 'text-slate-600'}`}>
-                          {subtitle}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    {subtitle && (
+                      <p className={`mt-2 text-center text-xs font-semibold tracking-wide md:text-left ${contactStyle.color || footerStyle.color ? '' : 'text-slate-600'}`}>
+                        {subtitle}
+                      </p>
+                    )}
+                  </div>
                   {links.length > 0 && (
                     <ul
-                      className={`grid w-full max-w-xs min-w-0 text-left md:w-auto md:max-w-none ${
-                        isVtAutoV2
-                          ? 'gap-x-4 gap-y-1.5 md:grid-cols-2 md:gap-x-5 md:gap-y-1.5'
-                          : 'gap-x-4 gap-y-2 md:block md:space-y-1.5'
-                      } ${
+                      className={`grid w-full max-w-xs min-w-0 gap-x-4 gap-y-2 text-left md:block md:w-auto md:max-w-none md:space-y-1.5 ${
                         links.length === 1 ? 'grid-cols-1 justify-items-center' : 'grid-cols-2'
                       }`}
                       aria-label="Thông tin liên hệ nhanh"
@@ -288,11 +360,7 @@ export default function PublicFooter() {
                   <div
                     data-wb-id="footer-addresses"
                     style={{ ...addressStyle, order: colOrderIndex('addresses') }}
-                    className={
-                      isVtAutoV2
-                        ? 'space-y-1.5 border-t border-slate-200 pt-3 md:border-l md:border-t-0 md:pl-6 md:pt-0'
-                        : 'space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0'
-                    }
+                    className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0"
                   >
                     <h3 className={`flex items-center justify-center gap-2 text-sm font-bold ${
                       addressStyle.textAlign === 'center' ? 'md:justify-center' : addressStyle.textAlign === 'right' ? 'md:justify-end' : 'md:justify-start'
@@ -310,14 +378,10 @@ export default function PublicFooter() {
                   <div
                     data-wb-id="footer-social"
                     style={{ ...socialStyle, order: colOrderIndex('social') }}
-                    className={
-                      isVtAutoV2
-                        ? 'space-y-2 border-t border-slate-200 pt-3 md:border-l md:border-t-0 md:pl-6 md:pt-0'
-                        : 'space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0'
-                    }
+                    className="space-y-3 border-t border-slate-200 pt-4 md:border-l md:border-t-0 md:pl-8 md:pt-0"
                   >
                     <h3 className="text-sm font-bold">{customText.footerSocialHeading?.trim() || `Kết nối với ${name}`}</h3>
-                    <div className={`flex flex-wrap justify-center md:justify-start ${isVtAutoV2 ? 'gap-3' : 'gap-4'}`}>
+                    <div className="flex flex-wrap justify-center gap-4 md:justify-start">
                       {links.map((l) => (
                         <a
                           key={l.key}
@@ -330,16 +394,10 @@ export default function PublicFooter() {
                           }}
                           aria-label={l.ariaLabel}
                           title={l.ariaLabel}
-                          className={`group flex flex-col items-center gap-1 text-center transition-opacity hover:opacity-80 ${
-                            isVtAutoV2 ? 'min-w-[48px]' : 'min-w-[54px] gap-1.5'
-                          }`}
+                          className="group flex min-w-[54px] flex-col items-center gap-1.5 text-center transition-opacity hover:opacity-80"
                         >
-                          <span
-                            className={`public-theme-social-icon flex items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-white shadow-sm ${
-                              isVtAutoV2 ? 'h-10 w-10' : 'h-11 w-11'
-                            }`}
-                          >
-                            <ContactPlatformIcon platform={l.key} size={isVtAutoV2 ? 18 : 20} />
+                          <span className="public-theme-social-icon flex h-11 w-11 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-white shadow-sm">
+                            <ContactPlatformIcon platform={l.key} size={20} />
                           </span>
                           <span className={`text-[11px] font-medium leading-tight ${socialStyle.color || footerStyle.color ? '' : 'text-slate-700'}`}>
                             {l.label}
