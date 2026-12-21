@@ -359,6 +359,44 @@ test('VT AUTO /about renders all A-G sections, hides empty album/policies, works
   await expect(page.getByText('대전광역시 유성구 유성대로 510, 339호').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Bạn đang tìm một chiếc xe phù hợp tại Hàn Quốc?' })).toBeVisible()
 
+  // Centered headings, borderless 5-step process icons/arrows, and centered 5th step on mobile 2-col grid
+  const uiLayoutCheck = await page.evaluate(() => {
+    const hWhy = document.getElementById('about-why-heading')!
+    const hProc = document.getElementById('about-process-heading')!
+    const hOff = document.getElementById('about-offices-heading')!
+    const step1 = document.querySelector('[data-testid="about-process-step-1"]')!
+    const step5 = document.querySelector('[data-testid="about-process-step-5"]')!
+    const list = document.querySelector('[data-testid="about-process-steps"]')!
+    const arrows = Array.from(document.querySelectorAll('[data-testid="about-process-arrow"]'))
+    const visibleArrows = arrows.filter((el) => getComputedStyle(el.parentElement!).display !== 'none').length
+    const step1Svg = step1.querySelector('svg')!
+    const step1Box = step1Svg.getBoundingClientRect()
+    const listBox = list.getBoundingClientRect()
+    const step5Box = step5.getBoundingClientRect()
+    const listCenter = listBox.left + listBox.width / 2
+    const step5Center = step5Box.left + step5Box.width / 2
+    return {
+      whyAlign: getComputedStyle(hWhy).textAlign,
+      procAlign: getComputedStyle(hProc).textAlign,
+      offAlign: getComputedStyle(hOff).textAlign,
+      step1Border: getComputedStyle(step1).borderTopWidth,
+      step1IconW: Math.round(step1Box.width),
+      visibleArrows,
+      step5CenterDiff: Math.abs(listCenter - step5Center),
+    }
+  })
+  expect(uiLayoutCheck.whyAlign).toBe('center')
+  expect(uiLayoutCheck.procAlign).toBe('center')
+  expect(uiLayoutCheck.offAlign).toBe('center')
+  expect(uiLayoutCheck.step1Border).toBe('0px')
+  if (isMobile) {
+    expect(uiLayoutCheck.visibleArrows).toBe(0)
+    expect(uiLayoutCheck.step5CenterDiff).toBeLessThan(8)
+  } else {
+    expect(uiLayoutCheck.visibleArrows).toBe(4)
+    expect(uiLayoutCheck.step1IconW).toBeGreaterThanOrEqual(64)
+  }
+
   // Analytics tracked /about when running on real non-local origin
   if (testInfo.project.name !== 'mobile-webkit') {
     await expect.poll(() => state.trackedPages.includes('/about')).toBe(true)
@@ -381,8 +419,10 @@ test('VT AUTO /about renders all A-G sections, hides empty album/policies, works
 
   // Open CarRequestModal from bottom CTA
   await page.getByRole('button', { name: 'Tìm xe theo yêu cầu' }).first().click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.keyboard.press('Escape')
+  const modal = page.getByRole('dialog')
+  await expect(modal).toBeVisible()
+  await modal.getByRole('button', { name: /Đóng/i }).click()
+  await expect(modal).toHaveCount(0)
 
   // Back to vehicle list & browser Back button restores /about
   await page.getByRole('link', { name: /Xem danh sách xe/i }).first().click()

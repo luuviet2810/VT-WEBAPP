@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import {
   ArrowRight,
   Car,
+  CarFront,
   ChevronDown,
+  CircleArrowRight,
+  ClipboardCheck,
   Clock,
   FileCheck2,
   Headphones,
+  KeyRound,
   MapPin,
   Navigation,
   Phone,
@@ -14,6 +18,7 @@ import {
   ShieldCheck,
   Sparkles,
   Wallet,
+  WalletCards,
 } from 'lucide-react'
 import {
   ABOUT_ALBUM_CATEGORY_LABELS,
@@ -32,22 +37,34 @@ interface Props {
 }
 
 function renderWhyIcon(icon: AboutWhyIcon) {
-  const cls = 'h-5 w-5'
+  const cls = 'h-10 w-10 sm:h-11 sm:w-11 text-[#13233B]'
+  const strokeWidth = 1.5
   switch (icon) {
     case 'shield-check':
-      return <ShieldCheck className={cls} />
+      return <ShieldCheck className={cls} strokeWidth={strokeWidth} />
     case 'wallet':
-      return <Wallet className={cls} />
+      return <Wallet className={cls} strokeWidth={strokeWidth} />
     case 'file-check':
-      return <FileCheck2 className={cls} />
+      return <FileCheck2 className={cls} strokeWidth={strokeWidth} />
     case 'search':
-      return <Search className={cls} />
+      return <Search className={cls} strokeWidth={strokeWidth} />
     case 'headphones':
-      return <Headphones className={cls} />
+      return <Headphones className={cls} strokeWidth={strokeWidth} />
     case 'car':
     default:
-      return <Car className={cls} />
+      return <Car className={cls} strokeWidth={strokeWidth} />
   }
+}
+
+function renderProcessStepIcon(stepId: string, index: number) {
+  const cls = 'h-11 w-11 sm:h-14 sm:w-14 lg:h-[68px] lg:w-[68px] text-[#13233B]'
+  const strokeWidth = 1.35
+  const key = stepId || `step-${index + 1}`
+  if (key === 'step-1' || index === 0) return <CarFront className={cls} strokeWidth={strokeWidth} />
+  if (key === 'step-2' || index === 1) return <ClipboardCheck className={cls} strokeWidth={strokeWidth} />
+  if (key === 'step-3' || index === 2) return <WalletCards className={cls} strokeWidth={strokeWidth} />
+  if (key === 'step-4' || index === 3) return <FileCheck2 className={cls} strokeWidth={strokeWidth} />
+  return <KeyRound className={cls} strokeWidth={strokeWidth} />
 }
 
 export default function AboutPage({ onOpenCarRequest }: Props) {
@@ -148,16 +165,16 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
   }
 
   return (
-    <div id="top" className="flex min-h-screen flex-col bg-[#f5f7f9] text-[#14243e]">
+    <div id="top" className="flex min-h-screen flex-col bg-[#F2F6F9] text-[#13233B]">
       <PublicHeader onOpenCarRequest={onOpenCarRequest} />
 
-      <main className="public-theme-main flex-1 pb-16 pt-4 sm:pb-24 sm:pt-8">
-        <div className="mx-auto max-w-7xl space-y-8 px-3 sm:space-y-12 sm:px-6">
+      <main className="public-theme-main flex-1 pb-14 pt-4 sm:pb-20 sm:pt-7">
+        <div className="mx-auto max-w-7xl space-y-8 px-3 sm:space-y-10 sm:px-6">
           {/* A. Giới thiệu doanh nghiệp */}
           {about.heroEnabled && (
             <section
               aria-labelledby="about-hero-heading"
-              className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-8 lg:p-10"
+              className="overflow-hidden rounded-2xl border border-[#E0E5EA] bg-white p-5 sm:p-8 lg:p-10"
             >
               <div
                 className={
@@ -167,17 +184,17 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                 }
               >
                 <div className={hasHeroImage ? 'lg:col-span-7' : ''}>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-3 py-1 text-xs font-semibold text-[#1765BA]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E0E5EA] bg-[#F2F6F9] px-3 py-1 text-xs font-semibold text-[#13233B]">
                     <Sparkles className="h-3.5 w-3.5" />
                     Về VT AUTO
                   </span>
                   <h1
                     id="about-hero-heading"
-                    className="mt-3 text-2xl font-bold leading-tight tracking-tight text-[#14243e] sm:text-3xl lg:text-4xl"
+                    className="mt-3 text-2xl font-bold leading-tight tracking-tight text-[#13233B] sm:text-3xl lg:text-4xl"
                   >
                     {about.heroTitle}
                   </h1>
-                  <div className="mt-4 space-y-3 text-sm leading-relaxed text-slate-600 sm:text-base sm:leading-7">
+                  <div className="mt-4 space-y-3 text-sm leading-relaxed text-[#697786] sm:text-base sm:leading-7">
                     {heroParagraphs.map((para, idx) => (
                       <p key={idx} className="whitespace-pre-line">
                         {para}
@@ -187,7 +204,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                   <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                     <Link
                       to={homeTo}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#14243e] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1d3254] active:bg-[#0f1c30]"
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#13233B] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1b3152] active:bg-[#0e1b2e]"
                     >
                       Xem danh sách xe
                       <ArrowRight className="h-4 w-4" />
@@ -199,7 +216,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                           trackPublicEvent('contact_hotline', { isPreview, siteAttributionToken })
                         }
                       }}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F5F9FF] px-5 py-3 text-sm font-semibold text-[#14243e] transition-colors hover:border-[#2684DF] hover:bg-[#E8F2FF] hover:text-[#1765BA]"
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#C9D7E1] bg-white px-5 py-3 text-sm font-semibold text-[#13233B] transition-colors hover:border-[#13233B] hover:bg-[#F2F6F9]"
                     >
                       <Phone className="h-4 w-4" />
                       Liên hệ tư vấn
@@ -209,7 +226,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
 
                 {hasHeroImage && (
                   <div className="lg:col-span-5">
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100">
+                    <div className="overflow-hidden rounded-2xl border border-[#E0E5EA] bg-[#E9EDF3]">
                       <img
                         src={about.heroImageUrl}
                         alt={about.heroTitle}
@@ -226,27 +243,27 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
 
           {/* B. Tại sao lựa chọn VT AUTO? */}
           {about.whyEnabled && enabledWhyItems.length > 0 && (
-            <section aria-labelledby="about-why-heading" className="space-y-4 sm:space-y-5">
-              <div>
-                <h2
-                  id="about-why-heading"
-                  className="text-xl font-bold tracking-tight text-[#14243e] sm:text-2xl"
-                >
-                  {about.whyTitle}
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+            <section aria-labelledby="about-why-heading" className="space-y-5 sm:space-y-6">
+              <h2
+                id="about-why-heading"
+                className="text-center text-xl font-bold tracking-tight text-[#13233B] sm:text-2xl"
+              >
+                {about.whyTitle}
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
                 {enabledWhyItems.map((item) => (
                   <article
                     key={item.id}
-                    className="flex h-full flex-col rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5"
+                    className="flex h-full flex-col items-center rounded-2xl border border-[#E0E5EA]/80 bg-white px-3.5 py-5 text-center sm:px-6 sm:py-7"
                   >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F2FF] text-[#1765BA]">
+                    <div className="flex items-center justify-center">
                       {renderWhyIcon(item.icon)}
                     </div>
-                    <h3 className="mt-3.5 text-base font-semibold text-[#14243e]">{item.title}</h3>
+                    <h3 className="mt-3.5 text-sm font-bold leading-snug text-[#13233B] sm:text-base">
+                      {item.title}
+                    </h3>
                     {item.description.trim() && (
-                      <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#697786] sm:text-sm">
                         {item.description}
                       </p>
                     )}
@@ -260,12 +277,12 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
           {about.albumEnabled && albumPhotos.length > 0 && (
             <section
               aria-labelledby="about-album-heading"
-              className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-7"
+              className="rounded-2xl border border-[#E0E5EA] bg-white p-5 sm:p-7"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h2
                   id="about-album-heading"
-                  className="text-xl font-bold tracking-tight text-[#14243e] sm:text-2xl"
+                  className="text-xl font-bold tracking-tight text-[#13233B] sm:text-2xl"
                 >
                   {about.albumTitle}
                 </h2>
@@ -280,10 +297,10 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                       role="tab"
                       aria-selected={albumCategory === 'all'}
                       onClick={() => setAlbumCategory('all')}
-                      className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                         albumCategory === 'all'
-                          ? 'bg-[#14243e] text-white'
-                          : 'bg-[#F5F7FA] text-slate-600 hover:bg-slate-200/70'
+                          ? 'border-[#13233B] bg-[#13233B] text-white'
+                          : 'border-[#E0E5EA] bg-white text-[#13233B] hover:bg-[#F2F6F9]'
                       }`}
                     >
                       Tất cả ({albumPhotos.length})
@@ -297,10 +314,10 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                           role="tab"
                           aria-selected={activeTab}
                           onClick={() => setAlbumCategory(cat)}
-                          className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          className={`shrink-0 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                             activeTab
-                              ? 'bg-[#14243e] text-white'
-                              : 'bg-[#F5F7FA] text-slate-600 hover:bg-slate-200/70'
+                              ? 'border-[#13233B] bg-[#13233B] text-white'
+                              : 'border-[#E0E5EA] bg-white text-[#13233B] hover:bg-[#F2F6F9]'
                           }`}
                         >
                           {ABOUT_ALBUM_CATEGORY_LABELS[cat]}
@@ -318,9 +335,9 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                     type="button"
                     onClick={() => setLightboxIndex(index)}
                     aria-label={photo.caption.trim() || `${ABOUT_ALBUM_CATEGORY_LABELS[photo.category]} — Xem ảnh lớn`}
-                    className="group w-[72vw] max-w-[280px] shrink-0 snap-start overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50 text-left transition-colors hover:border-[#2684DF] sm:w-auto sm:max-w-none"
+                    className="group w-[72vw] max-w-[280px] shrink-0 snap-start overflow-hidden rounded-2xl border border-[#E0E5EA] bg-[#F2F6F9] text-left transition-colors hover:border-[#13233B] sm:w-auto sm:max-w-none"
                   >
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#E9EDF3]">
                       <img
                         src={photo.url}
                         alt={photo.caption.trim() || ABOUT_ALBUM_CATEGORY_LABELS[photo.category]}
@@ -329,12 +346,12 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                       />
                     </div>
-                    <div className="p-3">
-                      <div className="text-[11px] font-semibold text-[#1765BA]">
+                    <div className="bg-white p-3">
+                      <div className="text-[11px] font-semibold text-[#13233B]">
                         {ABOUT_ALBUM_CATEGORY_LABELS[photo.category]}
                       </div>
                       {photo.caption.trim() && (
-                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-700 sm:text-sm">
+                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#697786] sm:text-sm">
                           {photo.caption}
                         </p>
                       )}
@@ -347,34 +364,57 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
 
           {/* D. Quy trình mua xe */}
           {about.processEnabled && about.processSteps.length > 0 && (
-            <section aria-labelledby="about-process-heading" className="space-y-4 sm:space-y-5">
+            <section aria-labelledby="about-process-heading" className="space-y-6 sm:space-y-7">
               <h2
                 id="about-process-heading"
-                className="text-xl font-bold tracking-tight text-[#14243e] sm:text-2xl"
+                className="text-center text-xl font-bold tracking-tight text-[#13233B] sm:text-2xl"
               >
                 {about.processTitle}
               </h2>
-              <ol className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:gap-3.5">
-                {about.processSteps.map((step, index) => (
-                  <li
-                    key={step.id}
-                    className="relative flex gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 lg:flex-col lg:gap-3"
-                  >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#14243e] text-sm font-bold text-white">
-                      {index + 1}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-[#14243e] sm:text-base">
-                        {step.title}
-                      </h3>
-                      {step.description.trim() && (
-                        <p className="mt-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                          {step.description}
-                        </p>
+              <ol
+                data-testid="about-process-steps"
+                className="grid grid-cols-2 gap-x-4 gap-y-6 lg:flex lg:items-start lg:justify-between lg:gap-1"
+              >
+                {about.processSteps.map((step, index) => {
+                  const isLastOddMobile =
+                    about.processSteps.length % 2 === 1 && index === about.processSteps.length - 1
+                  return (
+                    <Fragment key={step.id}>
+                      <li
+                        data-testid={`about-process-step-${index + 1}`}
+                        className={`flex min-w-0 flex-col items-center text-center lg:flex-1 lg:px-1.5 ${
+                          isLastOddMobile
+                            ? 'col-span-2 mx-auto w-full max-w-[56%] sm:max-w-[46%] lg:col-span-1 lg:mx-0 lg:max-w-none'
+                            : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-center">
+                          {renderProcessStepIcon(step.id, index)}
+                        </div>
+                        <h3 className="mt-3 text-sm font-bold leading-snug text-[#13233B] sm:mt-4 sm:text-base">
+                          {step.title}
+                        </h3>
+                        {step.description.trim() && (
+                          <p className="mt-1.5 text-xs leading-relaxed text-[#697786] sm:text-sm">
+                            {step.description}
+                          </p>
+                        )}
+                      </li>
+                      {index < about.processSteps.length - 1 && (
+                        <li
+                          aria-hidden="true"
+                          className="hidden shrink-0 items-center justify-center pt-[24px] lg:flex"
+                        >
+                          <CircleArrowRight
+                            data-testid="about-process-arrow"
+                            className="h-5 w-5 text-[#13233B]/75"
+                            strokeWidth={1.6}
+                          />
+                        </li>
                       )}
-                    </div>
-                  </li>
-                ))}
+                    </Fragment>
+                  )
+                })}
               </ol>
             </section>
           )}
@@ -384,11 +424,11 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
             <section
               id="about-offices"
               aria-labelledby="about-offices-heading"
-              className="space-y-4 sm:space-y-5"
+              className="space-y-5 sm:space-y-6"
             >
               <h2
                 id="about-offices-heading"
-                className="text-xl font-bold tracking-tight text-[#14243e] sm:text-2xl"
+                className="text-center text-xl font-bold tracking-tight text-[#13233B] sm:text-2xl"
               >
                 {about.officesTitle}
               </h2>
@@ -396,10 +436,10 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                 {officeCards.map((office) => (
                   <article
                     key={office.slot}
-                    className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+                    className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#E0E5EA] bg-white"
                   >
                     {office.imageUrl.trim() && (
-                      <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100">
+                      <div className="aspect-[16/9] w-full overflow-hidden bg-[#E9EDF3]">
                         <img
                           src={office.imageUrl}
                           alt={office.officeName}
@@ -410,18 +450,18 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                       </div>
                     )}
                     <div className="flex flex-1 flex-col p-5">
-                      <h3 className="text-lg font-bold text-[#14243e]">{office.officeName}</h3>
+                      <h3 className="text-lg font-bold text-[#13233B]">{office.officeName}</h3>
 
-                      <div className="mt-3 space-y-2 text-sm text-slate-600">
+                      <div className="mt-3 space-y-2 text-sm text-[#697786]">
                         {office.address && (
                           <div className="flex items-start gap-2">
-                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#1765BA]" />
+                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#13233B]" />
                             <span>{office.address}</span>
                           </div>
                         )}
                         {office.hours.trim() && (
                           <div className="flex items-start gap-2">
-                            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#1765BA]" />
+                            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#13233B]" />
                             <span>{office.hours}</span>
                           </div>
                         )}
@@ -434,7 +474,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                             onClick={() =>
                               trackPublicEvent('contact_hotline', { isPreview, siteAttributionToken })
                             }
-                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#14243e] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1d3254]"
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#13233B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1b3152]"
                           >
                             <Phone className="h-4 w-4" />
                             {s.phoneDisplay || 'Gọi ngay'}
@@ -445,7 +485,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                             href={office.mapUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-[#F5F9FF] px-4 py-2.5 text-sm font-semibold text-[#14243e] transition-colors hover:border-[#2684DF] hover:bg-[#E8F2FF] hover:text-[#1765BA]"
+                            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#C9D7E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#13233B] transition-colors hover:border-[#13233B] hover:bg-[#F2F6F9]"
                           >
                             <Navigation className="h-4 w-4" />
                             Chỉ đường
@@ -463,15 +503,15 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
           {about.policiesEnabled && publishedPolicies.length > 0 && (
             <section
               aria-labelledby="about-policies-heading"
-              className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-7"
+              className="rounded-2xl border border-[#E0E5EA] bg-white p-5 sm:p-7"
             >
               <h2
                 id="about-policies-heading"
-                className="text-xl font-bold tracking-tight text-[#14243e] sm:text-2xl"
+                className="text-center text-xl font-bold tracking-tight text-[#13233B] sm:text-2xl"
               >
                 {about.policiesTitle}
               </h2>
-              <div className="mt-4 divide-y divide-slate-200/80 rounded-2xl border border-slate-200/80">
+              <div className="mt-4 divide-y divide-[#E0E5EA] rounded-2xl border border-[#E0E5EA]">
                 {publishedPolicies.map((policy) => {
                   const isOpen = Boolean(openPolicyIds[policy.id])
                   return (
@@ -481,19 +521,19 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                         aria-expanded={isOpen}
                         aria-controls={`about-policy-panel-${policy.id}`}
                         onClick={() => togglePolicy(policy.id)}
-                        className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-sm font-semibold text-[#14243e] transition-colors hover:bg-[#F5F9FF] sm:px-5 sm:text-base"
+                        className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3.5 text-left text-sm font-semibold text-[#13233B] transition-colors hover:bg-[#F2F6F9] sm:px-5 sm:text-base"
                       >
                         <span>{policy.title}</span>
                         <ChevronDown
-                          className={`h-4 w-4 shrink-0 text-slate-500 transition-transform duration-200 ${
-                            isOpen ? 'rotate-180 text-[#1765BA]' : ''
+                          className={`h-4 w-4 shrink-0 text-[#697786] transition-transform duration-200 ${
+                            isOpen ? 'rotate-180 text-[#13233B]' : ''
                           }`}
                         />
                       </button>
                       {isOpen && (
                         <div
                           id={`about-policy-panel-${policy.id}`}
-                          className="border-t border-slate-100 bg-[#F8FAFC] px-4 py-3.5 text-sm leading-relaxed text-slate-700 whitespace-pre-line sm:px-5"
+                          className="border-t border-[#E0E5EA] bg-[#F2F6F9]/60 px-4 py-3.5 text-sm leading-relaxed text-[#697786] whitespace-pre-line sm:px-5"
                         >
                           {policy.content}
                         </div>
@@ -509,7 +549,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
           {about.ctaEnabled && (
             <section
               aria-labelledby="about-cta-heading"
-              className="rounded-2xl bg-[#14243e] px-5 py-7 text-center text-white sm:px-8 sm:py-10"
+              className="rounded-2xl bg-[#13233B] px-5 py-7 text-center text-white sm:px-8 sm:py-10"
             >
               <h2 id="about-cta-heading" className="text-xl font-bold sm:text-2xl">
                 {about.ctaTitle}
@@ -522,7 +562,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
               <div className="mt-6 flex flex-col justify-center gap-2.5 sm:flex-row sm:gap-3">
                 <Link
                   to={homeTo}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#14243e] transition-colors hover:bg-slate-100"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#13233B] transition-colors hover:bg-[#F2F6F9]"
                 >
                   Xem danh sách xe
                   <ArrowRight className="h-4 w-4" />
