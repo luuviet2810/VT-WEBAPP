@@ -184,6 +184,20 @@ function createDb(): MockVehicleRecord[] {
       updated_at: '2026-12-21T00:00:00.000Z',
     },
     {
+      id: 'v-pub-nobrandsameheight',
+      model: 'Kia K5 No Brand',
+      brand: '',
+      year: 2020,
+      fuel_type: 'Ga',
+      mileage: '8.0',
+      color: 'Trắng',
+      sell_price: 12000000,
+      is_public: true,
+      is_coming_soon: false,
+      status: 'available',
+      updated_at: '2026-12-21T00:00:00.000Z',
+    },
+    {
       id: 'v-pub-noprice',
       model: 'Genesis G80 Chưa Có Giá',
       brand: 'GENESIS',
@@ -217,12 +231,26 @@ test('Upcoming price privacy + Public toggle + Filter/Sort + Detail consistency 
   const v2Colors = await page.evaluate(() => {
     const shell = document.querySelector('[data-site-code="vtauto"][data-ui-version="vtauto-v2"]')!
     const card = document.querySelector('[data-wb-id="vehicle-card"]')!
+    const cards = Array.from(document.querySelectorAll('#available-vehicles [data-wb-id="vehicle-card"]'))
+    const cardHeights = cards.map((c) => Math.round(c.getBoundingClientRect().height))
+    const brandYear = card.querySelector('[data-testid="vt-card-brand-year"]')!
+    const fuelOdo = card.querySelector('[data-testid="vt-card-fuel-odo"]')!
+    const bSpans = brandYear.querySelectorAll('span')
+    const fSpans = fuelOdo.querySelectorAll('span')
+    const brandLeft = Math.round(bSpans[0].getBoundingClientRect().left)
+    const fuelLeft = Math.round(fSpans[0].getBoundingClientRect().left)
+    const yearRight = Math.round(bSpans[bSpans.length - 1].getBoundingClientRect().right)
+    const odoRight = Math.round(fSpans[fSpans.length - 1].getBoundingClientRect().right)
     const imgBox = card.querySelector('[data-wb-id="vehicle-image"]')!
     const badge = document.querySelector('.vt-upcoming-badge')!
     const ctaBtn = document.querySelector('[data-testid="upcoming-vehicle-card-v-up-priced"] .public-theme-action')!
     const chatBtn = document.querySelector('.public-theme-chat-btn')!
     const footerPanel = document.querySelector('#vt-footer-panel')!
     return {
+      hasMiddleDot: brandYear.textContent?.includes('·') ?? false,
+      brandLeftDiff: Math.abs(brandLeft - fuelLeft),
+      yearRightDiff: Math.abs(yearRight - odoRight),
+      sameHeight: cardHeights.length >= 2 && cardHeights.every((h) => h === cardHeights[0]),
       pageBg: getComputedStyle(shell).backgroundColor,
       cardBg: getComputedStyle(card).backgroundColor,
       cardBorder: getComputedStyle(card).borderTopColor,
@@ -236,6 +264,10 @@ test('Upcoming price privacy + Public toggle + Filter/Sort + Detail consistency 
       footerPanelBg: getComputedStyle(footerPanel).backgroundColor,
     }
   })
+  expect(v2Colors.hasMiddleDot).toBe(false)
+  expect(v2Colors.brandLeftDiff).toBeLessThanOrEqual(1)
+  expect(v2Colors.yearRightDiff).toBeLessThanOrEqual(1)
+  expect(v2Colors.sameHeight).toBe(true)
   expect(v2Colors.pageBg).toBe('rgb(242, 246, 249)')
   expect(v2Colors.cardBg).toBe('rgb(255, 255, 255)')
   expect(v2Colors.cardBorder).toBe('rgb(201, 215, 225)')
@@ -263,7 +295,7 @@ test('Upcoming price privacy + Public toggle + Filter/Sort + Detail consistency 
   await page.getByTestId('price-sort-button').click()
   await page.getByRole('menuitemradio', { name: 'Giá cao đến thấp' }).click()
   const orderedPrices = await page.locator('#available-vehicles [data-wb-id="vehicle-card"] [data-wb-id="vehicle-price"]').allInnerTexts()
-  expect(orderedPrices).toEqual(['38.500.000 ₩', '18.500.000 ₩', 'Liên hệ'])
+  expect(orderedPrices).toEqual(['38.500.000 ₩', '18.500.000 ₩', '12.000.000 ₩', 'Liên hệ'])
 
   // Search finds activated vehicle by model and preserves exact price
   await page.getByRole('textbox', { name: /Tìm kiếm/i }).fill('Carnival')

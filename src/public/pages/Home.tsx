@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
+import { useEffect, useMemo, useState, useRef, useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDownWideNarrow, ArrowUpDown, ArrowUpNarrowWide, Car, Check, PhoneCall, RotateCcw } from 'lucide-react'
 import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
@@ -47,8 +47,62 @@ function sortVehiclesByPrice(list: PublicVehicle[], sort: PriceSortOrder): Publi
   })
 }
 
+function VtAutoV2CardMeta({
+  vehicle: v,
+  nameStyle,
+  specsStyle,
+}: {
+  vehicle: PublicVehicle
+  nameStyle: CSSProperties
+  specsStyle: CSSProperties
+}) {
+  const brandText = v.brand?.trim() || ''
+  const yearText = v.year != null ? String(v.year) : ''
+  return (
+    <div className="space-y-0.5 sm:space-y-1">
+      {/* Dòng 1: Tên xe in đậm, căn trái */}
+      <div
+        data-wb-id="vehicle-name"
+        style={nameStyle}
+        className="min-w-0 truncate text-left text-[12px] font-bold leading-snug text-slate-900 sm:text-sm md:text-[15px]"
+        title={v.model}
+      >
+        {v.model}
+      </div>
+      {/* Dòng 2: Hãng xe căn sát trái, Năm sản xuất căn sát phải */}
+      <div
+        data-testid="vt-card-brand-year"
+        className="flex min-h-[1rem] items-baseline justify-between gap-1 text-[10px] leading-4 text-slate-500 sm:min-h-[1.25rem] sm:text-xs sm:leading-5"
+      >
+        <span className="min-w-0 truncate text-left">
+          {brandText || <span className="opacity-0" aria-hidden="true">—</span>}
+        </span>
+        <span className="shrink-0 whitespace-nowrap text-right tabular-nums">
+          {yearText || <span className="opacity-0" aria-hidden="true">—</span>}
+        </span>
+      </div>
+      {/* Dòng 3: Nhiên liệu căn sát trái, ODO căn sát phải */}
+      <div
+        data-wb-id="vehicle-specs"
+        data-testid="vt-card-fuel-odo"
+        style={specsStyle}
+        className="flex min-h-[1rem] items-baseline justify-between gap-1 sm:min-h-[1.25rem]"
+      >
+        <span className={`min-w-0 truncate text-left text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-600'}`}>
+          {fuelLabel(v.fuelType) ?? '—'}
+        </span>
+        <span className={`shrink-0 whitespace-nowrap text-right text-[10px] leading-4 tabular-nums sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-500'}`}>
+          {v.mileage ? `${v.mileage} vạn` : ''}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cover?: PublicVehicleImage; isV1: boolean }) {
   const [imgError, setImgError] = useState(false)
+  const { siteCode, uiVersion } = useBranding()
+  const isVtAutoV2 = siteCode === 'vtauto' && uiVersion.id === 'vtauto-v2'
   const cardStyle = useBuilderElementStyle('vehicle-card')
   const imageStyle = useBuilderElementStyle('vehicle-image')
   const nameStyle = useBuilderElementStyle('vehicle-name')
@@ -146,39 +200,43 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
       </div>
       <div className="public-card-accent shrink-0" aria-hidden="true" />
       <div className="flex flex-1 flex-col p-2 sm:p-3">
-        <div className="space-y-0.5 sm:space-y-1">
-          {/* Dòng 1: Tên xe in đậm */}
-          <div
-            data-wb-id="vehicle-name"
-            style={nameStyle}
-            className="min-w-0 truncate text-[12px] font-bold leading-snug text-slate-900 sm:text-sm md:text-[15px]"
-            title={v.model}
-          >
-            {v.model}
+        {isVtAutoV2 ? (
+          <VtAutoV2CardMeta vehicle={v} nameStyle={nameStyle} specsStyle={specsStyle} />
+        ) : (
+          <div className="space-y-0.5 sm:space-y-1">
+            {/* Dòng 1: Tên xe in đậm */}
+            <div
+              data-wb-id="vehicle-name"
+              style={nameStyle}
+              className="min-w-0 truncate text-[12px] font-bold leading-snug text-slate-900 sm:text-sm md:text-[15px]"
+              title={v.model}
+            >
+              {v.model}
+            </div>
+            {/* Dòng 2: Hãng xe + Năm sản xuất trên cùng một dòng */}
+            <div className="min-h-[1rem] truncate text-[10px] leading-4 text-slate-500 sm:min-h-[1.25rem] sm:text-xs sm:leading-5">
+              {brandYearText || <span className="opacity-0" aria-hidden="true">—</span>}
+            </div>
+            {/* Dòng 3: Nhiên liệu (trái) + ODO (phải) trên cùng một hàng */}
+            <div
+              data-wb-id="vehicle-specs"
+              style={specsStyle}
+              className="flex min-h-[1rem] items-baseline justify-between gap-1 sm:min-h-[1.25rem]"
+            >
+              <span className={`min-w-0 truncate text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-600'}`}>
+                {fuelLabel(v.fuelType) ?? '—'}
+              </span>
+              <span className={`shrink-0 whitespace-nowrap text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-500'}`}>
+                {v.mileage ? `${v.mileage} vạn` : ''}
+              </span>
+            </div>
           </div>
-          {/* Dòng 2: Hãng xe + Năm sản xuất trên cùng một dòng */}
-          <div className="min-h-[1rem] truncate text-[10px] leading-4 text-slate-500 sm:min-h-[1.25rem] sm:text-xs sm:leading-5">
-            {brandYearText || <span className="opacity-0" aria-hidden="true">—</span>}
-          </div>
-          {/* Dòng 3: Nhiên liệu (trái) + ODO (phải) trên cùng một hàng */}
-          <div
-            data-wb-id="vehicle-specs"
-            style={specsStyle}
-            className="flex min-h-[1rem] items-baseline justify-between gap-1 sm:min-h-[1.25rem]"
-          >
-            <span className={`min-w-0 truncate text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-600'}`}>
-              {fuelLabel(v.fuelType) ?? '—'}
-            </span>
-            <span className={`shrink-0 whitespace-nowrap text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-500'}`}>
-              {v.mileage ? `${v.mileage} vạn` : ''}
-            </span>
-          </div>
-        </div>
-        {/* Dòng 4: Giá xe in đậm, căn cố định ở đáy thẻ */}
+        )}
+        {/* Dòng 4: Giá xe in đậm, căn trái cố định ở đáy thẻ */}
         <div
           data-wb-id="vehicle-price"
           style={priceStyle}
-          className="mt-auto whitespace-nowrap pt-1.5 text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:pt-2 sm:text-base md:text-[17px]"
+          className="mt-auto whitespace-nowrap pt-1.5 text-left text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:pt-2 sm:text-base md:text-[17px]"
         >
           {formatPublicVehiclePrice(v)}
         </div>
@@ -329,38 +387,42 @@ function UpcomingVehicleCard({
       </div>
       <div className="public-card-accent shrink-0" aria-hidden="true" />
       <div className="flex flex-1 flex-col p-2 sm:p-3">
-        <div className="space-y-0.5 sm:space-y-1">
-          <div
-            data-wb-id="vehicle-name"
-            style={nameStyle}
-            className="min-w-0 truncate text-[12px] font-bold leading-snug text-slate-900 sm:text-sm md:text-[15px]"
-            title={v.model}
-          >
-            {v.model}
+        {isVtAutoV2 ? (
+          <VtAutoV2CardMeta vehicle={v} nameStyle={nameStyle} specsStyle={specsStyle} />
+        ) : (
+          <div className="space-y-0.5 sm:space-y-1">
+            <div
+              data-wb-id="vehicle-name"
+              style={nameStyle}
+              className="min-w-0 truncate text-[12px] font-bold leading-snug text-slate-900 sm:text-sm md:text-[15px]"
+              title={v.model}
+            >
+              {v.model}
+            </div>
+            <div className="min-h-[1rem] truncate text-[10px] leading-4 text-slate-500 sm:min-h-[1.25rem] sm:text-xs sm:leading-5">
+              {brandYearText || <span className="opacity-0" aria-hidden="true">—</span>}
+            </div>
+            <div
+              data-wb-id="vehicle-specs"
+              style={specsStyle}
+              className="flex min-h-[1rem] items-baseline justify-between gap-1 sm:min-h-[1.25rem]"
+            >
+              <span className={`min-w-0 truncate text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-600'}`}>
+                {fuelLabel(v.fuelType) ?? '—'}
+              </span>
+              <span className={`shrink-0 whitespace-nowrap text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-500'}`}>
+                {v.mileage ? `${v.mileage} vạn` : ''}
+              </span>
+            </div>
           </div>
-          <div className="min-h-[1rem] truncate text-[10px] leading-4 text-slate-500 sm:min-h-[1.25rem] sm:text-xs sm:leading-5">
-            {brandYearText || <span className="opacity-0" aria-hidden="true">—</span>}
-          </div>
-          <div
-            data-wb-id="vehicle-specs"
-            style={specsStyle}
-            className="flex min-h-[1rem] items-baseline justify-between gap-1 sm:min-h-[1.25rem]"
-          >
-            <span className={`min-w-0 truncate text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-600'}`}>
-              {fuelLabel(v.fuelType) ?? '—'}
-            </span>
-            <span className={`shrink-0 whitespace-nowrap text-[10px] leading-4 sm:text-xs sm:leading-5 ${specsStyle.color ? '' : 'text-slate-500'}`}>
-              {v.mileage ? `${v.mileage} vạn` : ''}
-            </span>
-          </div>
-        </div>
+        )}
 
         <div className={hideDuplicateContactPrice ? 'mt-auto pt-1.5 sm:pt-2' : 'mt-auto space-y-1.5 pt-1.5 sm:pt-2'}>
           {!hideDuplicateContactPrice && (
             <div
               data-wb-id="vehicle-price"
               style={priceStyle}
-              className="whitespace-nowrap text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-base md:text-[17px]"
+              className="whitespace-nowrap text-left text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-base md:text-[17px]"
             >
               {formatPublicVehiclePrice(v)}
             </div>
