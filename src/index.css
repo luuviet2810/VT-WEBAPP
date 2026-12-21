@@ -197,6 +197,17 @@ html.public-native-scroll #root {
   border-color: var(--public-primary, #2563eb);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--public-primary, #2563eb) 10%, transparent);
 }
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .vtauto-v2-footer-logo img {
+  height: 30px !important;
+  max-height: 30px;
+  width: auto !important;
+}
+@media (min-width: 768px) {
+  [data-site-code="vtauto"][data-ui-version="vtauto-v2"] .vtauto-v2-footer-logo img {
+    height: 36px !important;
+    max-height: 36px;
+  }
+}
 .public-theme-neon-sport .public-card-accent {
   height: 3px;
   width: 100%;

@@ -517,6 +517,38 @@ test.describe('Public Web Mobile-first Redesign', () => {
         if (!partnerMode) {
           expect(clearance.req!.height).toBeLessThanOrEqual(46)
           expect(clearance.contact!.height).toBeLessThanOrEqual(50)
+          const footerBrand = await page.evaluate(() => {
+            const brand = document.querySelector('[data-testid="vtauto-v2-footer-brand"]')
+            const img = brand?.querySelector('img')?.getBoundingClientRect()
+            const slogan = document.querySelector('[data-testid="vtauto-v2-footer-slogan"]')
+            const sRect = slogan?.getBoundingClientRect()
+            const sStyle = slogan ? getComputedStyle(slogan) : null
+            return img && sRect && sStyle
+              ? {
+                  gap: Math.round(sRect.left - img.right),
+                  imgHeight: Math.round(img.height),
+                  sameRow: Math.abs(img.top + img.height / 2 - (sRect.top + sRect.height / 2)) <= 3,
+                  fontSize: parseFloat(sStyle.fontSize),
+                  fontWeight: Number(sStyle.fontWeight),
+                }
+              : null
+          })
+          expect(footerBrand).toBeTruthy()
+          expect(footerBrand!.sameRow).toBe(true)
+          expect(footerBrand!.gap).toBeGreaterThanOrEqual(10)
+          expect(footerBrand!.gap).toBeLessThanOrEqual(14)
+          expect(footerBrand!.fontSize).toBeGreaterThanOrEqual(12)
+          expect(footerBrand!.fontSize).toBeLessThanOrEqual(13)
+          expect(footerBrand!.fontWeight).toBe(600)
+          if (width < 768) {
+            expect(footerBrand!.imgHeight).toBeGreaterThanOrEqual(28)
+            expect(footerBrand!.imgHeight).toBeLessThanOrEqual(32)
+          }
+          if (width === 360 || width === 390) {
+            await page.screenshot({ path: path.join(SCREENSHOT_DIR, `vt-footer-${projectName}-${width}.png`) })
+          }
+        } else {
+          await expect(page.getByTestId('vtauto-v2-footer-brand')).toHaveCount(0)
         }
         // Floating buttons never collide horizontally even on 360px
         expect(clearance.req!.right + 12).toBeLessThan(clearance.contact!.left)
