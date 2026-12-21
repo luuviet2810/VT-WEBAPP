@@ -139,7 +139,7 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
           </div>
         )}
         {v.isComingSoon && (
-          <div className="absolute left-1.5 top-1.5 rounded-md bg-[var(--public-secondary,#14243e)]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+          <div className="vt-upcoming-badge absolute left-1.5 top-1.5 rounded-md bg-[var(--public-secondary,#14243e)]/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
             SẮP VỀ
           </div>
         )}
@@ -200,7 +200,9 @@ function UpcomingVehicleCard({
 }) {
   const [imgError, setImgError] = useState(false)
   const siteSettings = useSiteSettings()
-  const { isPreview, siteAttributionToken } = useBranding()
+  const { siteCode, uiVersion, isPreview, siteAttributionToken } = useBranding()
+  const isVtAutoV2 = siteCode === 'vtauto' && uiVersion.id === 'vtauto-v2'
+  const hideDuplicateContactPrice = isVtAutoV2 && !hasPublicSellPrice(v)
   const cardStyle = useBuilderElementStyle('vehicle-card')
   const imageStyle = useBuilderElementStyle('vehicle-image')
   const nameStyle = useBuilderElementStyle('vehicle-name')
@@ -321,7 +323,7 @@ function UpcomingVehicleCard({
             <span className="text-[10px] font-medium leading-tight text-slate-400 sm:text-xs">Đang cập nhật ảnh</span>
           </div>
         )}
-        <div className="absolute left-1.5 top-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
+        <div className="vt-upcoming-badge absolute left-1.5 top-1.5 rounded-md bg-amber-500/95 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-white sm:left-2 sm:top-2 sm:rounded-lg sm:px-2 sm:text-[10px]">
           Sắp về
         </div>
       </div>
@@ -353,14 +355,16 @@ function UpcomingVehicleCard({
           </div>
         </div>
 
-        <div className="mt-auto space-y-1.5 pt-1.5 sm:pt-2">
-          <div
-            data-wb-id="vehicle-price"
-            style={priceStyle}
-            className="whitespace-nowrap text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-base md:text-[17px]"
-          >
-            {formatPublicVehiclePrice(v)}
-          </div>
+        <div className={hideDuplicateContactPrice ? 'mt-auto pt-1.5 sm:pt-2' : 'mt-auto space-y-1.5 pt-1.5 sm:pt-2'}>
+          {!hideDuplicateContactPrice && (
+            <div
+              data-wb-id="vehicle-price"
+              style={priceStyle}
+              className="whitespace-nowrap text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-base md:text-[17px]"
+            >
+              {formatPublicVehiclePrice(v)}
+            </div>
+          )}
 
           {onOpenCarRequest ? (
             <button

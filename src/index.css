@@ -388,3 +388,189 @@ a.card:hover {
     transition: none !important;
   }
 }
+
+/* ============================================================================
+ * VT AUTO V2 (vtauto / vtauto-v2) — Navy & White UI Refinement
+ * Strictly scoped to vtauto + vtauto-v2. Never affects T-AUTO or partner sites.
+ * ============================================================================ */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] {
+  --vt-navy: #13233B;
+  --vt-white: #FFFFFF;
+  --vt-page-bg: #F2F6F9;
+  --vt-text-primary: #13233B;
+  --vt-text-secondary: #697786;
+  --vt-border: #E0E5EA;
+  --vt-card-border: #C9D7E1;
+  --vt-placeholder-bg: #E9EDF3;
+  --vt-upcoming-badge-bg: #FDE9B8;
+  --vt-upcoming-badge-text: #593344;
+
+  --public-primary: var(--vt-navy) !important;
+  --public-primary-dark: var(--vt-navy) !important;
+  --public-primary-soft: var(--vt-page-bg) !important;
+  --public-secondary: var(--vt-navy) !important;
+  --public-accent: var(--vt-navy) !important;
+  --public-border-tint: var(--vt-border) !important;
+  --public-page-bg: var(--vt-page-bg) !important;
+  --public-footer-bg: var(--vt-navy) !important;
+  --public-text: var(--vt-text-primary) !important;
+  --public-gradient: none !important;
+
+  background: var(--vt-page-bg) !important;
+  background-color: var(--vt-page-bg) !important;
+  color: var(--vt-text-primary);
+}
+
+/* Header */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header {
+  background-color: var(--vt-white);
+  border-bottom-color: var(--vt-border);
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header button,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header nav a,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header-phone {
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header .public-theme-nav-active {
+  color: var(--vt-text-primary);
+  border-bottom-color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-header .public-theme-hotline {
+  background-color: var(--vt-navy);
+  color: var(--vt-white);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] #vt-mobile-menu {
+  background-color: var(--vt-white);
+  border-bottom-color: var(--vt-border);
+  color: var(--vt-text-primary);
+}
+
+/* Headings & Vehicle Cards */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] #available-vehicles h1,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] #upcoming-vehicles h2 {
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-card"] {
+  background-color: var(--vt-white);
+  border-color: var(--vt-card-border);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-card"]:hover {
+  border-color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-image"] {
+  background-color: var(--vt-placeholder-bg);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-image"] .text-slate-400,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-image"] .text-slate-300 {
+  color: var(--vt-text-secondary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-name"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-price"] {
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-card"] .text-slate-500,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-card"] .text-slate-600,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="vehicle-specs"] span {
+  color: var(--vt-text-secondary);
+}
+
+/* Search, Filter & Sort */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="search-bar"] input[aria-label="Tìm kiếm xe"] {
+  background-color: var(--vt-white);
+  border-color: var(--vt-border);
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="search-bar"] input[aria-label="Tìm kiếm xe"]::placeholder {
+  color: var(--vt-text-secondary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="search-bar"] input[aria-label="Tìm kiếm xe"] + svg,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-wb-id="search-bar"] svg {
+  color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] button[aria-label="Bộ lọc nâng cao"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-button"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [aria-label="Lọc nhanh theo nhiên liệu"] button[aria-pressed="false"] {
+  background-color: var(--vt-white);
+  border-color: var(--vt-border);
+  color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [aria-label="Lọc nhanh theo nhiên liệu"] button[aria-pressed="true"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] button[aria-label="Bộ lọc nâng cao"][data-active="true"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-button"][aria-expanded="true"],
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-button"]:not([data-sort-state="default"]) {
+  background-color: var(--vt-navy);
+  border-color: var(--vt-navy);
+  color: var(--vt-white);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] button[aria-label="Bộ lọc nâng cao"][data-active="true"] svg,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-button"][aria-expanded="true"] svg,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-button"]:not([data-sort-state="default"]) svg {
+  color: var(--vt-white);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] button[aria-label="Bộ lọc nâng cao"][data-active="true"] [data-testid="active-filter-count"] {
+  background-color: var(--vt-white);
+  color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-menu"] {
+  background-color: var(--vt-white);
+  border-color: var(--vt-border);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-menu"] [role="menuitemradio"][aria-checked="true"] {
+  background-color: var(--vt-navy);
+  color: var(--vt-white);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] [data-testid="price-sort-menu"] [role="menuitemradio"][aria-checked="true"] svg {
+  color: var(--vt-white);
+}
+
+/* Upcoming vehicles badge & CTA */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .vt-upcoming-badge {
+  background-color: var(--vt-upcoming-badge-bg);
+  color: var(--vt-upcoming-badge-text);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-action {
+  background-image: none;
+  background-color: var(--vt-navy);
+  color: var(--vt-white);
+}
+
+/* Footer: Navy outer + White inner panel */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer {
+  background-color: var(--vt-navy) !important;
+  border-top-color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel {
+  background-color: var(--vt-white) !important;
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel h3,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel a {
+  color: var(--vt-text-primary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .text-slate-500,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .text-slate-600 {
+  color: var(--vt-text-secondary);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .border-slate-200,
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-footer-panel .border-slate-100 {
+  border-color: var(--vt-border);
+}
+
+/* Floating Contact Bubble: White bg + Navy border & icon */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-chat-btn {
+  background-color: var(--vt-white) !important;
+  color: var(--vt-navy) !important;
+  border: 1.5px solid var(--vt-navy);
+}
+
+/* Floating Car Request Button: Navy & White */
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-request-btn {
+  background-color: var(--vt-white);
+  color: var(--vt-navy);
+  border-color: var(--vt-navy);
+}
+[data-site-code="vtauto"][data-ui-version="vtauto-v2"] .public-theme-request-icon {
+  background-color: var(--vt-navy);
+  color: var(--vt-white);
+}

@@ -371,6 +371,7 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
               onClick={() => setIsOpen(!isOpen)}
               aria-label="Bộ lọc nâng cao"
               aria-expanded={isOpen}
+              data-active={isOpen || activeFilterCount > 0 ? 'true' : 'false'}
               style={
                 searchBarStyle?.borderRadius
                   ? { borderRadius: searchBarStyle.borderRadius }
