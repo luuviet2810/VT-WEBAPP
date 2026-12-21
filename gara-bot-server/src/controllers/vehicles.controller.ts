@@ -557,6 +557,19 @@ export async function updateVehicle(req: Request, res: Response) {
       fields.push(`options = $${values.length}`);
     }
 
+    // Khi bật Public cho xe (mà không chỉ định isComingSoon = true), tự động thoát trạng thái Sắp về
+    // để hiển thị giá bán thực tế đã lưu trong DB thay vì bị kẹt nhãn/giá ẩn cũ.
+    const explicitIsPublic = patch.isPublic ?? patch.is_public;
+    const explicitComingSoon = patch.isComingSoon ?? patch.is_coming_soon;
+    if (
+      explicitIsPublic === true &&
+      explicitComingSoon === undefined &&
+      !fields.some((f) => f.startsWith('is_coming_soon ='))
+    ) {
+      values.push(false);
+      fields.push(`is_coming_soon = $${values.length}`);
+    }
+
     if (fields.length === 0) {
       return res.status(400).json({
         ok: false,

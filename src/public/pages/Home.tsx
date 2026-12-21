@@ -5,7 +5,7 @@ import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, type 
 import PublicHeader from '../components/PublicHeader'
 import BannerCarousel from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
-import { formatKRW, fuelLabel } from '../format'
+import { formatPublicVehiclePrice, fuelLabel, hasPublicSellPrice } from '../format'
 import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
@@ -35,15 +35,11 @@ const QUICK_FUEL_OPTIONS_V2: { value: QuickFuel; label: string }[] = [
   { value: 'Hybrid', label: 'Hybrid' },
 ]
 
-function hasValidSellPrice(v: PublicVehicle): boolean {
-  return !v.isComingSoon && typeof v.sellPrice === 'number' && Number.isFinite(v.sellPrice) && v.sellPrice > 0
-}
-
 function sortVehiclesByPrice(list: PublicVehicle[], sort: PriceSortOrder): PublicVehicle[] {
   if (sort === 'default') return list
   return [...list].sort((a, b) => {
-    const aHas = hasValidSellPrice(a)
-    const bHas = hasValidSellPrice(b)
+    const aHas = hasPublicSellPrice(a)
+    const bHas = hasPublicSellPrice(b)
     if (!aHas && !bHas) return 0
     if (!aHas) return 1
     if (!bHas) return -1
@@ -112,7 +108,7 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
             )}
           </div>
           <div data-wb-id="vehicle-price" style={priceStyle} className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-lg">
-            {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
+            {formatPublicVehiclePrice(v)}
           </div>
         </div>
       </Link>
@@ -184,7 +180,7 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
           style={priceStyle}
           className="mt-auto whitespace-nowrap pt-1.5 text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:pt-2 sm:text-base md:text-[17px]"
         >
-          {v.isComingSoon ? 'Liên hệ' : formatKRW(v.sellPrice)}
+          {formatPublicVehiclePrice(v)}
         </div>
       </div>
     </Link>
@@ -267,7 +263,7 @@ function UpcomingVehicleCard({
               )}
             </div>
             <div data-wb-id="vehicle-price" style={priceStyle} className="whitespace-nowrap text-[clamp(10px,3vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-lg">
-              {v.sellPrice != null ? formatKRW(v.sellPrice) : 'Liên hệ'}
+              {formatPublicVehiclePrice(v)}
             </div>
           </div>
 
@@ -363,7 +359,7 @@ function UpcomingVehicleCard({
             style={priceStyle}
             className="whitespace-nowrap text-[clamp(11px,3.1vw,13px)] font-extrabold tabular-nums tracking-tight text-[var(--public-secondary,#14243e)] sm:text-base md:text-[17px]"
           >
-            {v.sellPrice != null && v.sellPrice > 0 ? formatKRW(v.sellPrice) : 'Liên hệ'}
+            {formatPublicVehiclePrice(v)}
           </div>
 
           {onOpenCarRequest ? (

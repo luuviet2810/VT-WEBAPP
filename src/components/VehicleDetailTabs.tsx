@@ -166,7 +166,7 @@ export default function VehicleDetailTabs({ vehicle, tab, onTabChange }: Props) 
             role="switch"
             aria-checked={!!vehicle.isPublic}
             aria-label="Hiển thị trên website"
-            onClick={() => patch({ isPublic: !vehicle.isPublic })}
+            onClick={() => patch(!vehicle.isPublic ? { isPublic: true, isComingSoon: false } : { isPublic: false })}
             className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${vehicle.isPublic ? 'bg-green-500' : 'bg-slate-300'}`}
           >
             <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${vehicle.isPublic ? 'left-[22px]' : 'left-0.5'}`} />

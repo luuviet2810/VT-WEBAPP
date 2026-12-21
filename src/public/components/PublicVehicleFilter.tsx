@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useImperativeHandle, forwardRef } from 'react'
 import { Search, SlidersHorizontal, RotateCcw, X } from 'lucide-react'
 import type { PublicVehicle } from '../publicApi'
-import { formatKRW, fuelLabel } from '../format'
+import { formatKRW, fuelLabel, hasPublicSellPrice } from '../format'
 import { useBranding } from '../SiteSettingsContext'
 
 /** Chuẩn hóa chuỗi tìm kiếm tiếng Việt & tiếng Anh, loại bỏ dấu và ký tự đặc biệt */
@@ -48,8 +48,8 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
     // 1. Tính toán dải giá động (steps) từ danh sách xe công khai
     const { minBound, maxBound, steps } = useMemo(() => {
       const validPrices = vehicles
-        .map((v) => v.sellPrice)
-        .filter((p): p is number => typeof p === 'number' && !isNaN(p) && p > 0)
+        .filter((v) => hasPublicSellPrice(v))
+        .map((v) => v.sellPrice as number)
 
       if (validPrices.length === 0) {
         const fallback = [0, 5000000, 10000000, 15000000, 20000000]
@@ -222,12 +222,12 @@ export const PublicVehicleFilter = forwardRef<PublicVehicleFilterRef, PublicVehi
 
         // 4. Kiểm tra Khoảng giá (Price)
         if (isPriceFiltered) {
-          if (v.sellPrice == null || v.sellPrice <= 0) {
+          if (!hasPublicSellPrice(v)) {
             return false
           }
           const minP = steps[minStepIdx]
           const maxP = steps[maxStepIdx]
-          if (v.sellPrice < minP || v.sellPrice > maxP) {
+          if ((v.sellPrice as number) < minP || (v.sellPrice as number) > maxP) {
             return false
           }
         }

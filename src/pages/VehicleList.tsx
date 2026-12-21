@@ -346,7 +346,7 @@ export default function VehicleList() {
           return
         }
       }
-      await updateVehicle(id, { isPublic: next })
+      await updateVehicle(id, next ? { isPublic: true, isComingSoon: false } : { isPublic: false })
       const after = useStore.getState().vehicles.find((x) => x.id === id)
       if (after?.isPublic === next) {
         showToast(

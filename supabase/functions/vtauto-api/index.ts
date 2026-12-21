@@ -3737,6 +3737,12 @@ async function updateVehicle(req, res) {
       values.push(patch.options ? JSON.stringify(patch.options) : null);
       fields.push(`options = $${values.length}`);
     }
+    const explicitIsPublic = patch.isPublic ?? patch.is_public;
+    const explicitComingSoon = patch.isComingSoon ?? patch.is_coming_soon;
+    if (explicitIsPublic === true && explicitComingSoon === void 0 && !fields.some((f) => f.startsWith("is_coming_soon ="))) {
+      values.push(false);
+      fields.push(`is_coming_soon = $${values.length}`);
+    }
     if (fields.length === 0) {
       return res.status(400).json({
         ok: false,
@@ -7377,148 +7383,159 @@ function isThumbnailRow2(r) {
   const p = String(r.path || r.url || "");
   return p.includes("_thumb_") || p.includes("/thumb_") || p.startsWith("thumb_");
 }
-async function getPublicVehicles(req, res) {
-  try {
-    const result = await query(
-      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
-       FROM public_vehicles 
-       ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
-    );
-    const data = result.rows.map((r) => ({
-      id: r.id,
-      model: r.model || "",
-      brand: r.brand ?? null,
-      year: r.year ? Number(r.year) : null,
-      fuelType: r.fuel_type ?? null,
-      mileage: r.mileage ?? null,
-      color: r.color ?? null,
-      // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
-      sellPrice: r.is_coming_soon ? null : r.sell_price != null ? Number(r.sell_price) : null,
-      options: r.options ?? null,
-      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
-      isComingSoon: Boolean(r.is_coming_soon),
-      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
-    }));
-    return res.status(200).json({
-      ok: true,
-      data
-    });
-  } catch (err) {
-    console.error("[Public Controller] getPublicVehicles error:", err);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_error",
-      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe c\xF4ng khai"
-    });
-  }
-}
-async function getPublicUpcomingVehicles(req, res) {
-  try {
-    const result = await query(
-      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, updated_at
-       FROM vehicles
-       WHERE status = 'available'
-         AND COALESCE(is_public, false) = false
-       ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
-    );
-    const coverByVehicle = /* @__PURE__ */ new Map();
-    if (result.rows.length > 0) {
-      const vehicleIds = result.rows.map((r) => r.id);
-      const imgResult = await query(
-        `SELECT id, vehicle_id, url, thumbnail, sort_order
-         FROM vehicle_images
-         WHERE vehicle_id = ANY($1)
-           AND category = 'website'
-         ORDER BY vehicle_id, sort_order ASC, id ASC`,
-        [vehicleIds]
+function createPublicVehicleHandlers(dbQuery = query) {
+  async function getPublicVehicles2(req, res) {
+    try {
+      const result = await dbQuery(
+        `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
+         FROM public_vehicles 
+         ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
       );
-      const firstRowByVehicle = /* @__PURE__ */ new Map();
-      for (const imgRow of imgResult.rows) {
-        if (isThumbnailRow2(imgRow)) continue;
-        if (!firstRowByVehicle.has(imgRow.vehicle_id)) {
-          firstRowByVehicle.set(imgRow.vehicle_id, imgRow);
-        }
-      }
-      const signedCovers = await Promise.all(
-        Array.from(firstRowByVehicle.entries()).map(async ([vid, row]) => [vid, await signPublicImage(row)])
-      );
-      for (const [vid, signed] of signedCovers) {
-        coverByVehicle.set(vid, signed);
-      }
-    }
-    const data = result.rows.map((r) => ({
-      id: r.id,
-      model: r.model || "",
-      brand: r.brand ?? null,
-      year: r.year ? Number(r.year) : null,
-      fuelType: r.fuel_type ?? null,
-      mileage: r.mileage ?? null,
-      color: r.color ?? null,
-      sellPrice: r.sell_price != null ? Number(r.sell_price) : null,
-      options: r.options ?? null,
-      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
-      isComingSoon: true,
-      cover: coverByVehicle.get(r.id) ?? null,
-      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
-    }));
-    return res.status(200).json({
-      ok: true,
-      data
-    });
-  } catch (err) {
-    console.error("[Public Controller] getPublicUpcomingVehicles error:", err);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_error",
-      message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe s\u1EAFp v\u1EC1"
-    });
-  }
-}
-async function getPublicVehicleById(req, res) {
-  try {
-    const { id } = req.params;
-    const result = await query(
-      `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
-       FROM public_vehicles 
-       WHERE id = $1`,
-      [id]
-    );
-    if (result.rows.length === 0) {
-      return res.status(404).json({
+      const data = result.rows.map((r) => ({
+        id: r.id,
+        model: r.model || "",
+        brand: r.brand ?? null,
+        year: r.year ? Number(r.year) : null,
+        fuelType: r.fuel_type ?? null,
+        mileage: r.mileage ?? null,
+        color: r.color ?? null,
+        // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
+        sellPrice: !r.is_coming_soon && r.sell_price != null && Number(r.sell_price) > 0 ? Number(r.sell_price) : null,
+        options: r.options ?? null,
+        publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+        isPublic: true,
+        isComingSoon: Boolean(r.is_coming_soon),
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+      }));
+      return res.status(200).json({
+        ok: true,
+        data
+      });
+    } catch (err) {
+      console.error("[Public Controller] getPublicVehicles error:", err);
+      return res.status(500).json({
         ok: false,
-        error: "not_found",
-        message: "Kh\xF4ng t\xECm th\u1EA5y xe c\xF4ng khai"
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe c\xF4ng khai"
       });
     }
-    const r = result.rows[0];
-    const data = {
-      id: r.id,
-      model: r.model || "",
-      brand: r.brand ?? null,
-      year: r.year ? Number(r.year) : null,
-      fuelType: r.fuel_type ?? null,
-      mileage: r.mileage ?? null,
-      color: r.color ?? null,
-      // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
-      sellPrice: r.is_coming_soon ? null : r.sell_price != null ? Number(r.sell_price) : null,
-      options: r.options ?? null,
-      publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
-      isComingSoon: Boolean(r.is_coming_soon),
-      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
-    };
-    return res.status(200).json({
-      ok: true,
-      data
-    });
-  } catch (err) {
-    console.error("[Public Controller] getPublicVehicleById error:", err);
-    return res.status(500).json({
-      ok: false,
-      error: "internal_error",
-      message: "Kh\xF4ng th\u1EC3 t\u1EA3i th\xF4ng tin xe"
-    });
   }
+  async function getPublicUpcomingVehicles2(req, res) {
+    try {
+      const result = await dbQuery(
+        `SELECT id, model, brand, year, fuel_type, mileage, color, options, public_sort_order, updated_at
+         FROM vehicles
+         WHERE status = 'available'
+           AND COALESCE(is_public, false) = false
+         ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
+      );
+      const coverByVehicle = /* @__PURE__ */ new Map();
+      if (result.rows.length > 0) {
+        const vehicleIds = result.rows.map((r) => r.id);
+        const imgResult = await dbQuery(
+          `SELECT id, vehicle_id, url, thumbnail, sort_order
+           FROM vehicle_images
+           WHERE vehicle_id = ANY($1)
+             AND category = 'website'
+           ORDER BY vehicle_id, sort_order ASC, id ASC`,
+          [vehicleIds]
+        );
+        const firstRowByVehicle = /* @__PURE__ */ new Map();
+        for (const imgRow of imgResult.rows) {
+          if (isThumbnailRow2(imgRow)) continue;
+          if (!firstRowByVehicle.has(imgRow.vehicle_id)) {
+            firstRowByVehicle.set(imgRow.vehicle_id, imgRow);
+          }
+        }
+        const signedCovers = await Promise.all(
+          Array.from(firstRowByVehicle.entries()).map(async ([vid, row]) => [vid, await signPublicImage(row)])
+        );
+        for (const [vid, signed] of signedCovers) {
+          coverByVehicle.set(vid, signed);
+        }
+      }
+      const data = result.rows.map((r) => ({
+        id: r.id,
+        model: r.model || "",
+        brand: r.brand ?? null,
+        year: r.year ? Number(r.year) : null,
+        fuelType: r.fuel_type ?? null,
+        mileage: r.mileage ?? null,
+        color: r.color ?? null,
+        // BẢO MẬT: Xe sắp về chưa bật Public (is_public = false) KHÔNG BAO GIỜ trả giá bán thực tế
+        sellPrice: null,
+        options: r.options ?? null,
+        publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+        isPublic: false,
+        isComingSoon: true,
+        cover: coverByVehicle.get(r.id) ?? null,
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+      }));
+      return res.status(200).json({
+        ok: true,
+        data
+      });
+    } catch (err) {
+      console.error("[Public Controller] getPublicUpcomingVehicles error:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 t\u1EA3i danh s\xE1ch xe s\u1EAFp v\u1EC1"
+      });
+    }
+  }
+  async function getPublicVehicleById2(req, res) {
+    try {
+      const { id } = req.params;
+      const result = await dbQuery(
+        `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
+         FROM public_vehicles 
+         WHERE id = $1`,
+        [id]
+      );
+      if (result.rows.length === 0) {
+        return res.status(404).json({
+          ok: false,
+          error: "not_found",
+          message: "Kh\xF4ng t\xECm th\u1EA5y xe c\xF4ng khai"
+        });
+      }
+      const r = result.rows[0];
+      const data = {
+        id: r.id,
+        model: r.model || "",
+        brand: r.brand ?? null,
+        year: r.year ? Number(r.year) : null,
+        fuelType: r.fuel_type ?? null,
+        mileage: r.mileage ?? null,
+        color: r.color ?? null,
+        // BẢO MẬT: Xe Sắp về (is_coming_soon = true) TUYỆT ĐỐI không trả giá nội bộ
+        sellPrice: !r.is_coming_soon && r.sell_price != null && Number(r.sell_price) > 0 ? Number(r.sell_price) : null,
+        options: r.options ?? null,
+        publicSortOrder: r.public_sort_order != null ? Number(r.public_sort_order) : null,
+        isPublic: true,
+        isComingSoon: Boolean(r.is_coming_soon),
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : ""
+      };
+      return res.status(200).json({
+        ok: true,
+        data
+      });
+    } catch (err) {
+      console.error("[Public Controller] getPublicVehicleById error:", err);
+      return res.status(500).json({
+        ok: false,
+        error: "internal_error",
+        message: "Kh\xF4ng th\u1EC3 t\u1EA3i th\xF4ng tin xe"
+      });
+    }
+  }
+  return { getPublicVehicles: getPublicVehicles2, getPublicUpcomingVehicles: getPublicUpcomingVehicles2, getPublicVehicleById: getPublicVehicleById2 };
 }
+var defaultVehicleHandlers = createPublicVehicleHandlers();
+var getPublicVehicles = defaultVehicleHandlers.getPublicVehicles;
+var getPublicUpcomingVehicles = defaultVehicleHandlers.getPublicUpcomingVehicles;
+var getPublicVehicleById = defaultVehicleHandlers.getPublicVehicleById;
 async function signPublicImage(r) {
   let downloadUrl = r.url;
   const isLegacySupabase = typeof r.url === "string" && r.url.includes(".supabase.co");

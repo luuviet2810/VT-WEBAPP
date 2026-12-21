@@ -10,7 +10,7 @@ import {
   type PublicVehicleImage,
 } from '../publicApi'
 import type { VehicleOptionDef } from '../../types'
-import { formatKRW, fuelLabel, mileageLabel } from '../format'
+import { formatPublicVehiclePrice, fuelLabel, mileageLabel } from '../format'
 import Lightbox from '../components/Lightbox'
 import VehiclePhotoGallery from '../components/VehiclePhotoGallery'
 
@@ -154,7 +154,7 @@ export default function VehicleDetailPage() {
                 </div>
               </div>
               <div className="text-xl font-extrabold tabular-nums text-[var(--public-secondary,#14243e)] sm:text-2xl">
-                {vehicle.isComingSoon ? 'Liên hệ' : formatKRW(vehicle.sellPrice)}
+                {formatPublicVehiclePrice(vehicle)}
               </div>
             </div>
 

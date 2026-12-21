@@ -23,6 +23,7 @@ export interface PublicVehicle {
   sellPrice?: number | null
   options?: string[] | null
   publicSortOrder?: number | null
+  isPublic?: boolean
   isComingSoon?: boolean
   cover?: PublicVehicleImage | null
   updatedAt: string
@@ -38,7 +39,14 @@ export interface PublicVehicleImage {
 
 type Row = Record<string, unknown>
 
-function mapVehicle(r: Row): PublicVehicle {
+function mapVehicle(r: Row, forceUnpublished = false): PublicVehicle {
+  const rawPublic = r.isPublic ?? r.is_public
+  const isPublic = forceUnpublished ? false : rawPublic === false ? false : true
+  const isComingSoon = forceUnpublished || !isPublic ? true : Boolean(r.isComingSoon ?? r.is_coming_soon ?? false)
+  const rawSellPrice = r.sellPrice != null ? Number(r.sellPrice) : (r.sell_price != null ? Number(r.sell_price) : null)
+  const sellPrice = !isPublic || isComingSoon || rawSellPrice == null || !Number.isFinite(rawSellPrice) || rawSellPrice <= 0
+    ? null
+    : rawSellPrice
   return {
     id: r.id as string,
     model: (r.model as string) || '',
@@ -47,10 +55,11 @@ function mapVehicle(r: Row): PublicVehicle {
     fuelType: (r.fuelType || r.fuel_type) as string ?? null,
     mileage: (r.mileage as string) ?? null,
     color: (r.color as string) ?? null,
-    sellPrice: (r.sellPrice != null ? Number(r.sellPrice) : (r.sell_price != null ? Number(r.sell_price) : null)),
+    sellPrice,
     options: (r.options as string[]) ?? null,
     publicSortOrder: (r.publicSortOrder != null ? Number(r.publicSortOrder) : (r.public_sort_order != null ? Number(r.public_sort_order) : null)),
-    isComingSoon: Boolean(r.isComingSoon ?? r.is_coming_soon ?? false),
+    isPublic,
+    isComingSoon,
     cover: r.cover ? mapImage(r.cover as Row) : null,
     updatedAt: (r.updatedAt || r.updated_at) as string ?? '',
   }
@@ -79,7 +88,7 @@ export async function getPublicVehicles(): Promise<PublicVehicle[]> {
 export async function getPublicUpcomingVehicles(): Promise<PublicVehicle[]> {
   try {
     const data = await apiGet<any[]>('/api/public/upcoming-vehicles')
-    return (data ?? []).map((r) => mapVehicle(r as Row))
+    return (data ?? []).map((r) => mapVehicle(r as Row, true))
   } catch (err) {
     console.error('[PublicApi] getPublicUpcomingVehicles failed:', err)
     return []

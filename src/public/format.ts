@@ -22,6 +22,22 @@ export function formatKRW(price?: number | null): string {
   return `${KRW_FORMATTER.format(price)} ₩`
 }
 
+export interface PublicPriceInput {
+  sellPrice?: number | null
+  isComingSoon?: boolean
+  isPublic?: boolean
+}
+
+export function hasPublicSellPrice(v: PublicPriceInput): boolean {
+  if (v.isComingSoon || v.isPublic === false) return false
+  return typeof v.sellPrice === 'number' && Number.isFinite(v.sellPrice) && v.sellPrice > 0
+}
+
+export function formatPublicVehiclePrice(v: PublicPriceInput): string {
+  if (!hasPublicSellPrice(v)) return 'Liên hệ'
+  return formatKRW(v.sellPrice)
+}
+
 export function fuelLabel(fuelType?: string | null): string | null {
   if (!fuelType) return null
   const trimmed = fuelType.trim()
