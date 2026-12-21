@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { Check, X } from 'lucide-react'
-import { isInstallmentPageActive, useBranding } from '../SiteSettingsContext'
+import { Check, Phone, Wallet, X } from 'lucide-react'
+import { isInstallmentPageActive, useBranding, useSiteSettings } from '../SiteSettingsContext'
+import { trackPublicEvent } from '../analytics'
 import PublicHeader from '../components/PublicHeader'
 import {
   calculateEqualPrincipalInterest,
@@ -21,7 +22,12 @@ interface Props {
 
 export default function InstallmentCalculatorPage({ onOpenCarRequest }: Props) {
   const branding = useBranding()
+  const s = useSiteSettings()
   const active = isInstallmentPageActive(branding)
+  const { isPreview, siteAttributionToken } = branding
+  const supportHref = s.phoneRaw
+    ? `tel:${s.phoneRaw}`
+    : s.messengerUrl || s.facebookUrl || s.kakaoUrl || s.zaloUrl || '#vt-footer'
 
   const [amountText, setAmountText] = useState<string>(() => formatKrwDigits(DEFAULT_PRINCIPAL_KRW))
   const [rateText, setRateText] = useState<string>(() => String(DEFAULT_ANNUAL_INTEREST_RATE))
@@ -265,7 +271,7 @@ export default function InstallmentCalculatorPage({ onOpenCarRequest }: Props) {
                     <thead className="border-b border-[#E0E5EA] bg-[#F2F6F9] text-xs font-bold text-[#13233B]">
                       <tr>
                         <th className="px-3.5 py-2.5 sm:px-4">Kỳ hạn</th>
-                        <th className="px-3.5 py-2.5 text-right sm:px-4">Trả/tháng</th>
+                        <th className="px-3.5 py-2.5 text-right sm:px-4">Trả hàng tháng</th>
                         <th className="px-3.5 py-2.5 text-right sm:px-4">Tổng lãi</th>
                       </tr>
                     </thead>
@@ -292,6 +298,73 @@ export default function InstallmentCalculatorPage({ onOpenCarRequest }: Props) {
             <p className="text-center text-xs leading-relaxed text-[#697786]">
               Kết quả mang tính tham khảo. Lãi suất thực tế phụ thuộc công ty tài chính.
             </p>
+          </section>
+
+          {/* Khối thông tin trả nợ trước hạn */}
+          <section
+            aria-labelledby="early-repayment-heading"
+            data-testid="early-repayment-card"
+            className="space-y-4 rounded-2xl border border-[#E0E5EA] bg-white p-4 sm:p-6"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F2F6F9] text-[#13233B]">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <h2
+                id="early-repayment-heading"
+                className="text-base font-bold leading-snug text-[#13233B] sm:text-lg"
+              >
+                Trả nợ trước hạn – Tiết kiệm tiền lãi
+              </h2>
+            </div>
+
+            <div className="space-y-2.5 text-sm leading-relaxed text-[#697786]">
+              <p>
+                Khách hàng có thể thanh toán trước một phần khoản vay ngay sau tháng trả góp đầu tiên mà không cần chờ đến khi kết thúc hợp đồng.
+              </p>
+              <p>
+                Khi thanh toán trước 1 triệu, 2 triệu won hoặc nhiều hơn, dư nợ gốc sẽ giảm, giúp tiết kiệm tiền lãi trong những tháng tiếp theo.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-[#C9D7E1] bg-[#F2F6F9] p-3.5 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#13233B]">Phí trả nợ trước hạn</h3>
+                <span className="inline-flex items-center rounded-lg bg-[#13233B] px-2.5 py-1 text-xs font-bold tabular-nums text-white">
+                  15.000 ₩ / 1 triệu won
+                </span>
+              </div>
+              <ul className="space-y-1.5 text-sm text-[#13233B]">
+                <li>
+                  • Trả trước 1.000.000 ₩: phí dự kiến <strong className="tabular-nums">15.000 ₩</strong>.
+                </li>
+                <li>
+                  • Trả trước 2.000.000 ₩: phí dự kiến <strong className="tabular-nums">30.000 ₩</strong>.
+                </li>
+              </ul>
+              <p className="text-xs leading-relaxed text-[#697786]">
+                Mức phí tương đương 1,5% số tiền gốc trả trước, tùy theo điều khoản hợp đồng vay.
+              </p>
+            </div>
+
+            <p className="text-sm leading-relaxed text-[#697786]">
+              Khi có nhu cầu trả nợ trước hạn, quý khách vui lòng liên hệ VT AUTO. Chúng tôi sẽ hỗ trợ kiểm tra dư nợ, hướng dẫn thủ tục và cung cấp thông tin tài khoản thanh toán chính xác.
+            </p>
+
+            <a
+              href={supportHref}
+              target={supportHref.startsWith('http') ? '_blank' : undefined}
+              rel={supportHref.startsWith('http') ? 'noreferrer' : undefined}
+              onClick={() => {
+                if (s.phoneRaw) {
+                  trackPublicEvent('contact_hotline', { isPreview, siteAttributionToken })
+                }
+              }}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#13233B] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1b3152] sm:w-auto sm:px-5"
+            >
+              <Phone className="h-4 w-4 shrink-0" />
+              <span>Liên hệ hỗ trợ trả trước</span>
+            </a>
           </section>
         </div>
       </main>

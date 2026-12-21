@@ -126,11 +126,18 @@ test('VT AUTO V2 /tinh-tra-gop menu order, formula, chart, table, and T-AUTO V1 
 
   // Table strictly has 3 columns and no total P+I
   const headers = await page.locator('[data-testid="installment-result-table"] thead th').allInnerTexts()
-  expect(headers).toEqual(['Kỳ hạn', 'Trả/tháng', 'Tổng lãi'])
+  expect(headers).toEqual(['Kỳ hạn', 'Trả hàng tháng', 'Tổng lãi'])
   await expect(page.getByTestId('installment-row-24')).toContainText('258.904 ₩')
   await expect(page.getByTestId('installment-row-24')).toContainText('713.698 ₩')
   await expect(page.getByTestId('installment-bar-24')).toHaveCSS('background-color', 'rgb(19, 35, 59)')
   await expect(page.getByText('Kết quả mang tính tham khảo. Lãi suất thực tế phụ thuộc công ty tài chính.')).toBeVisible()
+
+  // Early repayment card & support CTA
+  const earlyCard = page.getByTestId('early-repayment-card')
+  await expect(earlyCard).toBeVisible()
+  await expect(earlyCard.getByRole('heading', { name: 'Trả nợ trước hạn – Tiết kiệm tiền lãi' })).toBeVisible()
+  await expect(earlyCard.getByText('15.000 ₩ / 1 triệu won')).toBeVisible()
+  await expect(earlyCard.getByRole('link', { name: 'Liên hệ hỗ trợ trả trước' })).toHaveAttribute('href', 'tel:+821025925885')
 
   // Toggle 36m off -> only 24m shown; 0% rate -> A = P / n
   await page.getByTestId('installment-term-36').click()
