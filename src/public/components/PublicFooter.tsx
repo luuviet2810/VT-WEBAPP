@@ -137,7 +137,7 @@ export default function PublicFooter() {
       id="vt-footer"
       data-wb-id="footer"
       style={footerStyle}
-      className="public-theme-footer relative mt-auto scroll-mt-36 overflow-hidden border-t border-slate-200 bg-white pb-[calc(5rem+env(safe-area-inset-bottom))] md:scroll-mt-24 md:border-t-0 md:bg-[var(--public-footer-bg,#14243e)] md:px-6 md:py-5"
+      className="public-theme-footer relative mt-auto scroll-mt-24 overflow-hidden border-t border-slate-200 bg-white pb-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:border-t-0 md:bg-[var(--public-footer-bg,#14243e)] md:px-6 md:pt-5 md:pb-16"
     >
       {theme.bgFooterUrl && (
         <div

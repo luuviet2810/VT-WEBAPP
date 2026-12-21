@@ -29,7 +29,7 @@ export default function ContactBubble() {
   if (channels.length === 0) return null
 
   return (
-    <div className="fixed bottom-[max(12px,env(safe-area-inset-bottom))] right-3 z-50 flex flex-col items-end gap-2.5 sm:bottom-4 sm:right-4">
+    <div className="fixed bottom-[max(10px,env(safe-area-inset-bottom,0px))] right-3 z-50 flex flex-col items-end gap-2 sm:bottom-4 sm:right-4">
       {/* Backdrop nhẹ khi mở — bấm ra ngoài để đóng */}
       {open && <div className="fixed inset-0 -z-10" onClick={() => setOpen(false)} />}
 
@@ -64,9 +64,9 @@ export default function ContactBubble() {
         aria-label="Liên hệ"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="public-theme-chat-btn flex h-12 w-12 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] sm:h-14 sm:w-14 text-white shadow-xl transition-transform hover:scale-105 active:scale-95"
+        className="public-theme-chat-btn flex h-10 w-10 items-center justify-center rounded-full bg-[var(--public-secondary,#14243e)] text-white shadow-md transition-transform hover:scale-105 active:scale-95 sm:h-12 sm:w-12"
       >
-        {open ? <X size={24} /> : <MessageCircle size={24} />}
+        {open ? <X size={20} /> : <MessageCircle size={20} />}
       </button>
     </div>
   )
