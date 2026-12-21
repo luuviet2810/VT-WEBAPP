@@ -21,6 +21,7 @@ import {
   UI_VERSION_REGISTRY,
   computeUiVersionUpdate,
   resolveSiteUiVersion,
+  validateRequestedUiVersion,
 } from '../utils/uiVersionRegistry.js';
 
 const router = Router();
@@ -43,7 +44,10 @@ function validateSiteLifecycle(site: { status?: string; enabled?: boolean; origi
     && (site.status === undefined || site.enabled === undefined || site.enabled === (site.status === 'active'));
 }
 
-export const siteSchema = z.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+export const siteSchema = z.object({
+  ...siteBaseShape,
+  ui_version: z.string().trim().min(1).max(49).optional(),
+}).strict().refine(validateSiteLifecycle);
 
 export const siteUpdateSchema = z.object({
   ...siteBaseShape,
@@ -192,9 +196,42 @@ router.put('/sites/:id/ui-version', async (req, res, next) => {
 
 router.post('/sites', async (req, res, next) => {
   const parsed = siteSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'invalid_site' });
-  const { brand_key, origin, name, branding } = parsed.data;
-  const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'disabled');
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_site',
+      message: 'Dữ liệu tạo website không hợp lệ.',
+    });
+  }
+  const rawKey = parsed.data.brand_key.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{1,58}$/.test(rawKey)) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_brand_key',
+      message: 'Mã website chỉ gồm chữ thường a-z, số 0-9, dấu gạch dưới (_) hoặc gạch ngang (-), tối thiểu 2 ký tự.',
+    });
+  }
+  if (rawKey === 'vtauto') {
+    return res.status(409).json({
+      ok: false,
+      error: 'brand_key_exists',
+      message: 'Mã website vtauto thuộc hệ thống VT AUTO chính.',
+    });
+  }
+
+  const requestedUi = parsed.data.ui_version || 'v1';
+  const validatedUi = validateRequestedUiVersion(requestedUi, rawKey, false);
+  if (!validatedUi) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_ui_version',
+      message: 'Giao diện khởi tạo không hợp lệ hoặc không tương thích với website đối tác.',
+    });
+  }
+
+  const { origin, name, branding } = parsed.data;
+  const status = parsed.data.status ?? (parsed.data.enabled ? 'active' : 'draft');
+  const initialBranding = { siteName: name, ...(branding || {}) };
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
@@ -206,12 +243,26 @@ router.post('/sites', async (req, res, next) => {
       }
     }
     const result = await query(
-      'INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *',
-      [brand_key, origin, name, status === 'active', status, JSON.stringify(branding)],
+      'INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding, ui_version, auto_update_ui) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,false) RETURNING *',
+      [rawKey, origin, name, status === 'active', status, JSON.stringify(initialBranding), validatedUi.id],
     );
+    await logSiteActivity(String(result.rows[0].id), req.user?.id, req.user?.email, 'site_created', {
+      brand_key: rawKey,
+      ui_version: validatedUi.id,
+      auto_update_ui: false,
+    });
     return res.status(201).json({ ok: true, data: result.rows[0] });
   } catch (err: any) {
-    if (err.code === '23505') return res.status(409).json({ ok: false, error: err.constraint === 'white_label_sites_brand_key_key' ? 'brand_key_exists' : 'origin_exists' });
+    if (err.code === '23505') {
+      return res.status(409).json({
+        ok: false,
+        error: err.constraint === 'white_label_sites_brand_key_key' ? 'brand_key_exists' : 'origin_exists',
+        message:
+          err.constraint === 'white_label_sites_brand_key_key'
+            ? 'Mã website này đã tồn tại. Vui lòng chọn mã khác.'
+            : 'Tên miền này đã được sử dụng cho website khác.',
+      });
+    }
     return next(err);
   }
 });

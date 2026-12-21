@@ -35,6 +35,7 @@ interface MockState {
     updated_at: string
     branding: Record<string, unknown>
   }
+  createdSites: Array<Record<string, unknown>>
   directPartnerVersionRejected: boolean
 }
 
@@ -78,6 +79,7 @@ function createState(): MockState {
         primaryColor: '#2563eb',
       },
     },
+    createdSites: [],
     directPartnerVersionRejected: false,
   }
 }
@@ -185,8 +187,53 @@ async function setupRoutes(context: BrowserContext, state: MockState, role: 'adm
         return route.fulfill({ status: 200, headers: corsHeaders, json: { ok: true, data: state.vtSettings } })
       }
 
-      if (apiPath === '/api/branding/sites') {
-        return route.fulfill({ status: 200, headers: corsHeaders, json: { ok: true, data: [state.partnerSite] } })
+      if (apiPath === '/api/branding/sites' && req.method() === 'GET') {
+        return route.fulfill({ status: 200, headers: corsHeaders, json: { ok: true, data: [state.partnerSite, ...state.createdSites] } })
+      }
+      if (apiPath === '/api/branding/sites' && req.method() === 'POST') {
+        if (role !== 'admin') return route.fulfill({ status: 403, headers: corsHeaders, json: { ok: false, error: 'forbidden' } })
+        const body = req.postDataJSON() as Record<string, unknown>
+        const nextSite = {
+          id: String(10 + state.createdSites.length + 1),
+          brand_key: String(body.brand_key || ''),
+          origin: body.origin ?? null,
+          name: String(body.name || ''),
+          status: 'draft',
+          enabled: false,
+          ui_version: String(body.ui_version || 'v1'),
+          previous_ui_version: null,
+          auto_update_ui: false,
+          updated_at: new Date().toISOString(),
+          branding: (body.branding as Record<string, unknown>) || { siteName: String(body.name || '') },
+        }
+        state.createdSites.push(nextSite)
+        return route.fulfill({ status: 201, headers: corsHeaders, json: { ok: true, data: nextSite } })
+      }
+      if (apiPath.startsWith('/api/preview/sites/') && apiPath.endsWith('/token')) {
+        const sid = apiPath.split('/')[4]
+        return route.fulfill({ status: 200, headers: corsHeaders, json: { ok: true, data: { token: `preview-${sid}` } } })
+      }
+      if (apiPath === '/api/preview/branding') {
+        const auth = req.headers().authorization || ''
+        const sid = auth.replace(/^Bearer\s+preview-/i, '').trim()
+        const target = [state.partnerSite, ...state.createdSites].find((s) => String(s.id) === sid)
+        if (!target) return route.fulfill({ status: 404, headers: corsHeaders, json: { ok: false } })
+        return route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          json: {
+            ok: true,
+            data: {
+              id: target.id,
+              brand_key: target.brand_key,
+              name: target.name,
+              uiVersion: target.ui_version,
+              autoUpdateUi: Boolean(target.auto_update_ui),
+              branding: target.branding,
+              preview: true,
+            },
+          },
+        })
       }
 
       if (apiPath === '/api/branding/sites/1/ui-version' && req.method() === 'PUT') {
@@ -322,6 +369,48 @@ test('Admin Pre-Web manages VT AUTO V2 and T-AUTO V1 independently + rollback + 
   await expect(page.getByTestId('ui-current-version')).toHaveText('v2')
   await page.getByTestId('ui-version-rollback-btn').click()
   await expect(page.getByTestId('ui-current-version')).toHaveText('tauto-v1')
+
+  // 4. Quick create new partner site ("+ Thêm website") using V2 template without domain
+  await page.getByRole('button', { name: 'Thêm website' }).click()
+  await expect(page.getByTestId('quick-create-site-form')).toBeVisible()
+  // Default template is v1; Website Builder old editor must not be present
+  await expect(page.getByTestId('quick-ui-template-v1')).toHaveAttribute('aria-pressed', 'true')
+
+  // Type duplicate brand_key ('t_auto') -> warns and disables submit
+  await page.getByTestId('quick-site-name-input').fill('Auto Seoul 88')
+  await expect(page.getByTestId('quick-site-code-input')).toHaveValue('auto_seoul_88')
+  await page.getByTestId('quick-site-code-input').fill('t_auto')
+  await expect(page.getByTestId('quick-create-site-form')).toContainText('đã tồn tại')
+  await expect(page.getByTestId('quick-create-site-submit')).toBeDisabled()
+
+  // Switch back to unique code + pick V2 template + submit
+  await page.getByTestId('quick-site-code-input').fill('auto_seoul_88')
+  await page.getByTestId('quick-ui-template-v2').click()
+  await expect(page.getByTestId('quick-ui-template-v2')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('quick-create-site-submit').click()
+
+  // Automatically switches to new site workspace ('Web Auto Seoul 88') with standard 4 tabs
+  await expect(page.getByRole('button', { name: 'Tổng quan' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Liên hệ & Mạng xã hội' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cài đặt' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Cài đặt' }).click()
+  await expect(page.getByTestId('ui-site-code')).toHaveText('auto_seoul_88')
+  await expect(page.getByTestId('ui-current-version')).toHaveText('v2')
+  await expect(page.getByTestId('ui-auto-update-switch')).toHaveAttribute('aria-checked', 'false')
+
+  // Verify preview works immediately before domain setup, with V2 layout, shared vehicles, and zero T-AUTO/VT branding leak
+  await page.goto(`${LOCAL_PUBLIC}/?mode=public&previewScope=11#preview=preview-11`)
+  await expect(page.locator('[data-site-code="auto_seoul_88"][data-ui-version="v2"][data-ui-family="v2"]')).toBeVisible()
+  await expect(page.getByText('Kia K8 Signature')).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('010-2592-5885')
+  await expect(page.locator('body')).not.toContainText('010-8888-9999')
+  await expect(page.locator('body')).not.toContainText('T-AUTO')
+
+  // Existing VT AUTO & T-AUTO remain isolated and untouched
+  expect(state.vtSettings.ui_version).toBe('vtauto-v2')
+  expect(state.partnerSite.ui_version).toBe('tauto-v1')
 })
 
 test('Partner Admin cannot access Cài đặt tab or mutate UI version via API', async ({ page, context }, testInfo) => {

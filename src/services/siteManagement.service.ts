@@ -504,3 +504,32 @@ export async function updateSiteUiVersion(
     isPrimaryVtAuto: false,
   }
 }
+
+export async function createQuickPartnerSite(payload: {
+  name: string
+  brandKey: string
+  origin: string | null
+  uiVersion: string
+}): Promise<ManagedSiteSummary> {
+  const cleanName = payload.name.trim()
+  const cleanCode = payload.brandKey.trim().toLowerCase()
+  const created = await apiPost<WhiteLabelSite>(
+    '/api/branding/sites',
+    {
+      name: cleanName,
+      brand_key: cleanCode,
+      origin: payload.origin,
+      status: 'draft',
+      enabled: false,
+      ui_version: payload.uiVersion,
+      branding: {
+        siteName: cleanName,
+      },
+    },
+    { timeoutMs: 20000 },
+  )
+  return {
+    ...created,
+    isPrimaryVtAuto: false,
+  }
+}

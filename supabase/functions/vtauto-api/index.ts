@@ -10767,7 +10767,10 @@ var siteBaseShape = {
 function validateSiteLifecycle(site) {
   return (site.status !== void 0 || site.enabled !== void 0) && (site.status !== "active" || site.origin !== null) && (site.enabled !== true || site.origin !== null) && (site.status === void 0 || site.enabled === void 0 || site.enabled === (site.status === "active"));
 }
-var siteSchema = z8.object(siteBaseShape).strict().refine(validateSiteLifecycle);
+var siteSchema = z8.object({
+  ...siteBaseShape,
+  ui_version: z8.string().trim().min(1).max(49).optional()
+}).strict().refine(validateSiteLifecycle);
 var siteUpdateSchema = z8.object({
   ...siteBaseShape,
   ...concurrencyMetadataSchema.shape
@@ -10885,9 +10888,40 @@ router16.put("/sites/:id/ui-version", async (req, res, next) => {
 });
 router16.post("/sites", async (req, res, next) => {
   const parsed = siteSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: "invalid_site" });
-  const { brand_key, origin, name, branding } = parsed.data;
-  const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "disabled");
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_site",
+      message: "D\u1EEF li\u1EC7u t\u1EA1o website kh\xF4ng h\u1EE3p l\u1EC7."
+    });
+  }
+  const rawKey = parsed.data.brand_key.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{1,58}$/.test(rawKey)) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_brand_key",
+      message: "M\xE3 website ch\u1EC9 g\u1ED3m ch\u1EEF th\u01B0\u1EDDng a-z, s\u1ED1 0-9, d\u1EA5u g\u1EA1ch d\u01B0\u1EDBi (_) ho\u1EB7c g\u1EA1ch ngang (-), t\u1ED1i thi\u1EC3u 2 k\xFD t\u1EF1."
+    });
+  }
+  if (rawKey === "vtauto") {
+    return res.status(409).json({
+      ok: false,
+      error: "brand_key_exists",
+      message: "M\xE3 website vtauto thu\u1ED9c h\u1EC7 th\u1ED1ng VT AUTO ch\xEDnh."
+    });
+  }
+  const requestedUi = parsed.data.ui_version || "v1";
+  const validatedUi = validateRequestedUiVersion(requestedUi, rawKey, false);
+  if (!validatedUi) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_ui_version",
+      message: "Giao di\u1EC7n kh\u1EDFi t\u1EA1o kh\xF4ng h\u1EE3p l\u1EC7 ho\u1EB7c kh\xF4ng t\u01B0\u01A1ng th\xEDch v\u1EDBi website \u0111\u1ED1i t\xE1c."
+    });
+  }
+  const { origin, name, branding } = parsed.data;
+  const status = parsed.data.status ?? (parsed.data.enabled ? "active" : "draft");
+  const initialBranding = { siteName: name, ...branding || {} };
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
@@ -10899,12 +10933,23 @@ router16.post("/sites", async (req, res, next) => {
       }
     }
     const result = await query(
-      "INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding) VALUES ($1,$2,$3,$4,$5,$6::jsonb) RETURNING *",
-      [brand_key, origin, name, status === "active", status, JSON.stringify(branding)]
+      "INSERT INTO white_label_sites (brand_key, origin, name, enabled, status, branding, ui_version, auto_update_ui) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,false) RETURNING *",
+      [rawKey, origin, name, status === "active", status, JSON.stringify(initialBranding), validatedUi.id]
     );
+    await logSiteActivity(String(result.rows[0].id), req.user?.id, req.user?.email, "site_created", {
+      brand_key: rawKey,
+      ui_version: validatedUi.id,
+      auto_update_ui: false
+    });
     return res.status(201).json({ ok: true, data: result.rows[0] });
   } catch (err) {
-    if (err.code === "23505") return res.status(409).json({ ok: false, error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists" });
+    if (err.code === "23505") {
+      return res.status(409).json({
+        ok: false,
+        error: err.constraint === "white_label_sites_brand_key_key" ? "brand_key_exists" : "origin_exists",
+        message: err.constraint === "white_label_sites_brand_key_key" ? "M\xE3 website n\xE0y \u0111\xE3 t\u1ED3n t\u1EA1i. Vui l\xF2ng ch\u1ECDn m\xE3 kh\xE1c." : "T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng cho website kh\xE1c."
+      });
+    }
     return next(err);
   }
 });

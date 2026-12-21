@@ -5,8 +5,8 @@ import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type D
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
-import WhiteLabelSitesEditor from '../components/WhiteLabelSitesEditor'
 import SiteManagementWorkspace from '../components/SiteManagementWorkspace'
+import QuickCreateSitePanel from '../components/QuickCreateSitePanel'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
@@ -349,7 +349,7 @@ export default function PreWeb() {
   const activePartnerSite = useMemo(() => {
     if (!activeTab.startsWith('site:')) return null
     const id = activeTab.slice(5)
-    return partnerSites.find((s) => s.id === id) || null
+    return partnerSites.find((s) => String(s.id) === String(id)) || null
   }, [activeTab, partnerSites])
 
   return (
@@ -497,20 +497,24 @@ export default function PreWeb() {
         <RouteErrorBoundary title="Lỗi tải Thêm website đối tác">
           <div className="rounded-2xl border border-slate-200 bg-white p-5">
             <div className="mb-4 border-b border-slate-100 pb-3">
-              <h2 className="text-base font-bold text-slate-900">Thêm website đối tác mới</h2>
+              <h2 className="text-base font-bold text-slate-900">Tạo website đối tác nhanh</h2>
               <p className="text-xs text-slate-500">
-                Tạo website đối tác mới, sau khi lưu sẽ tự động mở tab quản lý riêng cho website này.
+                Chọn giao diện mẫu V1 hoặc V2 từ UI Version Registry. Website mới tự động đồng bộ danh sách xe và mở ngay trang quản lý riêng sau khi tạo.
               </p>
             </div>
-            <WhiteLabelSitesEditor
-              embedded
-              hideSiteList
-              forcedSiteId="new"
-              initialTab="branding"
-              onSiteCreated={(created) => {
-                void reloadSites().then(() => {
-                  switchTab(`site:${created.id}`)
+            <QuickCreateSitePanel
+              existingSites={sites}
+              onCreated={(created) => {
+                setSites((prev) => {
+                  const idStr = String(created.id)
+                  const exists = prev.some((s) => String(s.id) === idStr)
+                  const nextSummary = { ...created, isPrimaryVtAuto: false }
+                  return exists
+                    ? prev.map((s) => (String(s.id) === idStr ? nextSummary : s))
+                    : [...prev, nextSummary]
                 })
+                switchTab(`site:${created.id}`)
+                void reloadSites()
               }}
             />
           </div>
