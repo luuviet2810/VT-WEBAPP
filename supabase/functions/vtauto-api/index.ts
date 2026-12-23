@@ -6720,28 +6720,47 @@ async function resolveVehicleRequestSite(req, res, next) {
 
 // gara-bot-server/src/utils/uiVersionRegistry.ts
 var SAFE_UI_VERSION_RE = /^[a-z0-9][a-z0-9-]{1,48}$/;
+var SAFE_UI_SHARE_CODE_RE = /^[a-z0-9][a-z0-9_:-]{1,79}$/;
 var UI_VERSION_REGISTRY = [
   {
     id: "vtauto-v2",
     family: "v2",
+    layoutPreset: "vtauto-v2",
     scope: "vtauto",
     name: "VT AUTO V2 (Mobile-first)",
     description: "Header tr\u1EAFng g\u1ECDn, t\xECm ki\u1EBFm + icon l\u1ECDc, s\u1EAFp x\u1EBFp gi\xE1, l\u1ECDc nhi\xEAn li\u1EC7u 1 h\xE0ng, th\u1EBB 3 c\u1ED9t \u0111\xE1y \u0111\u1ED3ng \u0111\u1EC1u.",
     released: true,
-    isCustom: false
+    isCustom: false,
+    cloneTargetId: "vtauto-v2-r1"
+  },
+  {
+    id: "vtauto-v2-r1",
+    family: "v2",
+    layoutPreset: "vtauto-v2",
+    scope: "shared",
+    name: "VT AUTO V2 (B\u1EA3n sao b\u1EA5t bi\u1EBFn R1)",
+    description: "B\u1EA3n sao c\u1ED1 \u0111\u1ECBnh t\u1EEB giao di\u1EC7n VT AUTO V2 (header, footer, card 3 c\u1ED9t, t\xECm ki\u1EBFm/l\u1ECDc, chi ti\u1EBFt xe, tr\u1EA3 g\xF3p, gi\u1EDBi thi\u1EC7u). T\u1EF1 \u0111\u1ED9ng c\u1EADp nh\u1EADt m\u1EB7c \u0111\u1ECBnh T\u1EAET.",
+    released: true,
+    isCustom: true,
+    immutable: true,
+    revision: "r1",
+    sourceVersionId: "vtauto-v2"
   },
   {
     id: "vtauto-v1",
     family: "v1",
+    layoutPreset: "vtauto-v1",
     scope: "vtauto",
     name: "VT AUTO V1 (C\u1ED5 \u0111i\u1EC3n)",
     description: "Giao di\u1EC7n VT AUTO V1 nguy\xEAn b\u1EA3n tr\u01B0\u1EDBc \u0111\u1EE3t n\xE2ng c\u1EA5p V2.",
     released: true,
-    isCustom: false
+    isCustom: false,
+    cloneTargetId: "v1"
   },
   {
     id: "tauto-v1",
     family: "v1",
+    layoutPreset: "tauto-v1",
     scope: "t_auto",
     name: "T-AUTO V1 (\u0110\u1ED9c l\u1EADp)",
     description: "Giao di\u1EC7n V1 \u0111\u1ED9c l\u1EADp d\xE0nh ri\xEAng cho website T-AUTO, kh\xF4ng b\u1ECB \u1EA3nh h\u01B0\u1EDFng khi VT AUTO n\xE2ng c\u1EA5p V2.",
@@ -6751,6 +6770,7 @@ var UI_VERSION_REGISTRY = [
   {
     id: "v1",
     family: "v1",
+    layoutPreset: "v1",
     scope: "shared",
     name: "Giao di\u1EC7n V1 (Chu\u1EA9n \u0111\u1ED1i t\xE1c)",
     description: "B\u1ED1 c\u1EE5c V1 \u1ED5n \u0111\u1ECBnh d\xF9ng chung cho c\xE1c website \u0111\u1ED1i t\xE1c.",
@@ -6760,6 +6780,7 @@ var UI_VERSION_REGISTRY = [
   {
     id: "v2",
     family: "v2",
+    layoutPreset: "v2",
     scope: "shared",
     name: "Giao di\u1EC7n V2 (Mobile-first chu\u1EA9n)",
     description: "Phi\xEAn b\u1EA3n V2 Mobile-first c\xF3 th\u1EC3 \xE1p d\u1EE5ng th\u1EE7 c\xF4ng ho\u1EB7c \u0111\u1ED3ng b\u1ED9 t\u1EF1 \u0111\u1ED9ng khi Admin cho ph\xE9p.",
@@ -6809,6 +6830,52 @@ function validateRequestedUiVersion(versionId, siteCode, isPrimaryVtAuto = false
   if (!isVersionCompatibleWithSite(entry, siteCode, isPrimaryVtAuto)) return null;
   return entry;
 }
+function parseAndResolveUiShareCode(rawCode, targetSiteCode, targetIsPrimaryVtAuto = false) {
+  if (typeof rawCode !== "string") {
+    return { ok: false, error: "invalid_ui_code", message: "M\xE3 giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7." };
+  }
+  const clean = rawCode.trim().toLowerCase();
+  if (!SAFE_UI_SHARE_CODE_RE.test(clean)) {
+    return {
+      ok: false,
+      error: "invalid_ui_code",
+      message: 'M\xE3 giao di\u1EC7n ch\u1EC9 \u0111\u01B0\u1EE3c ch\u1EE9a ch\u1EEF th\u01B0\u1EDDng, s\u1ED1 v\xE0 k\xFD t\u1EF1 "-", "_", ":".'
+    };
+  }
+  let sourceSiteCode = null;
+  let versionPart = clean;
+  if (clean.includes(":")) {
+    const parts = clean.split(":");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return { ok: false, error: "invalid_ui_code", message: "\u0110\u1ECBnh d\u1EA1ng m\xE3 giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7 (v\xED d\u1EE5: vtauto:vtauto-v2-r1)." };
+    }
+    sourceSiteCode = parts[0];
+    versionPart = parts[1];
+  }
+  if (!SAFE_UI_VERSION_RE.test(versionPart)) {
+    return { ok: false, error: "invalid_ui_code", message: "M\xE3 phi\xEAn b\u1EA3n trong m\xE3 giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7." };
+  }
+  const rawEntry = REGISTRY_BY_ID.get(versionPart);
+  if (!rawEntry || !rawEntry.released) {
+    return { ok: false, error: "ui_code_not_found", message: "Kh\xF4ng t\xECm th\u1EA5y phi\xEAn b\u1EA3n giao di\u1EC7n t\u01B0\u01A1ng \u1EE9ng v\u1EDBi m\xE3 n\xE0y." };
+  }
+  const targetId = rawEntry.cloneTargetId || rawEntry.id;
+  const targetEntry = REGISTRY_BY_ID.get(targetId);
+  if (!targetEntry || !targetEntry.released || !isVersionCompatibleWithSite(targetEntry, targetSiteCode, targetIsPrimaryVtAuto)) {
+    return {
+      ok: false,
+      error: "incompatible_ui_code",
+      message: "Phi\xEAn b\u1EA3n giao di\u1EC7n n\xE0y kh\xF4ng kh\u1EA3 d\u1EE5ng \u0111\u1EC3 \xE1p d\u1EE5ng cho website \u0111\xEDch."
+    };
+  }
+  return {
+    ok: true,
+    normalizedCode: sourceSiteCode ? `${sourceSiteCode}:${targetEntry.id}` : targetEntry.id,
+    sourceSiteCode,
+    requestedVersionId: versionPart,
+    targetVersion: targetEntry
+  };
+}
 function computeUiVersionUpdate(params) {
   const {
     currentVersion,
@@ -6835,6 +6902,21 @@ function computeUiVersionUpdate(params) {
       nextPreviousUiVersion: currentResolved.id,
       nextAutoUpdateUi: false,
       resolved: prevEntry
+    };
+  }
+  if (input.uiCode !== void 0) {
+    const resolvedCode = parseAndResolveUiShareCode(input.uiCode, siteCode, isPrimaryVtAuto);
+    if (!resolvedCode.ok) {
+      return resolvedCode;
+    }
+    const target = resolvedCode.targetVersion;
+    return {
+      ok: true,
+      nextUiVersion: target.id,
+      nextPreviousUiVersion: target.id !== currentResolved.id ? currentResolved.id : currentPrevClean,
+      nextAutoUpdateUi: false,
+      resolved: target,
+      clonedFromCode: resolvedCode.normalizedCode
     };
   }
   let nextAutoUpdateUi = typeof input.autoUpdateUi === "boolean" ? input.autoUpdateUi : Boolean(currentAutoUpdate);
@@ -6868,7 +6950,7 @@ function computeUiVersionUpdate(params) {
   const resolved = REGISTRY_BY_ID.get(nextUiVersion) || currentResolved;
   return {
     ok: true,
-    nextUiVersion,
+    nextUiVersion: resolved.id,
     nextPreviousUiVersion,
     nextAutoUpdateUi,
     resolved
@@ -6989,6 +7071,7 @@ function sanitizePublicAboutConfig(raw2) {
 // gara-bot-server/src/controllers/websiteSettings.controller.ts
 var uiVersionBodySchema = z5.object({
   uiVersion: z5.string().trim().min(1).max(49).optional(),
+  uiCode: z5.string().trim().min(2).max(80).optional(),
   autoUpdateUi: z5.boolean().optional(),
   rollback: z5.boolean().optional()
 }).strict();
@@ -10967,13 +11050,89 @@ async function logSiteActivity(siteId, actorUserId, actorEmail, action, details 
 }
 var uiVersionUpdateSchema = z9.object({
   uiVersion: z9.string().trim().min(1).max(49).optional(),
+  uiCode: z9.string().trim().min(2).max(80).optional(),
   autoUpdateUi: z9.boolean().optional(),
   rollback: z9.boolean().optional()
+}).strict();
+var uiCloneResolveSchema = z9.object({
+  uiCode: z9.string().trim().min(2).max(80),
+  targetSiteId: z9.string().trim().min(1).max(40).optional()
 }).strict();
 router16.use(authenticateJwt, requireAdmin);
 router16.get("/ui-registry", (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   return res.json({ ok: true, data: UI_VERSION_REGISTRY });
+});
+router16.post("/ui-clone/resolve", async (req, res, next) => {
+  const parsed = uiCloneResolveSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_ui_code",
+      message: "M\xE3 giao di\u1EC7n kh\xF4ng h\u1EE3p l\u1EC7."
+    });
+  }
+  try {
+    let targetSiteCode = "partner";
+    let targetIsPrimary = false;
+    const targetSiteId = parsed.data.targetSiteId;
+    if (targetSiteId === "vtauto") {
+      targetSiteCode = "vtauto";
+      targetIsPrimary = true;
+    } else if (targetSiteId && /^[1-9]\d{0,17}$/.test(targetSiteId)) {
+      const targetRes = await query(
+        "SELECT brand_key, branding FROM white_label_sites WHERE id = $1 LIMIT 1",
+        [targetSiteId]
+      );
+      if (!targetRes.rows.length) {
+        return res.status(404).json({ ok: false, error: "not_found", message: "Kh\xF4ng t\xECm th\u1EA5y website \u0111\xEDch." });
+      }
+      targetIsPrimary = isPrimarySiteRow(targetRes.rows[0]);
+      targetSiteCode = targetIsPrimary ? "vtauto" : targetRes.rows[0].brand_key;
+    }
+    const resolved = parseAndResolveUiShareCode(parsed.data.uiCode, targetSiteCode, targetIsPrimary);
+    if (!resolved.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: resolved.error,
+        message: resolved.message
+      });
+    }
+    let sourceSiteName = resolved.sourceSiteCode || "H\u1EC7 th\u1ED1ng";
+    if (resolved.sourceSiteCode === "vtauto") {
+      const vtRes = await query("SELECT site_name FROM website_settings WHERE id = 1 LIMIT 1");
+      sourceSiteName = (vtRes.rows[0]?.site_name || "").trim() || "VT AUTO";
+    } else if (resolved.sourceSiteCode) {
+      const srcRes = await query(
+        "SELECT name FROM white_label_sites WHERE lower(brand_key) = $1 LIMIT 1",
+        [resolved.sourceSiteCode]
+      );
+      if (srcRes.rows[0]?.name) {
+        sourceSiteName = srcRes.rows[0].name;
+      }
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      data: {
+        uiCode: resolved.normalizedCode,
+        sourceSiteCode: resolved.sourceSiteCode,
+        sourceSiteName,
+        requestedVersionId: resolved.requestedVersionId,
+        targetVersion: {
+          id: resolved.targetVersion.id,
+          name: resolved.targetVersion.name,
+          family: resolved.targetVersion.family,
+          description: resolved.targetVersion.description,
+          immutable: Boolean(resolved.targetVersion.immutable),
+          revision: resolved.targetVersion.revision || null,
+          sourceVersionId: resolved.targetVersion.sourceVersionId || null
+        }
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 router16.get("/sites", async (_req, res, next) => {
   try {
@@ -11040,11 +11199,12 @@ router16.put("/sites/:id/ui-version", async (req, res, next) => {
       req.params.id,
       req.user?.id,
       req.user?.email,
-      parsed.data.rollback ? "ui_version_rollback" : "ui_version_updated",
+      parsed.data.rollback ? "ui_version_rollback" : parsed.data.uiCode ? "ui_version_cloned" : "ui_version_updated",
       {
         previousVersion: prev.ui_version,
         nextVersion: computed.nextUiVersion,
-        autoUpdateUi: computed.nextAutoUpdateUi
+        autoUpdateUi: computed.nextAutoUpdateUi,
+        ...computed.clonedFromCode ? { uiCode: computed.clonedFromCode } : {}
       }
     );
     res.setHeader("Cache-Control", "no-store");

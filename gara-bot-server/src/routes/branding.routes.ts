@@ -20,6 +20,7 @@ import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js
 import {
   UI_VERSION_REGISTRY,
   computeUiVersionUpdate,
+  parseAndResolveUiShareCode,
   resolveSiteUiVersion,
   validateRequestedUiVersion,
 } from '../utils/uiVersionRegistry.js';
@@ -94,8 +95,16 @@ async function logSiteActivity(
 const uiVersionUpdateSchema = z
   .object({
     uiVersion: z.string().trim().min(1).max(49).optional(),
+    uiCode: z.string().trim().min(2).max(80).optional(),
     autoUpdateUi: z.boolean().optional(),
     rollback: z.boolean().optional(),
+  })
+  .strict();
+
+const uiCloneResolveSchema = z
+  .object({
+    uiCode: z.string().trim().min(2).max(80),
+    targetSiteId: z.string().trim().min(1).max(40).optional(),
   })
   .strict();
 
@@ -104,6 +113,81 @@ router.use(authenticateJwt, requireAdmin);
 router.get('/ui-registry', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json({ ok: true, data: UI_VERSION_REGISTRY });
+});
+
+router.post('/ui-clone/resolve', async (req, res, next) => {
+  const parsed = uiCloneResolveSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_ui_code',
+      message: 'Mã giao diện không hợp lệ.',
+    });
+  }
+  try {
+    let targetSiteCode = 'partner';
+    let targetIsPrimary = false;
+    const targetSiteId = parsed.data.targetSiteId;
+    if (targetSiteId === 'vtauto') {
+      targetSiteCode = 'vtauto';
+      targetIsPrimary = true;
+    } else if (targetSiteId && /^[1-9]\d{0,17}$/.test(targetSiteId)) {
+      const targetRes = await query<{ brand_key: string; branding: Record<string, unknown> }>(
+        'SELECT brand_key, branding FROM white_label_sites WHERE id = $1 LIMIT 1',
+        [targetSiteId],
+      );
+      if (!targetRes.rows.length) {
+        return res.status(404).json({ ok: false, error: 'not_found', message: 'Không tìm thấy website đích.' });
+      }
+      targetIsPrimary = isPrimarySiteRow(targetRes.rows[0]);
+      targetSiteCode = targetIsPrimary ? 'vtauto' : targetRes.rows[0].brand_key;
+    }
+
+    const resolved = parseAndResolveUiShareCode(parsed.data.uiCode, targetSiteCode, targetIsPrimary);
+    if (!resolved.ok) {
+      return res.status(400).json({
+        ok: false,
+        error: resolved.error,
+        message: resolved.message,
+      });
+    }
+
+    let sourceSiteName = resolved.sourceSiteCode || 'Hệ thống';
+    if (resolved.sourceSiteCode === 'vtauto') {
+      const vtRes = await query<{ site_name?: string | null }>('SELECT site_name FROM website_settings WHERE id = 1 LIMIT 1');
+      sourceSiteName = (vtRes.rows[0]?.site_name || '').trim() || 'VT AUTO';
+    } else if (resolved.sourceSiteCode) {
+      const srcRes = await query<{ name: string }>(
+        'SELECT name FROM white_label_sites WHERE lower(brand_key) = $1 LIMIT 1',
+        [resolved.sourceSiteCode],
+      );
+      if (srcRes.rows[0]?.name) {
+        sourceSiteName = srcRes.rows[0].name;
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: {
+        uiCode: resolved.normalizedCode,
+        sourceSiteCode: resolved.sourceSiteCode,
+        sourceSiteName,
+        requestedVersionId: resolved.requestedVersionId,
+        targetVersion: {
+          id: resolved.targetVersion.id,
+          name: resolved.targetVersion.name,
+          family: resolved.targetVersion.family,
+          description: resolved.targetVersion.description,
+          immutable: Boolean(resolved.targetVersion.immutable),
+          revision: resolved.targetVersion.revision || null,
+          sourceVersionId: resolved.targetVersion.sourceVersionId || null,
+        },
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
 });
 
 router.get('/sites', async (_req, res, next) => {
@@ -179,11 +263,16 @@ router.put('/sites/:id/ui-version', async (req, res, next) => {
       req.params.id,
       req.user?.id,
       req.user?.email,
-      parsed.data.rollback ? 'ui_version_rollback' : 'ui_version_updated',
+      parsed.data.rollback
+        ? 'ui_version_rollback'
+        : parsed.data.uiCode
+          ? 'ui_version_cloned'
+          : 'ui_version_updated',
       {
         previousVersion: prev.ui_version,
         nextVersion: computed.nextUiVersion,
         autoUpdateUi: computed.nextAutoUpdateUi,
+        ...(computed.clonedFromCode ? { uiCode: computed.clonedFromCode } : {}),
       },
     );
 

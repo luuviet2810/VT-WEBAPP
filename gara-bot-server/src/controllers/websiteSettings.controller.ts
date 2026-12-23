@@ -8,6 +8,7 @@ import { aboutPageConfigSchema } from '../utils/aboutConfig.js';
 const uiVersionBodySchema = z
   .object({
     uiVersion: z.string().trim().min(1).max(49).optional(),
+    uiCode: z.string().trim().min(2).max(80).optional(),
     autoUpdateUi: z.boolean().optional(),
     rollback: z.boolean().optional(),
   })

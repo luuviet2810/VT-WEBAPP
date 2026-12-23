@@ -72,7 +72,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
   const s = useSiteSettings()
   const { search } = useLocation()
   const homeTo = withPublicPreviewSearch('/', search)
-  const { about, isPreview, siteAttributionToken } = branding
+  const { about, name, siteCode, isPreview, siteAttributionToken } = branding
   const [albumCategory, setAlbumCategory] = useState<'all' | AboutAlbumCategory>('all')
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const [openPolicyIds, setOpenPolicyIds] = useState<Record<string, boolean>>({})
@@ -114,7 +114,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
     () =>
       filteredAlbumPhotos.map((p, idx) => ({
         id: p.id,
-        vehicleId: 'vtauto-about',
+        vehicleId: `${siteCode || 'site'}-about`,
         url: p.url,
         thumbnail: p.url,
         sortOrder: idx,
@@ -186,7 +186,7 @@ export default function AboutPage({ onOpenCarRequest }: Props) {
                 <div className={hasHeroImage ? 'lg:col-span-7' : ''}>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E0E5EA] bg-[#F2F6F9] px-3 py-1 text-xs font-semibold text-[#13233B]">
                     <Sparkles className="h-3.5 w-3.5" />
-                    Về VT AUTO
+                    {about.menuLabel.trim() || `Về ${name}`}
                   </span>
                   <h1
                     id="about-hero-heading"

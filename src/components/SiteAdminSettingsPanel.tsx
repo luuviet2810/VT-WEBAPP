@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, CheckCircle2, Copy, Database, Globe2, Layers, Loader2, RotateCcw, Save, ShieldCheck } from 'lucide-react'
 import { apiPost, apiPut } from '../services/api.client'
-import { updateSiteUiVersion } from '../services/siteManagement.service'
 import {
+  resolveUiShareCode,
+  updateSiteUiVersion,
+  type ResolvedUiShareCodeInfo,
+} from '../services/siteManagement.service'
+import {
+  formatUiShareCode,
   getAvailableUiVersions,
   normalizeSiteCode,
   resolveSiteUiVersion,
@@ -34,7 +39,15 @@ export default function SiteAdminSettingsPanel({ site, isPrimaryVtAuto = false, 
   const [autoUpdateUi, setAutoUpdateUi] = useState(Boolean(site.auto_update_ui))
   const [savingUi, setSavingUi] = useState(false)
   const [uiNotice, setUiNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
-  const [copiedKey, setCopiedKey] = useState<'siteCode' | 'uiVersion' | null>(null)
+  const [copiedKey, setCopiedKey] = useState<'siteCode' | 'uiVersion' | 'shareCode' | null>(null)
+  const [cloneCodeInput, setCloneCodeInput] = useState('')
+  const [resolvingClone, setResolvingClone] = useState(false)
+  const [resolvedClone, setResolvedClone] = useState<ResolvedUiShareCodeInfo | null>(null)
+
+  const shareUiCode = useMemo(
+    () => formatUiShareCode(siteCode, resolvedCurrentUi.id, isPrimaryVtAuto),
+    [siteCode, resolvedCurrentUi.id, isPrimaryVtAuto],
+  )
 
   const [domainInput, setDomainInput] = useState(site.origin || '')
   const [status, setStatus] = useState<'draft' | 'disabled' | 'active'>(
@@ -49,6 +62,8 @@ export default function SiteAdminSettingsPanel({ site, isPrimaryVtAuto = false, 
     setSelectedUiVersion(resolvedCurrentUi.id)
     setAutoUpdateUi(Boolean(site.auto_update_ui))
     setUiNotice(null)
+    setCloneCodeInput('')
+    setResolvedClone(null)
   }, [site.id, resolvedCurrentUi.id, site.auto_update_ui])
 
   useEffect(() => {
@@ -58,13 +73,62 @@ export default function SiteAdminSettingsPanel({ site, isPrimaryVtAuto = false, 
     setVerifyMessage(null)
   }, [site.id, site.origin, site.status])
 
-  async function handleCopy(kind: 'siteCode' | 'uiVersion', value: string) {
+  async function handleCopy(kind: 'siteCode' | 'uiVersion' | 'shareCode', value: string) {
     try {
       await navigator.clipboard.writeText(value)
       setCopiedKey(kind)
       setTimeout(() => setCopiedKey((prev) => (prev === kind ? null : prev)), 1800)
     } catch {
       // ignore clipboard permission error
+    }
+  }
+
+  async function handleResolveCloneCode() {
+    const trimmed = cloneCodeInput.trim()
+    if (!trimmed) {
+      setUiNotice({ kind: 'error', text: 'Vui lòng nhập mã giao diện để áp dụng.' })
+      return
+    }
+    setResolvingClone(true)
+    setUiNotice(null)
+    setResolvedClone(null)
+    try {
+      const info = await resolveUiShareCode(trimmed, isPrimaryVtAuto ? 'vtauto' : String(site.id))
+      setResolvedClone(info)
+    } catch (err) {
+      setUiNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Mã giao diện không hợp lệ hoặc không khả dụng.',
+      })
+    } finally {
+      setResolvingClone(false)
+    }
+  }
+
+  async function handleConfirmApplyClone() {
+    if (!resolvedClone) return
+    setSavingUi(true)
+    setUiNotice(null)
+    try {
+      const updated = await updateSiteUiVersion(
+        site,
+        { uiCode: resolvedClone.uiCode },
+        isPrimaryVtAuto,
+      )
+      onSiteUpdated(updated)
+      setResolvedClone(null)
+      setCloneCodeInput('')
+      setUiNotice({
+        kind: 'success',
+        text: `Đã sao chép giao diện từ ${resolvedClone.sourceSiteName} (phiên bản ${updated.ui_version || resolvedClone.targetVersion.id}). Thông tin thương hiệu riêng được giữ nguyên.`,
+      })
+    } catch (err) {
+      setUiNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Không thể áp dụng mã giao diện.',
+      })
+    } finally {
+      setSavingUi(false)
     }
   }
 
@@ -284,6 +348,103 @@ export default function SiteAdminSettingsPanel({ site, isPrimaryVtAuto = false, 
               <span>{copiedKey === 'uiVersion' ? 'Đã chép' : 'Sao chép'}</span>
             </button>
           </div>
+        </div>
+
+        {/* Sao chép & Áp dụng giao diện bằng mã */}
+        <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-slate-500">Mã giao diện để sao chép sang site khác</div>
+              <div data-testid="ui-share-code" className="truncate font-mono text-xs font-bold text-slate-900">
+                {shareUiCode}
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="ui-copy-share-code-btn"
+              onClick={() => void handleCopy('shareCode', shareUiCode)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              {copiedKey === 'shareCode' ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+              <span>{copiedKey === 'shareCode' ? 'Đã chép mã' : 'Sao chép mã giao diện'}</span>
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor={`ui-clone-input-${site.id}`} className="block text-[11px] font-semibold text-slate-700">
+              Nhập mã giao diện từ website nguồn
+            </label>
+            <div className="flex gap-2">
+              <input
+                id={`ui-clone-input-${site.id}`}
+                data-testid="ui-clone-code-input"
+                type="text"
+                value={cloneCodeInput}
+                onChange={(e) => {
+                  setCloneCodeInput(e.target.value)
+                  if (resolvedClone) setResolvedClone(null)
+                }}
+                placeholder="Ví dụ: vtauto:vtauto-v2-r1"
+                disabled={savingUi || resolvingClone}
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-400 focus:outline-none disabled:opacity-60"
+              />
+              <button
+                type="button"
+                data-testid="ui-clone-check-btn"
+                disabled={savingUi || resolvingClone || !cloneCodeInput.trim()}
+                onClick={() => void handleResolveCloneCode()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-brand-600 bg-white px-3 py-1.5 text-xs font-bold text-brand-600 hover:bg-brand-50 disabled:opacity-50"
+              >
+                {resolvingClone ? <Loader2 size={13} className="animate-spin" /> : <Layers size={13} />}
+                <span>Áp dụng giao diện</span>
+              </button>
+            </div>
+          </div>
+
+          {resolvedClone && (
+            <div
+              data-testid="ui-clone-confirm-box"
+              className="sm:col-span-2 flex flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-slate-800"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-slate-900">
+                    Xác nhận sao chép giao diện sang {site.name}
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Website nguồn: <strong className="text-slate-900">{resolvedClone.sourceSiteName}</strong>
+                    {resolvedClone.sourceSiteCode ? ` (${resolvedClone.sourceSiteCode})` : ''} · Phiên bản:{' '}
+                    <strong className="font-mono text-slate-900">{resolvedClone.targetVersion.id}</strong> (
+                    {resolvedClone.targetVersion.name})
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Toàn bộ logo, tên thương hiệu, SĐT, địa chỉ, MXH, tên miền, analytics, Telegram và dữ liệu xe/ảnh R2 dùng chung được giữ nguyên; tự động cập nhật giao diện sẽ giữ ở trạng thái TẮT.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="ui-clone-cancel-btn"
+                    disabled={savingUi}
+                    onClick={() => setResolvedClone(null)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ui-clone-confirm-btn"
+                    disabled={savingUi}
+                    onClick={() => void handleConfirmApplyClone()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:opacity-90 disabled:opacity-50"
+                  >
+                    {savingUi ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                    <span>Xác nhận áp dụng</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Chọn & áp dụng phiên bản thủ công + Công tắc tự động cập nhật */}

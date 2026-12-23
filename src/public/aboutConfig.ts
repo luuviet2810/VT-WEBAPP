@@ -391,6 +391,28 @@ export function normalizeAboutConfig(
   }
 }
 
+export function buildPartnerDefaultAboutConfig(brandName: string): AboutPageConfig {
+  const name = brandName.trim() || 'Showroom'
+  return {
+    ...DEFAULT_VT_ABOUT_CONFIG,
+    enabled: true,
+    menuLabel: `Về ${name}`,
+    seoTitle: `Về ${name} — Xe cũ tại Hàn Quốc`,
+    seoDescription: `${name} chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hỗ trợ tư vấn chọn xe, kiểm tra xe, trả góp đến thủ tục sang tên.`,
+    heroTitle: `${name} – Đồng hành cùng bạn trên mọi hành trình.`,
+    heroBody: [
+      `${name} chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hướng đến cộng đồng người Việt Nam và khách hàng đang sinh sống, học tập và làm việc tại Hàn Quốc.`,
+      'Chúng tôi mong muốn giúp khách hàng lựa chọn được chiếc xe phù hợp với nhu cầu, ngân sách và điều kiện tài chính thông qua quy trình mua bán rõ ràng, thuận tiện và minh bạch.',
+      `Từ tư vấn lựa chọn xe, kiểm tra tình trạng xe, hỗ trợ trả góp đến hoàn thiện thủ tục sang tên, ${name} luôn hướng đến việc mang lại trải nghiệm mua xe thuận tiện nhất cho khách hàng.`,
+    ].join('\n\n'),
+    whyTitle: `Tại sao lựa chọn ${name}?`,
+    albumTitle: `Hình ảnh thực tế tại ${name}`,
+    officesEnabled: false,
+    officeExtras: [],
+    ctaSubtitle: `Xem các xe đang có sẵn tại bãi hoặc để lại nhu cầu để ${name} hỗ trợ tìm xe phù hợp cho bạn.`,
+  }
+}
+
 export function withPublicPreviewSearch(pathname: string, currentSearch: string): string {
   if (!currentSearch) return pathname
   const src = new URLSearchParams(currentSearch)

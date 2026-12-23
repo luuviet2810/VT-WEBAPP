@@ -61,7 +61,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
   const showAboutNav = !isV1 && isAboutPageActive(branding)
   const isOnInstallment = pathname === '/tinh-tra-gop'
   const isOnAbout = pathname === '/about'
-  const aboutLabel = about.menuLabel.trim() || 'Về VT AUTO'
+  const aboutLabel = about.menuLabel.trim() || `Về ${name}`
   const homeTo = withPublicPreviewSearch('/', search)
   const installmentTo = withPublicPreviewSearch('/tinh-tra-gop', search)
   const aboutTo = withPublicPreviewSearch('/about', search)

@@ -24,7 +24,7 @@ export default function InstallmentCalculatorPage({ onOpenCarRequest }: Props) {
   const branding = useBranding()
   const s = useSiteSettings()
   const active = isInstallmentPageActive(branding)
-  const { isPreview, siteAttributionToken } = branding
+  const { name, isPreview, siteAttributionToken } = branding
   const supportHref = s.phoneRaw
     ? `tel:${s.phoneRaw}`
     : s.messengerUrl || s.facebookUrl || s.kakaoUrl || s.zaloUrl || '#vt-footer'
@@ -348,7 +348,7 @@ export default function InstallmentCalculatorPage({ onOpenCarRequest }: Props) {
             </div>
 
             <p className="text-sm leading-relaxed text-[#697786]">
-              Khi có nhu cầu trả nợ trước hạn, quý khách vui lòng liên hệ VT AUTO. Chúng tôi sẽ hỗ trợ kiểm tra dư nợ, hướng dẫn thủ tục và cung cấp thông tin tài khoản thanh toán chính xác.
+              Khi có nhu cầu trả nợ trước hạn, quý khách vui lòng liên hệ {name}. Chúng tôi sẽ hỗ trợ kiểm tra dư nợ, hướng dẫn thủ tục và cung cấp thông tin tài khoản thanh toán chính xác.
             </p>
 
             <a

@@ -104,7 +104,7 @@ function PublicAppShell() {
     const defaultTitle = socialTitle || [name, tagline || slogan].filter(Boolean).join(' — ')
     const defaultDescription = socialDescription || slogan
     const effectiveTitle = isAboutSeo
-      ? about.seoTitle.trim() || [about.menuLabel.trim() || 'Về VT AUTO', name].filter(Boolean).join(' — ')
+      ? about.seoTitle.trim() || [about.menuLabel.trim() || `Về ${name}`, name].filter(Boolean).join(' — ')
       : isInstallmentSeo
         ? `Tính trả góp — ${name}`
         : defaultTitle

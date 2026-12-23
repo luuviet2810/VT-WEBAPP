@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
-import { normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
-import { DEFAULT_VT_ABOUT_CONFIG, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
+import { isVtAutoV2Template, normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
+import { buildPartnerDefaultAboutConfig, DEFAULT_VT_ABOUT_CONFIG, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
 import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
@@ -34,8 +34,17 @@ function brandingFromPayload(
   const phoneRaw = text(b.phoneRaw ?? b.phone_raw)
   const siteCode = normalizeSiteCode(opts.siteCode, false)
   const autoUpdateUi = Boolean(opts.autoUpdateUi)
+  const resolvedName = text(b.siteName) || siteNameFallback
+  const resolvedUiVersion = resolveSiteUiVersion(opts.rawUiVersion, siteCode, false, autoUpdateUi)
+  const rawAbout = b.aboutConfig ?? b.about_config
+  const resolvedAbout =
+    rawAbout && typeof rawAbout === 'object' && !Array.isArray(rawAbout)
+      ? normalizeAboutConfig(rawAbout, webUrl)
+      : isVtAutoV2Template(resolvedUiVersion)
+        ? buildPartnerDefaultAboutConfig(resolvedName)
+        : { ...DEFAULT_VT_ABOUT_CONFIG, enabled: false }
   return {
-    name: text(b.siteName) || siteNameFallback,
+    name: resolvedName,
     tagline: text(b.tagline),
     slogan: text(b.slogan),
     logoUrl: webUrl(b.logoUrl ?? b.logo_url),
@@ -44,9 +53,9 @@ function brandingFromPayload(
     primaryColor: /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text(b.primaryColor)) ? text(b.primaryColor) : '',
     theme: deriveThemeFromBranding(b),
     siteCode,
-    uiVersion: resolveSiteUiVersion(opts.rawUiVersion, siteCode, false, autoUpdateUi),
+    uiVersion: resolvedUiVersion,
     autoUpdateUi,
-    about: { ...DEFAULT_VT_ABOUT_CONFIG, enabled: false },
+    about: resolvedAbout,
     socialTitle: text(b.socialTitle),
     socialDescription: text(b.socialDescription),
     socialImageUrl: webUrl(b.socialImageUrl),
@@ -249,9 +258,9 @@ export function useBranding(): Branding {
 export function useSiteSettings(): SiteSettings { return useBranding().settings }
 
 export function isAboutPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion' | 'about'>): boolean {
-  return branding.siteCode === 'vtauto' && branding.uiVersion.id === 'vtauto-v2' && branding.about.enabled
+  return isVtAutoV2Template(branding.uiVersion) && branding.about.enabled
 }
 
 export function isInstallmentPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion'>): boolean {
-  return branding.siteCode === 'vtauto' && branding.uiVersion.id === 'vtauto-v2'
+  return isVtAutoV2Template(branding.uiVersion)
 }

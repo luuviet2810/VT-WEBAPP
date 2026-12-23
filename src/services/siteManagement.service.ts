@@ -474,9 +474,39 @@ export async function uploadSiteBannerToR2(
   return uploadBrandingAssetFileToR2(mode, siteId, preparedFile, 'banner', signal)
 }
 
+export interface ResolvedUiShareCodeInfo {
+  uiCode: string
+  sourceSiteCode: string | null
+  sourceSiteName: string
+  requestedVersionId: string
+  targetVersion: {
+    id: string
+    name: string
+    family: 'v1' | 'v2'
+    description: string
+    immutable: boolean
+    revision: string | null
+    sourceVersionId: string | null
+  }
+}
+
+export async function resolveUiShareCode(
+  uiCode: string,
+  targetSiteId?: string,
+): Promise<ResolvedUiShareCodeInfo> {
+  return apiPost<ResolvedUiShareCodeInfo>(
+    '/api/branding/ui-clone/resolve',
+    {
+      uiCode: uiCode.trim().toLowerCase(),
+      ...(targetSiteId ? { targetSiteId } : {}),
+    },
+    { timeoutMs: 15000 },
+  )
+}
+
 export async function updateSiteUiVersion(
   site: WhiteLabelSite,
-  payload: { uiVersion?: string; autoUpdateUi?: boolean; rollback?: boolean },
+  payload: { uiVersion?: string; uiCode?: string; autoUpdateUi?: boolean; rollback?: boolean },
   isPrimaryVtAuto = false,
 ): Promise<ManagedSiteSummary> {
   if (isPrimaryVtAuto || String(site.id) === 'vtauto') {

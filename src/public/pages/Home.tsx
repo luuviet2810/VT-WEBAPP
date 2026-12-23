@@ -10,6 +10,7 @@ import { PUBLIC_BANNER_ENABLED } from '../contactConfig'
 import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 import { trackPublicEvent } from '../analytics'
+import { isVtAutoV2Template } from '../uiVersionRegistry'
 
 type PriceSortOrder = 'default' | 'price_asc' | 'price_desc'
 
@@ -101,8 +102,8 @@ function VtAutoV2CardMeta({
 
 function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cover?: PublicVehicleImage; isV1: boolean }) {
   const [imgError, setImgError] = useState(false)
-  const { siteCode, uiVersion } = useBranding()
-  const isVtAutoV2 = siteCode === 'vtauto' && uiVersion.id === 'vtauto-v2'
+  const { uiVersion } = useBranding()
+  const isVtAutoV2 = isVtAutoV2Template(uiVersion)
   const cardStyle = useBuilderElementStyle('vehicle-card')
   const imageStyle = useBuilderElementStyle('vehicle-image')
   const nameStyle = useBuilderElementStyle('vehicle-name')
@@ -258,8 +259,8 @@ function UpcomingVehicleCard({
 }) {
   const [imgError, setImgError] = useState(false)
   const siteSettings = useSiteSettings()
-  const { siteCode, uiVersion, isPreview, siteAttributionToken } = useBranding()
-  const isVtAutoV2 = siteCode === 'vtauto' && uiVersion.id === 'vtauto-v2'
+  const { uiVersion, isPreview, siteAttributionToken } = useBranding()
+  const isVtAutoV2 = isVtAutoV2Template(uiVersion)
   const hideDuplicateContactPrice = isVtAutoV2 && !hasPublicSellPrice(v)
   const cardStyle = useBuilderElementStyle('vehicle-card')
   const imageStyle = useBuilderElementStyle('vehicle-image')

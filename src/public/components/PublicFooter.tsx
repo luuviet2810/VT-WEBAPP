@@ -6,6 +6,7 @@ import { useBranding, useSiteSettings } from '../SiteSettingsContext'
 import { useBuilderElementStyle, useDesignCustomText } from '../BuilderBridge'
 import { ContactPlatformIcon, type ContactPlatform } from './ContactIcons'
 import { contactEventForPlatform, trackPublicEvent } from '../analytics'
+import { isVtAutoV2Template } from '../uiVersionRegistry'
 
 const FOOTER_EXTRA_TABS_ENABLED = false
 const tabs = ['Thông tin liên hệ', 'Câu hỏi thường gặp', 'Quy định chung']
@@ -101,9 +102,9 @@ export function extractContactIdentifier(
 
 export default function PublicFooter() {
   const s = useSiteSettings()
-  const { name, tagline, slogan, theme, siteCode, uiVersion, isPreview, siteAttributionToken } = useBranding()
+  const { name, tagline, slogan, theme, uiVersion, isPreview, siteAttributionToken } = useBranding()
   const isV1 = uiVersion.family === 'v1'
-  const isVtAutoV2 = siteCode === 'vtauto' && uiVersion.id === 'vtauto-v2'
+  const isVtAutoV2 = isVtAutoV2Template(uiVersion)
   const subtitle = tagline || slogan
   const [active, setActive] = useState(0)
   const footerStyle = useBuilderElementStyle('footer')

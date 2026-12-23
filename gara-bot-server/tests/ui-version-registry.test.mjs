@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken'
 import {
   computeUiVersionUpdate,
   getAvailableUiVersions,
+  parseAndResolveUiShareCode,
   resolveSiteUiVersion,
   validateRequestedUiVersion,
 } from '../dist/utils/uiVersionRegistry.js'
@@ -91,6 +92,66 @@ import { config } from '../dist/config/index.js'
     assert.equal(autoOn.nextUiVersion, 'v2')
     assert.equal(autoOn.nextPreviousUiVersion, 'tauto-v1')
     assert.equal(autoOn.nextAutoUpdateUi, true)
+  }
+
+  // UI Share Code resolution & immutable clone (vtauto:vtauto-v2-r1 -> partner t_auto)
+  const resolvedCode = parseAndResolveUiShareCode('vtauto:vtauto-v2-r1', 't_auto', false)
+  assert.equal(resolvedCode.ok, true)
+  if (resolvedCode.ok) {
+    assert.equal(resolvedCode.targetVersion.id, 'vtauto-v2-r1')
+    assert.equal(resolvedCode.targetVersion.immutable, true)
+    assert.equal(resolvedCode.targetVersion.isCustom, true)
+  }
+
+  // Reject unsafe / XSS / unknown share codes
+  const badCode = parseAndResolveUiShareCode('<script>alert(1)</script>', 't_auto', false)
+  assert.equal(badCode.ok, false)
+  const unknownCode = parseAndResolveUiShareCode('vtauto:unknown-v9', 't_auto', false)
+  assert.equal(unknownCode.ok, false)
+
+  // Cloning vtauto-v2-r1 onto t_auto preserves previous version (tauto-v1), forces autoUpdateUi=false, and supports rollback
+  const cloneStep = computeUiVersionUpdate({
+    currentVersion: 'tauto-v1',
+    previousVersion: null,
+    currentAutoUpdate: true,
+    siteCode: 't_auto',
+    isPrimaryVtAuto: false,
+    input: { uiCode: 'vtauto:vtauto-v2-r1' },
+  })
+  assert.equal(cloneStep.ok, true)
+  if (cloneStep.ok) {
+    assert.equal(cloneStep.nextUiVersion, 'vtauto-v2-r1')
+    assert.equal(cloneStep.nextPreviousUiVersion, 'tauto-v1')
+    assert.equal(cloneStep.nextAutoUpdateUi, false)
+
+    // Auto-update ON later does not overwrite immutable custom clone
+    const autoOnClone = computeUiVersionUpdate({
+      currentVersion: cloneStep.nextUiVersion,
+      previousVersion: cloneStep.nextPreviousUiVersion,
+      currentAutoUpdate: false,
+      siteCode: 't_auto',
+      isPrimaryVtAuto: false,
+      input: { autoUpdateUi: true },
+    })
+    assert.equal(autoOnClone.ok, true)
+    if (autoOnClone.ok) {
+      assert.equal(autoOnClone.nextUiVersion, 'vtauto-v2-r1')
+    }
+
+    // Rollback restores tauto-v1
+    const rollbackClone = computeUiVersionUpdate({
+      currentVersion: cloneStep.nextUiVersion,
+      previousVersion: cloneStep.nextPreviousUiVersion,
+      currentAutoUpdate: false,
+      siteCode: 't_auto',
+      isPrimaryVtAuto: false,
+      input: { rollback: true },
+    })
+    assert.equal(rollbackClone.ok, true)
+    if (rollbackClone.ok) {
+      assert.equal(rollbackClone.nextUiVersion, 'tauto-v1')
+      assert.equal(rollbackClone.nextAutoUpdateUi, false)
+    }
   }
 }
 
