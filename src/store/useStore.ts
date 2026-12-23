@@ -21,6 +21,7 @@ import { generateTasks } from '../utils/taskRules'
 import { getAutoSyncPatch } from '../utils/ruleFieldMap'
 import { getThumbnailForUrl } from '../utils/thumbnailCache'
 import { getVehicleWorkflowStatus, WORKFLOW_STATUS_LABEL } from '../utils/vehicleWorkflow'
+import { isVehicleOptionsChecked } from '../utils/vehicleOptions'
 import { taskCreated, taskCompleted, vehicleAdded } from '../utils/notificationTemplates'
 import { todayISO, uid } from '../utils/format'
 import * as vehicleService from '../services/vehicle.service'
@@ -509,6 +510,10 @@ export const useStore = create<StoreState>()(
           console.error('\uD83D\uDD34 [STORE] Failed to sync vehicle documents:', err)
           set((s) => ({ vehicles: s.vehicles.map((v) => (v.id === id ? { ...v, documents: beforeDocs } : v)) }))
         }
+      }
+
+      if (vehiclePatch.options !== undefined) {
+        vehiclePatch.optionsChecked = isVehicleOptionsChecked({ options: vehiclePatch.options })
       }
 
       if (Object.keys(vehiclePatch).length > 0) {
@@ -1319,7 +1324,7 @@ export const useStore = create<StoreState>()(
         isComingSoon: Boolean(row.is_coming_soon),
         publicSortOrder: (row.public_sort_order as number) ?? null,
         options: (row.options as string[]) ?? undefined,
-        optionsChecked: (row.options_checked as boolean | null) ?? null,
+        optionsChecked: isVehicleOptionsChecked({ options: row.options as string[] | undefined }),
       }
       set((s) => {
         const idx = s.vehicles.findIndex((x) => x.id === v.id)

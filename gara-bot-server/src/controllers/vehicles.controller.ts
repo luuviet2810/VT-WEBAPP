@@ -17,7 +17,11 @@ export function fuelTypeFromDb(value: unknown): string | undefined {
   return aliases[value.trim().toLowerCase()] ?? value.trim();
 }
 
-export function mapVehicleRow(
+export function isOptionsChecked(options: unknown): boolean {
+  return Array.isArray(options) && options.length >= 5;
+}
+
+function mapVehicleRow(
   v: any,
   images: string[] = [],
   documents: string[] = [],
@@ -63,7 +67,7 @@ export function mapVehicleRow(
     is_coming_soon: v.is_coming_soon ?? false,
     publicSortOrder: v.public_sort_order ?? null,
     options: v.options ?? undefined,
-    optionsChecked: v.options_checked ?? null,
+    optionsChecked: isOptionsChecked(v.options),
   };
 }
 
@@ -376,8 +380,9 @@ export async function createVehicle(req: Request, res: Response) {
     const targetSell = sellPrice ?? sell_price ?? 0;
     const targetFuel = fuelType ?? fuel_type ?? null;
     const targetYard = yardPosition ?? yard_position ?? null;
-    const targetOptions = options ? JSON.stringify(options) : null;
-    const targetOptionsChecked = optionsChecked ?? false;
+    const optionList = Array.isArray(options) ? options : null;
+    const targetOptions = optionList ? JSON.stringify(optionList) : null;
+    const targetOptionsChecked = isOptionsChecked(optionList);
 
     const insertSql = `
       INSERT INTO vehicles (
@@ -531,8 +536,6 @@ export async function updateVehicle(req: Request, res: Response) {
       is_coming_soon: 'is_coming_soon',
       publicSortOrder: 'public_sort_order',
       public_sort_order: 'public_sort_order',
-      optionsChecked: 'options_checked',
-      options_checked: 'options_checked',
       imagesDeletedAt: 'images_deleted_at',
       images_deleted_at: 'images_deleted_at',
     };
@@ -553,8 +556,11 @@ export async function updateVehicle(req: Request, res: Response) {
     }
 
     if (patch.options !== undefined) {
-      values.push(patch.options ? JSON.stringify(patch.options) : null);
+      const optionList = Array.isArray(patch.options) ? patch.options : null;
+      values.push(optionList ? JSON.stringify(optionList) : null);
       fields.push(`options = $${values.length}`);
+      values.push(isOptionsChecked(optionList));
+      fields.push(`options_checked = $${values.length}`);
     }
 
     // Khi bật Public cho xe (mà không chỉ định isComingSoon = true), tự động thoát trạng thái Sắp về

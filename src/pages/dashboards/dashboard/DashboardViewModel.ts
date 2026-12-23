@@ -7,6 +7,7 @@ import type { Vehicle, Task, Position, Employee, AttendanceEntry, CheckSheet, Mo
 import { isActiveVehicleTask } from '../../../utils/taskSummary'
 import { getInputChecksheetMissingFields } from '../../../utils/inputChecksheetCompletion'
 import { getInputBatteryStatus } from '../../../utils/batteryStatus'
+import { isVehicleOptionsChecked } from '../../../utils/vehicleOptions'
 
 export interface KpiData {
   noInputCheck: number
@@ -102,7 +103,7 @@ export function useDashboardViewModel() {
       })
       .map((v) => v.id)
     const noInputCheck = noInputVehicleIds.length
-    const noOptionsVehicleIds = activeVehicles.filter((v) => v.optionsChecked !== true).map((v) => v.id)
+    const noOptionsVehicleIds = activeVehicles.filter((v) => !isVehicleOptionsChecked(v)).map((v) => v.id)
 
     const batteryCounts = { normal: 0, needs_charge: 0, unchecked: 0 }
     for (const vehicle of activeVehicles) {

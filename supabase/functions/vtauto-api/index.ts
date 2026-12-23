@@ -3268,6 +3268,9 @@ function fuelTypeFromDb(value) {
   };
   return aliases[value.trim().toLowerCase()] ?? value.trim();
 }
+function isOptionsChecked(options) {
+  return Array.isArray(options) && options.length >= 5;
+}
 function mapVehicleRow(v, images = [], documents = [], thumbnails = {}) {
   return {
     id: v.id,
@@ -3309,7 +3312,7 @@ function mapVehicleRow(v, images = [], documents = [], thumbnails = {}) {
     is_coming_soon: v.is_coming_soon ?? false,
     publicSortOrder: v.public_sort_order ?? null,
     options: v.options ?? void 0,
-    optionsChecked: v.options_checked ?? null
+    optionsChecked: isOptionsChecked(v.options)
   };
 }
 function isThumbnailKeyOrUrl(value) {
@@ -3578,8 +3581,9 @@ async function createVehicle(req, res) {
     const targetSell = sellPrice ?? sell_price ?? 0;
     const targetFuel = fuelType ?? fuel_type ?? null;
     const targetYard = yardPosition ?? yard_position ?? null;
-    const targetOptions = options ? JSON.stringify(options) : null;
-    const targetOptionsChecked = optionsChecked ?? false;
+    const optionList = Array.isArray(options) ? options : null;
+    const targetOptions = optionList ? JSON.stringify(optionList) : null;
+    const targetOptionsChecked = isOptionsChecked(optionList);
     const insertSql = `
       INSERT INTO vehicles (
         plate, model, brand, year, fuel_type, displacement, mileage, color,
@@ -3714,8 +3718,6 @@ async function updateVehicle(req, res) {
       is_coming_soon: "is_coming_soon",
       publicSortOrder: "public_sort_order",
       public_sort_order: "public_sort_order",
-      optionsChecked: "options_checked",
-      options_checked: "options_checked",
       imagesDeletedAt: "images_deleted_at",
       images_deleted_at: "images_deleted_at"
     };
@@ -3734,8 +3736,11 @@ async function updateVehicle(req, res) {
       }
     }
     if (patch.options !== void 0) {
-      values.push(patch.options ? JSON.stringify(patch.options) : null);
+      const optionList = Array.isArray(patch.options) ? patch.options : null;
+      values.push(optionList ? JSON.stringify(optionList) : null);
       fields.push(`options = $${values.length}`);
+      values.push(isOptionsChecked(optionList));
+      fields.push(`options_checked = $${values.length}`);
     }
     const explicitIsPublic = patch.isPublic ?? patch.is_public;
     const explicitComingSoon = patch.isComingSoon ?? patch.is_coming_soon;

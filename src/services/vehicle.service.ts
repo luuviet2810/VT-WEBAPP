@@ -2,6 +2,7 @@ import { apiGet, apiPost, apiPut, apiDelete } from './api.client'
 import { useAuthStore } from '../store/useAuthStore'
 import type { Vehicle } from '../types'
 import { toInputDateFormat } from '../utils/dateUtils'
+import { isVehicleOptionsChecked } from '../utils/vehicleOptions'
 
 // ====== HELPERS ======
 
@@ -56,7 +57,7 @@ function mapVehicleRow(
     isComingSoon: Boolean(v.is_coming_soon ?? v.isComingSoon ?? false),
     publicSortOrder: (v.public_sort_order as number) ?? (v.publicSortOrder as number) ?? null,
     options: (v.options as string[]) ?? undefined,
-    optionsChecked: (v.options_checked as boolean | null) ?? (v.optionsChecked as boolean | null) ?? null,
+    optionsChecked: isVehicleOptionsChecked({ options: v.options as string[] | undefined }),
   }
 }
 
