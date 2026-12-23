@@ -12,6 +12,7 @@ import { classifyStatus, statusLabel } from '../utils/statusClassification'
 import * as vehicleService from '../services/vehicle.service'
 import * as vehicleMediaService from '../services/vehicleMedia.service'
 import { formatDisplayDate, toInputDateFormat } from '../utils/dateUtils'
+import { compareVehiclesDefault } from '../utils/vehicleSort'
 
 const STATUS_LABEL: Record<VehicleStatus, string> = {
   available: 'Chưa bán',
@@ -386,7 +387,7 @@ export default function VehicleList() {
       .sort((a, b) => {
         if (filters.sortBy === 'price_asc') return (a.sellPrice ?? 0) - (b.sellPrice ?? 0)
         if (filters.sortBy === 'price_desc') return (b.sellPrice ?? 0) - (a.sellPrice ?? 0)
-        return a.plate.localeCompare(b.plate)
+        return compareVehiclesDefault(a, b)
       })
   }, [vehicles, filters])
 
