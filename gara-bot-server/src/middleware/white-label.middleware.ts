@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { query } from '../database/index.js';
+import { aboutPageConfigSchema } from '../utils/aboutConfig.js';
 import { config } from '../config/index.js';
 import { z } from 'zod';
 import jwt from 'jsonwebtoken';
@@ -110,9 +111,23 @@ const brandingFields = {
   siteName: text(120), tagline: text(250), slogan: text(250),
   logoUrl: webUrl, logoHeight: z.number().min(20).max(120).optional(), faviconUrl: webUrl,
   primaryColor: hexColor,
-  themePreset: z.enum(['default', 'neon-sport']).optional(),
+  themePreset: z.enum([
+    'default',
+    'neon-sport',
+    'classic-navy',
+    'royal-blue',
+    'ocean-teal',
+    'forest-green',
+    'burgundy',
+    'graphite',
+    'royal-purple',
+    'copper-brown',
+    'sport-red',
+    'midnight-gold',
+  ]).optional(),
   themeSecondaryColor: hexColor.optional(),
   themeAccentColor: hexColor.optional(),
+  themeSoftSurface: hexColor.optional(),
   themePageBackground: hexColor.optional(),
   themeFooterBackground: hexColor.optional(),
   themeTextColor: hexColor.optional(),
@@ -137,6 +152,7 @@ const brandingFields = {
   kakaoUrl: webUrl, zaloUrl: webUrl, tiktokUrl: webUrl, tiktokDisplay: text(120), facebookUrl: webUrl, messengerUrl: webUrl,
   bannerEnabled: z.boolean().optional(),
   bannerImages: z.array(bannerImageUrl).max(MAX_BANNER_IMAGES, 'Tối đa 10 ảnh banner trang chủ.').optional(),
+  aboutConfig: aboutPageConfigSchema.optional(),
 };
 export const brandingSchema = z.object(brandingFields).partial().strict();
 

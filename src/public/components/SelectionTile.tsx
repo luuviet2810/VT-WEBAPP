@@ -50,19 +50,19 @@ export default function SelectionTile({
       aria-expanded={expanded}
       disabled={disabled}
       onClick={onSelect}
-      className={`relative flex h-full min-h-[48px] w-full select-none flex-col items-center justify-center rounded-[14px] border-2 px-0.5 py-2 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] focus-visible:ring-offset-1 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 min-[360px]:px-1.5 sm:px-2.5 ${
+      className={`relative flex h-full min-h-[48px] w-full select-none flex-col items-center justify-center rounded-[14px] border-2 px-0.5 py-2 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] focus-visible:ring-offset-1 active:scale-[0.985] disabled:pointer-events-none disabled:opacity-45 min-[360px]:px-1.5 sm:px-2.5 ${
         isStack ? 'gap-1.5 py-2.5' : ''
       } ${
         isHighlighted
-          ? 'border-[#2684DF] bg-[#E8F2FF] text-[#1765BA]'
-          : 'border-[#E2E8F0] bg-white text-[#0F2744] active:bg-[#F5F9FF]'
+          ? 'border-[var(--public-accent,#2684DF)] bg-[var(--public-soft-surface,#E8F2FF)] text-[var(--public-primary,#1765BA)]'
+          : 'border-[var(--public-border,#E2E8F0)] bg-white text-[var(--public-primary,#0F2744)] active:bg-[var(--public-page-bg,#F5F9FF)]'
       } ${className}`}
     >
       {/* Dấu tick cố định ở góc trên phải — không chiếm bề ngang hay làm lệch chữ giữa ô */}
       {selected && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#2684DF] text-white"
+          className="pointer-events-none absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--public-accent,#2684DF)] text-[var(--public-on-accent,#ffffff)]"
         >
           <Check size={10} strokeWidth={3} />
         </span>
@@ -71,7 +71,7 @@ export default function SelectionTile({
       {isStack && icon && (
         <span
           className={`flex h-6 w-6 items-center justify-center ${
-            isHighlighted ? 'text-[#1765BA]' : 'text-[#3B5575]'
+            isHighlighted ? 'text-[var(--public-primary,#1765BA)]' : 'text-[var(--public-secondary-text,#3B5575)]'
           }`}
           aria-hidden="true"
         >
@@ -82,7 +82,7 @@ export default function SelectionTile({
       <span className="inline-flex max-w-full items-center justify-center gap-1 whitespace-normal text-[12.5px] font-semibold leading-snug tracking-[-0.01em] min-[360px]:text-[14px] min-[390px]:text-[15.5px] min-[412px]:text-[16px]">
         <span className="whitespace-normal">{label}</span>
         {badgeText && (
-          <span className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[#2684DF] px-1.5 text-[11px] font-bold text-white">
+          <span className="inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[var(--public-accent,#2684DF)] px-1.5 text-[11px] font-bold text-[var(--public-on-accent,#ffffff)]">
             {badgeText}
           </span>
         )}

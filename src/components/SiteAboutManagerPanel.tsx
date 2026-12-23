@@ -34,6 +34,8 @@ import {
 import {
   ABOUT_ALBUM_CATEGORY_LABELS,
   MAX_ABOUT_ALBUM_PHOTOS,
+  buildPartnerDefaultAboutConfig,
+  DEFAULT_VT_ABOUT_CONFIG,
   normalizeAboutConfig,
   type AboutAlbumCategory,
   type AboutAlbumPhoto,
@@ -41,13 +43,15 @@ import {
   type AboutWhyIcon,
 } from '../public/aboutConfig'
 import {
-  saveVtAutoAboutConfig,
+  saveSiteAboutConfig,
   uploadAboutPhotoToR2,
   type ManagedSiteSummary,
 } from '../services/siteManagement.service'
 
 interface Props {
+  mode: 'admin' | 'partner'
   site: ManagedSiteSummary
+  isPrimaryVtAuto?: boolean
   publicBaseUrl: string
   onDirtyChange?: (dirty: boolean) => void
   onAboutSaved?: (saved: AboutPageConfig) => void
@@ -196,8 +200,27 @@ function buildPublicAboutHref(baseUrl: string): string {
   }
 }
 
-export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChange, onAboutSaved }: Props) {
-  const [form, setForm] = useState<AboutPageConfig>(() => normalizeAboutConfig(site.about_config))
+function getInitialAboutForm(site: ManagedSiteSummary, isPrimaryVtAuto: boolean): AboutPageConfig {
+  const defaultTemplate = isPrimaryVtAuto
+    ? DEFAULT_VT_ABOUT_CONFIG
+    : buildPartnerDefaultAboutConfig(site.name || 'Showroom')
+  const raw =
+    site.about_config ??
+    (site.branding && typeof site.branding === 'object'
+      ? (site.branding as Record<string, unknown>).aboutConfig
+      : undefined)
+  return normalizeAboutConfig(raw, undefined, defaultTemplate)
+}
+
+export default function SiteAboutManagerPanel({
+  mode,
+  site,
+  isPrimaryVtAuto = false,
+  publicBaseUrl,
+  onDirtyChange,
+  onAboutSaved,
+}: Props) {
+  const [form, setForm] = useState<AboutPageConfig>(() => getInitialAboutForm(site, isPrimaryVtAuto))
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null)
@@ -220,11 +243,11 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
   )
 
   useEffect(() => {
-    setForm(normalizeAboutConfig(site.about_config))
+    setForm(getInitialAboutForm(site, isPrimaryVtAuto))
     setDirty(false)
     setToast(null)
     setError(null)
-  }, [site.id, site.about_config])
+  }, [site.id, site.about_config, site.branding, site.name, isPrimaryVtAuto])
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -257,7 +280,7 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
     setUploadingSlot(slotName)
     setError(null)
     try {
-      const url = await uploadAboutPhotoToR2('admin', String(site.id), file, controller.signal)
+      const url = await uploadAboutPhotoToR2(mode, String(site.id), file, controller.signal)
       if (!controller.signal.aborted) {
         onSuccess(url)
         setDirty(true)
@@ -290,7 +313,7 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
     try {
       const uploaded: AboutAlbumPhoto[] = []
       for (const file of batch) {
-        const url = await uploadAboutPhotoToR2('admin', String(site.id), file, controller.signal)
+        const url = await uploadAboutPhotoToR2(mode, String(site.id), file, controller.signal)
         uploaded.push({
           id: `alb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           url,
@@ -331,11 +354,11 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
     setError(null)
     setToast(null)
     try {
-      const saved = await saveVtAutoAboutConfig(form)
+      const saved = await saveSiteAboutConfig(mode, site, form, isPrimaryVtAuto)
       setForm(saved)
       setDirty(false)
       onAboutSaved?.(saved)
-      setToast('Đã lưu & cập nhật trang Giới thiệu VT AUTO.')
+      setToast(`Đã lưu & cập nhật trang Giới thiệu cho ${site.name}.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể lưu nội dung trang giới thiệu.')
     } finally {
@@ -356,7 +379,7 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold text-slate-900">Trang giới thiệu “Về VT AUTO” (/about)</h2>
+            <h2 className="text-sm font-bold text-slate-900">Trang giới thiệu “{form.menuLabel || `Về ${site.name}`}” (/about)</h2>
             {dirty && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                 Chưa lưu thay đổi
@@ -364,8 +387,8 @@ export default function SiteAboutManagerPanel({ site, publicBaseUrl, onDirtyChan
             )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Áp dụng riêng cho web chính <code className="font-mono font-semibold">vtauto</code> (phiên bản{' '}
-            <code className="font-mono font-semibold">vtauto-v2</code>). Không ảnh hưởng T-AUTO hay đối tác.
+            Lưu độc lập cho website <code className="font-mono font-semibold">{site.brand_key || site.id}</code> (phiên bản{' '}
+            <code className="font-mono font-semibold">{site.ui_version || 'vtauto-v2'}</code>). Không ảnh hưởng các website khác.
           </p>
         </div>
 

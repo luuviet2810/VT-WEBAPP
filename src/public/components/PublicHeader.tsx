@@ -328,7 +328,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                   <Link
                     to={installmentTo}
                     onClick={() => setMenuOpen(false)}
-                    className={`flex min-h-12 items-center ${isOnInstallment ? 'text-[#13233B]' : ''}`}
+                    className={`flex min-h-12 items-center ${isOnInstallment ? 'text-[var(--public-primary,#13233B)]' : ''}`}
                   >
                     Tính trả góp
                   </Link>
@@ -337,7 +337,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                   <Link
                     to={aboutTo}
                     onClick={() => setMenuOpen(false)}
-                    className={`flex min-h-12 items-center ${isOnAbout ? 'text-[#1765BA]' : ''}`}
+                    className={`flex min-h-12 items-center ${isOnAbout ? 'text-[var(--public-primary,#1765BA)]' : ''}`}
                   >
                     {aboutLabel}
                   </Link>

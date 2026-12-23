@@ -17,6 +17,7 @@ import { loadTelegramHubConfigFromEnv } from '../notifications/topicRouter.js';
 import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
 import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
+import { aboutPageConfigSchema } from '../utils/aboutConfig.js';
 import {
   UI_VERSION_REGISTRY,
   computeUiVersionUpdate,
@@ -278,6 +279,48 @@ router.put('/sites/:id/ui-version', async (req, res, next) => {
 
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ ok: true, data: updated.rows[0] });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.put('/sites/:id/about', async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: 'invalid_site_id', message: 'ID website không hợp lệ.' });
+  }
+  const parsed = aboutPageConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_about_config',
+      message: 'Dữ liệu trang Giới thiệu không hợp lệ.',
+      details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  try {
+    const updated = await query(
+      `UPDATE white_label_sites
+       SET branding = jsonb_set(COALESCE(branding, '{}'::jsonb), '{aboutConfig}', $1::jsonb, true),
+           updated_at = now()
+       WHERE id = $2
+       RETURNING *`,
+      [JSON.stringify(parsed.data), req.params.id],
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: 'not_found' });
+    }
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, 'about_updated', {
+      menuLabel: parsed.data.menuLabel,
+      enabled: parsed.data.enabled,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: {
+        aboutConfig: parsed.data,
+        site: updated.rows[0],
+      },
+    });
   } catch (err) {
     return next(err);
   }

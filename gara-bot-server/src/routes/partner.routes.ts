@@ -24,6 +24,7 @@ import { escapeTelegramHtml } from '../notifications/messageRenderer.js';
 import { buildSiteChangeEntries, maskTelegramValue } from '../utils/siteActivityLog.js';
 import { mergeConcurrentBranding } from '../utils/brandingMerge.js';
 import { querySiteAnalyticsReport } from '../controllers/analytics.controller.js';
+import { aboutPageConfigSchema } from '../utils/aboutConfig.js';
 
 const router = Router();
 
@@ -37,6 +38,7 @@ const ALLOWED_PARTNER_BRANDING_KEYS = [
   'themePreset',
   'themeSecondaryColor',
   'themeAccentColor',
+  'themeSoftSurface',
   'themePageBackground',
   'themeFooterBackground',
   'themeTextColor',
@@ -70,6 +72,7 @@ const ALLOWED_PARTNER_BRANDING_KEYS = [
   'tiktokDisplay',
   'bannerEnabled',
   'bannerImages',
+  'aboutConfig',
 ] as const;
 
 const MAX_BRANDING_BYTES = 2 * 1024 * 1024;
@@ -1019,6 +1022,46 @@ router.put('/sites/:siteId/branding', authenticateJwt, requirePartnerSiteAccess,
         message: 'Tên miền này đã được sử dụng cho một website khác.',
       });
     }
+    return next(err);
+  }
+});
+
+// Update About page configuration independently for the partner's assigned site
+router.put('/sites/:siteId/about', authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const parsed = aboutPageConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'invalid_about_config',
+      message: 'Dữ liệu trang Giới thiệu không hợp lệ.',
+      details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  try {
+    const updated = await query(
+      `UPDATE public.white_label_sites
+       SET branding = jsonb_set(COALESCE(branding, '{}'::jsonb), '{aboutConfig}', $1::jsonb, true),
+           updated_at = now()
+       WHERE id = $2
+       RETURNING ${PARTNER_SITE_COLUMNS}`,
+      [JSON.stringify(parsed.data), req.params.siteId],
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: 'not_found' });
+    }
+    await logActivity(req.params.siteId, req.user?.id, req.user?.email, 'about_updated', {
+      menuLabel: parsed.data.menuLabel,
+      enabled: parsed.data.enabled,
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      ok: true,
+      data: {
+        aboutConfig: parsed.data,
+        site: updated.rows[0],
+      },
+    });
+  } catch (err) {
     return next(err);
   }
 });

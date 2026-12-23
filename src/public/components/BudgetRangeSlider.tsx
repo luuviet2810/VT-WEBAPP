@@ -225,10 +225,10 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
   return (
     <div className="space-y-4">
       {/* Giá trị hiển thị lớn 24–26px */}
-      <div className="rounded-[14px] border border-[#E2E8F0] bg-white px-4 py-3 text-center">
+      <div className="rounded-[14px] border border-[var(--public-border,#E2E8F0)] bg-white px-4 py-3 text-center">
         <div
           data-testid="budget-readout"
-          className="text-[24px] font-bold tracking-tight text-[#0F2744] sm:text-[26px]"
+          className="text-[24px] font-bold tracking-tight text-[var(--public-primary,#0F2744)] sm:text-[26px]"
         >
           {formatBudgetRangeDisplay(minKrw, maxKrw)}
         </div>
@@ -250,7 +250,7 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
           <div className="h-2 w-full rounded-full bg-slate-200" />
           {/* Đoạn được chọn */}
           <div
-            className="absolute h-2 rounded-full bg-[#2684DF]"
+            className="absolute h-2 rounded-full bg-[var(--public-accent,#2684DF)]"
             style={{
               left: `${leftPercent}%`,
               width: `${Math.max(0, rightPercent - leftPercent)}%`,
@@ -294,13 +294,13 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
               left: `${leftPercent}%`,
               touchAction: 'none',
             }}
-            className={`absolute top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] ${
+            className={`absolute top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] ${
               minStepIdx >= totalSteps - 2 ? 'z-30' : 'z-20'
             }`}
           >
             <span
-              className={`h-6 w-6 rounded-full border-2 border-[#2684DF] bg-white shadow-md transition-transform ${
-                draggingHandle === 'min' ? 'scale-110 ring-4 ring-[#2684DF]/20' : ''
+              className={`h-6 w-6 rounded-full border-2 border-[var(--public-accent,#2684DF)] bg-white shadow-md transition-transform ${
+                draggingHandle === 'min' ? 'scale-110 ring-4 ring-[var(--public-accent,#2684DF)]/20' : ''
               }`}
             />
           </button>
@@ -325,11 +325,11 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
               left: `${rightPercent}%`,
               touchAction: 'none',
             }}
-            className="absolute top-1/2 z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
+            className="absolute top-1/2 z-20 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)]"
           >
             <span
-              className={`h-6 w-6 rounded-full border-2 border-[#2684DF] bg-white shadow-md transition-transform ${
-                draggingHandle === 'max' ? 'scale-110 ring-4 ring-[#2684DF]/20' : ''
+              className={`h-6 w-6 rounded-full border-2 border-[var(--public-accent,#2684DF)] bg-white shadow-md transition-transform ${
+                draggingHandle === 'max' ? 'scale-110 ring-4 ring-[var(--public-accent,#2684DF)]/20' : ''
               }`}
             />
           </button>
@@ -363,7 +363,7 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
             onFocus={() => setMinFocused(true)}
             onChange={(e) => handleManualInputChange('min', e.target.value)}
             onBlur={() => handleManualInputBlur('min')}
-            className="min-h-[48px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-[16px] font-semibold text-slate-900 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+            className="min-h-[48px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-[16px] font-semibold text-slate-900 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
           />
         </div>
         <div>
@@ -379,7 +379,7 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
             onFocus={() => setMaxFocused(true)}
             onChange={(e) => handleManualInputChange('max', e.target.value)}
             onBlur={() => handleManualInputBlur('max')}
-            className="min-h-[48px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-[16px] font-semibold text-slate-900 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+            className="min-h-[48px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-[16px] font-semibold text-slate-900 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
           />
         </div>
       </div>
@@ -405,10 +405,10 @@ export default function BudgetRangeSlider({ minKrw, maxKrw, onChange }: Props) {
                   setInputWarning(null)
                   onChange(preset.minKrw, preset.maxKrw)
                 }}
-                className={`min-h-[48px] rounded-[12px] border-2 px-1.5 py-2 text-center text-[14.5px] font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-[0.985] min-[390px]:text-[16px] ${
+                className={`min-h-[48px] rounded-[12px] border-2 px-1.5 py-2 text-center text-[14.5px] font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] active:scale-[0.985] min-[390px]:text-[16px] ${
                   isSelected
-                    ? 'border-[#2684DF] bg-[#E8F2FF] text-[#1765BA]'
-                    : 'border-[#E2E8F0] bg-white text-[#0F2744] active:bg-[#F5F9FF]'
+                    ? 'border-[var(--public-accent,#2684DF)] bg-[var(--public-soft-surface,#E8F2FF)] text-[var(--public-primary,#1765BA)]'
+                    : 'border-[var(--public-border,#E2E8F0)] bg-white text-[var(--public-primary,#0F2744)] active:bg-[var(--public-page-bg,#F5F9FF)]'
                 }`}
               >
                 {preset.label}

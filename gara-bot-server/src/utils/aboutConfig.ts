@@ -1,5 +1,20 @@
 import { z } from 'zod';
-import { isSafeBannerImageUrl } from '../middleware/white-label.middleware.js';
+
+const ABOUT_ASSET_PATH_RE =
+  /^\/api\/branding-assets\/(?:site-[1-9]\d{0,17}|draft)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
+
+function isSafeBannerImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (ABOUT_ASSET_PATH_RE.test(trimmed)) return true;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 export const MAX_ABOUT_ALBUM_PHOTOS = 20;
 

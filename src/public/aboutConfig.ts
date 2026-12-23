@@ -258,9 +258,10 @@ function safeMapUrl(val: unknown): string {
 export function normalizeAboutConfig(
   raw: unknown,
   resolveAsset?: (url: string) => string,
+  defaultTemplate: AboutPageConfig = DEFAULT_VT_ABOUT_CONFIG,
 ): AboutPageConfig {
   const src = asObj(raw)
-  const d = DEFAULT_VT_ABOUT_CONFIG
+  const d = defaultTemplate
 
   const whyItems = Array.isArray(src.whyItems)
     ? src.whyItems
@@ -407,8 +408,25 @@ export function buildPartnerDefaultAboutConfig(brandName: string): AboutPageConf
     ].join('\n\n'),
     whyTitle: `Tại sao lựa chọn ${name}?`,
     albumTitle: `Hình ảnh thực tế tại ${name}`,
-    officesEnabled: false,
-    officeExtras: [],
+    officesEnabled: true,
+    officeExtras: [
+      {
+        slotIndex: 0,
+        officeName: `${name} – Văn phòng 1`,
+        imageUrl: '',
+        hours: '',
+        mapUrl: '',
+        enabled: true,
+      },
+      {
+        slotIndex: 1,
+        officeName: `${name} – Văn phòng 2`,
+        imageUrl: '',
+        hours: '',
+        mapUrl: '',
+        enabled: true,
+      },
+    ],
     ctaSubtitle: `Xem các xe đang có sẵn tại bãi hoặc để lại nhu cầu để ${name} hỗ trợ tìm xe phù hợp cho bạn.`,
   }
 }

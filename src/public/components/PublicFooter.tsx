@@ -227,7 +227,7 @@ export default function PublicFooter() {
                       <p
                         data-testid="vtauto-v2-footer-slogan"
                         className={`whitespace-nowrap text-[12px] font-semibold leading-tight tracking-wide sm:text-[13px] ${
-                          contactStyle.color || footerStyle.color ? '' : 'text-[#13233B]'
+                          contactStyle.color || footerStyle.color ? '' : 'text-[var(--public-primary,#13233B)]'
                         }`}
                       >
                         {subtitle}
@@ -237,7 +237,7 @@ export default function PublicFooter() {
 
                   {displayLinks.length > 0 && (
                     <div className="flex flex-col items-center gap-1.5 md:gap-2">
-                      <h3 className="text-xs font-bold tracking-wide text-[#13233B] sm:text-sm">
+                      <h3 className="text-xs font-bold tracking-wide text-[var(--public-primary,#13233B)] sm:text-sm">
                         Liên hệ ngay:
                       </h3>
                       <div
@@ -258,7 +258,7 @@ export default function PublicFooter() {
                             title={l.ariaLabel}
                             className="inline-flex transition-opacity hover:opacity-85"
                           >
-                            <span className="public-theme-social-icon flex h-10 w-10 items-center justify-center rounded-full bg-[#13233B] text-white">
+                            <span className="public-theme-social-icon flex h-10 w-10 items-center justify-center rounded-full bg-[var(--public-primary,#13233B)] text-white">
                               <ContactPlatformIcon platform={l.key} size={18} />
                             </span>
                           </a>
@@ -273,7 +273,7 @@ export default function PublicFooter() {
                   <div
                     data-wb-id="footer-addresses"
                     style={addressStyle}
-                    className="flex flex-col items-center justify-center border-t border-[#E0E5EA] pt-2.5 md:border-l md:border-t-0 md:px-6 md:pt-0"
+                    className="flex flex-col items-center justify-center border-t border-[var(--public-border,#E0E5EA)] pt-2.5 md:border-l md:border-t-0 md:px-6 md:pt-0"
                   >
                     <div className="w-fit max-w-full space-y-1 text-center md:space-y-1.5 md:text-left">
                       <h3 className="flex items-center justify-center gap-2 text-sm font-bold md:justify-start">
@@ -283,7 +283,7 @@ export default function PublicFooter() {
                         <p
                           key={a}
                           className={`break-words text-xs leading-relaxed sm:text-sm ${
-                            addressStyle.color || footerStyle.color ? '' : 'text-[#697786]'
+                            addressStyle.color || footerStyle.color ? '' : 'text-[var(--public-secondary-text,#697786)]'
                           }`}
                         >
                           {a}

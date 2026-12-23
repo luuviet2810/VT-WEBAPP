@@ -306,7 +306,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
         rightMeta={
           <span
             data-testid="brands-selected-count"
-            className="text-[14px] font-semibold text-[#1765BA]"
+            className="text-[14px] font-semibold text-[var(--public-primary,#1765BA)]"
           >
             {value.brands.includes('any')
               ? 'Không quan trọng hãng'
@@ -358,7 +358,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
           {otherBrandExpanded && (
             <div
               data-testid="other-brands-panel"
-              className="animate-fade-in space-y-3 rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2 sm:p-3"
+              className="animate-fade-in space-y-3 rounded-[14px] border border-[var(--public-border,#DCE8F8)] bg-white/80 p-2 sm:p-3"
             >
               {/* Đúng 6 hãng bổ sung: grid 3 cột × 2 hàng */}
               <div data-testid="extra-brands-grid" className="grid grid-cols-3 gap-1.5 min-[360px]:gap-2">
@@ -377,11 +377,11 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
               <div>
                 <label
                   htmlFor="other-brand-input"
-                  className="block text-[15px] font-semibold text-[#0F2744]"
+                  className="block text-[15px] font-semibold text-[var(--public-primary,#0F2744)]"
                 >
                   Không có hãng bạn muốn?
                 </label>
-                <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+                <p className="mt-1 text-[13px] italic leading-snug text-[var(--public-secondary-text,#52657D)]">
                   Sai chính tả không sao đâu nha!
                 </p>
                 <input
@@ -393,7 +393,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                   placeholder="Nhập tên hãng xe..."
                   onChange={(e) => handleOtherBrandInputChange(e.target.value)}
                   onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-                  className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                  className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
                 />
               </div>
             </div>
@@ -405,7 +405,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
       <QuestionCard title="Bạn thích dòng xe nào?" titleId="q-models" testId="card-models">
         <div className="space-y-3">
           {selectedCatalogBrands.length === 0 ? (
-            <p className="text-[14px] leading-relaxed text-[#52657D]">
+            <p className="text-[14px] leading-relaxed text-[var(--public-secondary-text,#52657D)]">
               {hasManualBrandOnly
                 ? `Bạn đã nhập hãng "${value.otherBrand.trim()}". Bấm "Dòng xe khác" bên dưới để nhập dòng xe tương ứng hoặc chọn "Không quan trọng".`
                 : 'Chọn hãng xe ở trên để hiển thị gợi ý các dòng xe, hoặc bấm bên dưới nếu chưa xác định.'}
@@ -425,7 +425,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                     onChange={(e) => setModelSearch(e.target.value)}
                     onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
                     placeholder="Tìm nhanh dòng xe (ví dụ: K5, Avante, Cayenne)..."
-                    className="min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white pl-10 pr-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                    className="min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white pl-10 pr-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
                   />
                 </div>
               )}
@@ -452,7 +452,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
 
                   return (
                     <div key={brand.id} data-testid={`model-group-${brand.id}`}>
-                      <div className="mb-1.5 text-[13px] font-bold uppercase tracking-wide text-[#3B5575]">
+                      <div className="mb-1.5 text-[13px] font-bold uppercase tracking-wide text-[var(--public-secondary-text,#3B5575)]">
                         {BRAND_BY_ID[brand.id]?.label}
                       </div>
                       {filteredModels.length === 0 && filteredOtherModels.length === 0 ? (
@@ -512,7 +512,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                       {isBrandOtherExpanded && (
                         <div
                           data-testid={`other-models-panel-${brand.id}`}
-                          className="mt-2 animate-fade-in space-y-3 rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
+                          className="mt-2 animate-fade-in space-y-3 rounded-[14px] border border-[var(--public-border,#DCE8F8)] bg-white/80 p-2.5 sm:p-3"
                         >
                           {filteredOtherModels.length > 0 && (
                             <div className="grid grid-cols-3 auto-rows-fr gap-2">
@@ -534,11 +534,11 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                           <div>
                             <label
                               htmlFor={`other-model-input-${brand.id}`}
-                              className="block text-[15px] font-semibold text-[#0F2744]"
+                              className="block text-[15px] font-semibold text-[var(--public-primary,#0F2744)]"
                             >
                               Nhập dòng xe bạn mong muốn
                             </label>
-                            <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+                            <p className="mt-1 text-[13px] italic leading-snug text-[var(--public-secondary-text,#52657D)]">
                               Sai chính tả không sao đâu nha!
                             </p>
                             <input
@@ -550,7 +550,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                               placeholder="Ví dụ: Stargazer, Odyssey..."
                               onChange={(e) => handleOtherModelInputChange(e.target.value)}
                               onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-                              className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                              className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
                             />
                           </div>
                         </div>
@@ -590,15 +590,15 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
               {otherModelExpanded && (
                 <div
                   data-testid="other-models-panel"
-                  className="animate-fade-in rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
+                  className="animate-fade-in rounded-[14px] border border-[var(--public-border,#DCE8F8)] bg-white/80 p-2.5 sm:p-3"
                 >
                   <label
                     htmlFor="other-model-input"
-                    className="block text-[15px] font-semibold text-[#0F2744]"
+                    className="block text-[15px] font-semibold text-[var(--public-primary,#0F2744)]"
                   >
                     Nhập dòng xe bạn mong muốn
                   </label>
-                  <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+                  <p className="mt-1 text-[13px] italic leading-snug text-[var(--public-secondary-text,#52657D)]">
                     Sai chính tả không sao đâu nha!
                   </p>
                   <input
@@ -610,7 +610,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                     placeholder="Ví dụ: Stargazer, Odyssey..."
                     onChange={(e) => handleOtherModelInputChange(e.target.value)}
                     onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-                    className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                    className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
                   />
                 </div>
               )}
@@ -673,8 +673,8 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
         </div>
 
         {value.paymentMethod === 'downpayment_installment' && (
-          <div className="mt-2.5 space-y-2 rounded-[14px] border border-[#DCE8F8] bg-white p-3">
-            <label htmlFor="downpayment-input" className="block text-[15px] font-semibold text-[#0F2744]">
+          <div className="mt-2.5 space-y-2 rounded-[14px] border border-[var(--public-border,#DCE8F8)] bg-white p-3">
+            <label htmlFor="downpayment-input" className="block text-[15px] font-semibold text-[var(--public-primary,#0F2744)]">
               Số tiền dự kiến trả trước (không bắt buộc)
             </label>
             <div className="relative">
@@ -687,7 +687,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
                 placeholder="Ví dụ: 3.000.000"
                 onChange={(e) => handleDownPaymentChange(e.target.value)}
                 onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-                className="min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white pl-3.5 pr-12 text-[16px] font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+                className="min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white pl-3.5 pr-12 text-[16px] font-semibold text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
               />
               <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[15px] font-semibold text-slate-500">
                 ₩
@@ -732,7 +732,7 @@ export default function CarRequestStep1({ value, onChange, onInputFocusIntoView 
           onChange={(e) => onChange({ ...value, otherNotes: e.target.value })}
           onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
           placeholder="Ví dụ: xe màu trắng, đời 2015 trở lên, ít km, có camera lùi..."
-          className="w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 py-3 text-[16px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+          className="w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 py-3 text-[16px] leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
         />
       </QuestionCard>
     </div>

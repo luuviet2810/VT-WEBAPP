@@ -570,7 +570,7 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     <>
     <div id="top" />
     <PublicHeader searchInput={searchInput} onSearchChange={setSearchInput} onOpenCarRequest={onOpenCarRequest} />
-    <main className="public-theme-main bg-[#f5f7f9]">
+    <main className="public-theme-main bg-[var(--public-page-bg,#f5f7f9)]">
       {/* BANNER — ẩn hoàn toàn không để lại khoảng trống nếu tắt hoặc chưa có ảnh */}
       {visibleBannerImages.length > 0 && (
         <div className={isV1 ? 'mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-5' : 'mx-auto max-w-7xl px-3 pt-2.5 sm:px-6 sm:pt-4'}>

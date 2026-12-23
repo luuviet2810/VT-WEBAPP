@@ -39,7 +39,7 @@ function brandingFromPayload(
   const rawAbout = b.aboutConfig ?? b.about_config
   const resolvedAbout =
     rawAbout && typeof rawAbout === 'object' && !Array.isArray(rawAbout)
-      ? normalizeAboutConfig(rawAbout, webUrl)
+      ? normalizeAboutConfig(rawAbout, webUrl, buildPartnerDefaultAboutConfig(resolvedName))
       : isVtAutoV2Template(resolvedUiVersion)
         ? buildPartnerDefaultAboutConfig(resolvedName)
         : { ...DEFAULT_VT_ABOUT_CONFIG, enabled: false }

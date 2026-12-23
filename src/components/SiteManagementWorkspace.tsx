@@ -22,7 +22,9 @@ import { WebsiteManagersSection, type WhiteLabelSite } from './WhiteLabelSitesEd
 import SiteAdminSettingsPanel from './SiteAdminSettingsPanel'
 import SiteBannerManagerSection from './SiteBannerManagerSection'
 import SiteAboutManagerPanel from './SiteAboutManagerPanel'
+import SiteThemePalettePanel from './SiteThemePalettePanel'
 import WebsiteAnalyticsPanel from './WebsiteAnalyticsPanel'
+import { isVtAutoV2Template, normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegistry'
 import {
   saveSiteBrandingFields,
   uploadSiteLogoToR2,
@@ -163,6 +165,7 @@ export default function SiteManagementWorkspace({
   const [socialDirty, setSocialDirty] = useState(false)
   const [bannerDirty, setBannerDirty] = useState(false)
   const [aboutDirty, setAboutDirty] = useState(false)
+  const [paletteDirty, setPaletteDirty] = useState(false)
 
   const logoInputRef = useRef<HTMLInputElement>(null)
   const socialImageInputRef = useRef<HTMLInputElement>(null)
@@ -171,8 +174,15 @@ export default function SiteManagementWorkspace({
   const uploadAbortRef = useRef<AbortController | null>(null)
   const socialUploadAbortRef = useRef<AbortController | null>(null)
 
+  const resolvedSiteCode = normalizeSiteCode(site.brand_key, isPrimaryVtAuto)
+  const resolvedSiteUi = resolveSiteUiVersion(
+    site.ui_version,
+    resolvedSiteCode,
+    isPrimaryVtAuto,
+    Boolean(site.auto_update_ui),
+  )
   const showAdminSettingsTab = mode === 'admin'
-  const showAboutTab = mode === 'admin' && isPrimaryVtAuto
+  const showAboutTab = isVtAutoV2Template(resolvedSiteUi)
 
   useEffect(() => {
     activeSiteIdRef.current = String(site.id)
@@ -190,6 +200,7 @@ export default function SiteManagementWorkspace({
     setSocialDirty(false)
     setBannerDirty(false)
     setAboutDirty(false)
+    setPaletteDirty(false)
     setIdentityToast(null)
     setIdentityError(null)
     setContactToast(null)
@@ -215,8 +226,8 @@ export default function SiteManagementWorkspace({
   }, [])
 
   useEffect(() => {
-    onDirtyChange?.(identityDirty || contactDirty || socialDirty || bannerDirty || aboutDirty)
-  }, [identityDirty, contactDirty, socialDirty, bannerDirty, aboutDirty, onDirtyChange])
+    onDirtyChange?.(identityDirty || contactDirty || socialDirty || bannerDirty || aboutDirty || paletteDirty)
+  }, [identityDirty, contactDirty, socialDirty, bannerDirty, aboutDirty, paletteDirty, onDirtyChange])
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -801,6 +812,17 @@ export default function SiteManagementWorkspace({
               </div>
             </form>
 
+            {!isPrimaryVtAuto && (
+              <SiteThemePalettePanel
+                key={`palette-${site.id}`}
+                mode={mode}
+                site={site}
+                isPrimaryVtAuto={isPrimaryVtAuto}
+                onSiteUpdated={(updated) => onSiteUpdated?.(updated)}
+                onDirtyChange={setPaletteDirty}
+              />
+            )}
+
             <SiteBannerManagerSection
               key={`banner-${site.id}`}
               mode={mode}
@@ -927,11 +949,19 @@ export default function SiteManagementWorkspace({
         {section === 'about' && showAboutTab && (
           <SiteAboutManagerPanel
             key={`about-${site.id}`}
+            mode={mode}
             site={site as ManagedSiteSummary}
+            isPrimaryVtAuto={isPrimaryVtAuto}
             publicBaseUrl={openWebsiteHref}
             onDirtyChange={setAboutDirty}
             onAboutSaved={(nextAbout) => {
-              onSiteUpdated?.({ ...(site as ManagedSiteSummary), about_config: nextAbout } as WhiteLabelSite)
+              onSiteUpdated?.({
+                ...(site as ManagedSiteSummary),
+                about_config: nextAbout,
+                branding: isPrimaryVtAuto
+                  ? site.branding
+                  : { ...(site.branding || {}), aboutConfig: nextAbout },
+              } as WhiteLabelSite)
             }}
           />
         )}

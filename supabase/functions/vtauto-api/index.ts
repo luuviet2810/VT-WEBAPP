@@ -6355,12 +6355,136 @@ import { Router as Router12 } from "npm:express@4.21.2";
 // gara-bot-server/src/controllers/websiteSettings.controller.ts
 import { z as z5 } from "npm:zod@4.6.7";
 
-// gara-bot-server/src/middleware/white-label.middleware.ts
+// gara-bot-server/src/utils/aboutConfig.ts
 import { z as z3 } from "npm:zod@4.6.7";
+var ABOUT_ASSET_PATH_RE = /^\/api\/branding-assets\/(?:site-[1-9]\d{0,17}|draft)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
+function isSafeBannerImageUrl(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048) return false;
+  if (ABOUT_ASSET_PATH_RE.test(trimmed)) return true;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+var MAX_ABOUT_ALBUM_PHOTOS = 20;
+var safeText = (max) => z3.string().max(max).refine((v) => !/<\s*script\b|javascript:/i.test(v), {
+  message: "N\u1ED9i dung kh\xF4ng \u0111\u01B0\u1EE3c ch\u1EE9a m\xE3 th\u1EF1c thi kh\xF4ng an to\xE0n."
+});
+var safeImageField = z3.string().max(2048).refine((v) => v.trim() === "" || isSafeBannerImageUrl(v.trim()), {
+  message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7."
+});
+var safeWebLinkField = z3.string().max(2048).refine((v) => {
+  const trimmed = v.trim();
+  if (!trimmed) return true;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, { message: "Li\xEAn k\u1EBFt URL kh\xF4ng h\u1EE3p l\u1EC7." });
+var aboutPageConfigSchema = z3.object({
+  enabled: z3.boolean(),
+  menuLabel: safeText(60),
+  seoTitle: safeText(160),
+  seoDescription: safeText(400),
+  seoImageUrl: safeImageField,
+  heroEnabled: z3.boolean(),
+  heroTitle: safeText(180),
+  heroBody: safeText(4e3),
+  heroImageUrl: safeImageField,
+  whyEnabled: z3.boolean(),
+  whyTitle: safeText(120),
+  whyItems: z3.array(
+    z3.object({
+      id: safeText(64),
+      icon: z3.enum(["car", "shield-check", "wallet", "file-check", "search", "headphones"]),
+      title: safeText(120),
+      description: safeText(400),
+      enabled: z3.boolean()
+    }).strict()
+  ).max(12),
+  albumEnabled: z3.boolean(),
+  albumTitle: safeText(120),
+  albumPhotos: z3.array(
+    z3.object({
+      id: safeText(64),
+      url: z3.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl, { message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh album kh\xF4ng h\u1EE3p l\u1EC7." }),
+      caption: safeText(200),
+      category: z3.enum(["office", "lot", "inspection", "handover"])
+    }).strict()
+  ).max(MAX_ABOUT_ALBUM_PHOTOS),
+  processEnabled: z3.boolean(),
+  processTitle: safeText(120),
+  processSteps: z3.array(
+    z3.object({
+      id: safeText(64),
+      title: safeText(120),
+      description: safeText(400)
+    }).strict()
+  ).max(10),
+  officesEnabled: z3.boolean(),
+  officesTitle: safeText(120),
+  officeExtras: z3.array(
+    z3.object({
+      slotIndex: z3.number().int().min(0).max(5),
+      officeName: safeText(120),
+      imageUrl: safeImageField,
+      hours: safeText(120),
+      mapUrl: safeWebLinkField,
+      enabled: z3.boolean()
+    }).strict()
+  ).max(6),
+  policiesEnabled: z3.boolean(),
+  policiesTitle: safeText(120),
+  policies: z3.array(
+    z3.object({
+      id: safeText(64),
+      title: safeText(160),
+      content: safeText(3e3),
+      enabled: z3.boolean()
+    }).strict()
+  ).max(12),
+  ctaEnabled: z3.boolean(),
+  ctaTitle: safeText(180),
+  ctaSubtitle: safeText(400)
+}).strict();
+function sanitizePublicAboutConfig(raw2) {
+  if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) {
+    return {};
+  }
+  const src = raw2;
+  if (src.enabled === false) {
+    return { enabled: false, menuLabel: typeof src.menuLabel === "string" ? src.menuLabel : "V\u1EC1 VT AUTO" };
+  }
+  const parsed = aboutPageConfigSchema.safeParse(src);
+  if (!parsed.success) {
+    return {};
+  }
+  const c = parsed.data;
+  return {
+    ...c,
+    heroImageUrl: c.heroEnabled ? c.heroImageUrl : "",
+    heroBody: c.heroEnabled ? c.heroBody : "",
+    whyItems: c.whyEnabled ? c.whyItems.filter((item) => item.enabled) : [],
+    albumPhotos: c.albumEnabled ? c.albumPhotos : [],
+    processSteps: c.processEnabled ? c.processSteps : [],
+    officeExtras: c.officesEnabled ? c.officeExtras.filter((item) => item.enabled) : [],
+    // Only expose policies explicitly enabled AND having real Admin-authored content
+    policies: c.policiesEnabled ? c.policies.filter((item) => item.enabled && item.content.trim().length > 0) : []
+  };
+}
+
+// gara-bot-server/src/middleware/white-label.middleware.ts
+import { z as z4 } from "npm:zod@4.6.7";
 import jwt3 from "npm:jsonwebtoken@9.0.2";
 var MAX_BANNER_IMAGES = 10;
 var BANNER_ASSET_PATH_RE = /^\/api\/branding-assets\/(?:site-[1-9]\d{0,17}|draft)\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|webp)$/;
-function isSafeBannerImageUrl(value) {
+function isSafeBannerImageUrl2(value) {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 2048) return false;
@@ -6372,8 +6496,8 @@ function isSafeBannerImageUrl(value) {
     return false;
   }
 }
-var text = (max) => z3.string().max(max);
-var webUrl = z3.string().max(2048).refine((value) => {
+var text = (max) => z4.string().max(max);
+var webUrl = z4.string().max(2048).refine((value) => {
   if (!value) return true;
   try {
     const url = new URL(value);
@@ -6382,11 +6506,11 @@ var webUrl = z3.string().max(2048).refine((value) => {
     return false;
   }
 });
-var bannerImageUrl = z3.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl, {
+var bannerImageUrl = z4.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl2, {
   message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh banner kh\xF4ng h\u1EE3p l\u1EC7."
 });
-var hexColor = z3.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
-var elementIdEnum = z3.enum([
+var hexColor = z4.string().regex(/^(?:#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|)$/);
+var elementIdEnum = z4.enum([
   "page",
   "header",
   "logo",
@@ -6407,50 +6531,50 @@ var elementIdEnum = z3.enum([
   "footer-social",
   "footer-copyright"
 ]);
-var safeCssProp = z3.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
-var elementStyleSchema = z3.object({
+var safeCssProp = z4.string().max(120).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v));
+var elementStyleSchema = z4.object({
   fontFamily: safeCssProp.optional(),
   fontSize: safeCssProp.optional(),
   fontWeight: safeCssProp.optional(),
   color: hexColor.optional(),
-  textAlign: z3.enum(["left", "center", "right"]).optional(),
+  textAlign: z4.enum(["left", "center", "right"]).optional(),
   lineHeight: safeCssProp.optional(),
   letterSpacing: safeCssProp.optional(),
-  textTransform: z3.enum(["none", "uppercase", "capitalize"]).optional(),
+  textTransform: z4.enum(["none", "uppercase", "capitalize"]).optional(),
   backgroundColor: hexColor.optional(),
-  backgroundGradient: z3.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
+  backgroundGradient: z4.string().max(300).refine((v) => !/[<>;{}]|javascript:|expression\(/i.test(v)).optional(),
   backgroundImage: webUrl.optional(),
   borderColor: hexColor.optional(),
   borderWidth: safeCssProp.optional(),
-  borderStyle: z3.enum(["solid", "dashed", "none"]).optional(),
+  borderStyle: z4.enum(["solid", "dashed", "none"]).optional(),
   borderRadius: safeCssProp.optional(),
   boxShadow: safeCssProp.optional(),
-  opacity: z3.number().min(0).max(100).optional(),
+  opacity: z4.number().min(0).max(100).optional(),
   width: safeCssProp.optional(),
   height: safeCssProp.optional(),
   padding: safeCssProp.optional(),
   margin: safeCssProp.optional(),
   gap: safeCssProp.optional(),
-  justifyContent: z3.enum(["flex-start", "center", "flex-end", "space-between"]).optional(),
-  alignItems: z3.enum(["flex-start", "center", "flex-end"]).optional(),
-  objectFit: z3.enum(["cover", "contain", "fill"]).optional(),
-  objectPosition: z3.enum(["center", "top", "bottom", "left", "right"]).optional(),
-  iconSize: z3.number().min(12).max(48).optional(),
-  hidden: z3.boolean().optional()
+  justifyContent: z4.enum(["flex-start", "center", "flex-end", "space-between"]).optional(),
+  alignItems: z4.enum(["flex-start", "center", "flex-end"]).optional(),
+  objectFit: z4.enum(["cover", "contain", "fill"]).optional(),
+  objectPosition: z4.enum(["center", "top", "bottom", "left", "right"]).optional(),
+  iconSize: z4.number().min(12).max(48).optional(),
+  hidden: z4.boolean().optional()
 }).strict();
-var elementStyleMapSchema = z3.partialRecord(elementIdEnum, elementStyleSchema);
-var designConfigSchema = z3.object({
-  version: z3.literal(1),
-  layout: z3.object({
-    sectionOrder: z3.array(z3.enum(["search-filter", "vehicle-listing"])).max(2),
-    footerColumnOrder: z3.array(z3.enum(["brand-contact", "addresses", "social"])).max(3),
-    headerAlignment: z3.enum(["spread", "center", "left"]),
+var elementStyleMapSchema = z4.partialRecord(elementIdEnum, elementStyleSchema);
+var designConfigSchema = z4.object({
+  version: z4.literal(1),
+  layout: z4.object({
+    sectionOrder: z4.array(z4.enum(["search-filter", "vehicle-listing"])).max(2),
+    footerColumnOrder: z4.array(z4.enum(["brand-contact", "addresses", "social"])).max(3),
+    headerAlignment: z4.enum(["spread", "center", "left"]),
     elements: elementStyleMapSchema,
-    responsive: z3.object({
+    responsive: z4.object({
       tablet: elementStyleMapSchema.optional(),
       mobile: elementStyleMapSchema.optional()
     }).strict(),
-    customText: z3.object({
+    customText: z4.object({
       listingHeading: text(120).optional(),
       footerAddressHeading: text(120).optional(),
       footerSocialHeading: text(120).optional(),
@@ -6463,29 +6587,43 @@ var brandingFields = {
   tagline: text(250),
   slogan: text(250),
   logoUrl: webUrl,
-  logoHeight: z3.number().min(20).max(120).optional(),
+  logoHeight: z4.number().min(20).max(120).optional(),
   faviconUrl: webUrl,
   primaryColor: hexColor,
-  themePreset: z3.enum(["default", "neon-sport"]).optional(),
+  themePreset: z4.enum([
+    "default",
+    "neon-sport",
+    "classic-navy",
+    "royal-blue",
+    "ocean-teal",
+    "forest-green",
+    "burgundy",
+    "graphite",
+    "royal-purple",
+    "copper-brown",
+    "sport-red",
+    "midnight-gold"
+  ]).optional(),
   themeSecondaryColor: hexColor.optional(),
   themeAccentColor: hexColor.optional(),
+  themeSoftSurface: hexColor.optional(),
   themePageBackground: hexColor.optional(),
   themeFooterBackground: hexColor.optional(),
   themeTextColor: hexColor.optional(),
-  themeGradient: z3.string().max(300).optional(),
+  themeGradient: z4.string().max(300).optional(),
   bgDesktopUrl: webUrl.optional(),
   bgMobileUrl: webUrl.optional(),
   bgHeaderUrl: webUrl.optional(),
   bgFooterUrl: webUrl.optional(),
-  bgOpacity: z3.number().min(0).max(100).optional(),
-  bgSize: z3.enum(["cover", "contain", "auto"]).optional(),
-  bgPosition: z3.enum(["center", "top", "bottom", "left", "right"]).optional(),
+  bgOpacity: z4.number().min(0).max(100).optional(),
+  bgSize: z4.enum(["cover", "contain", "auto"]).optional(),
+  bgPosition: z4.enum(["center", "top", "bottom", "left", "right"]).optional(),
   bgOverlayColor: hexColor.optional(),
-  bgOverlayOpacity: z3.number().min(0).max(95).optional(),
-  bgBlur: z3.number().min(0).max(16).optional(),
-  bgAttachment: z3.enum(["scroll", "fixed"]).optional(),
-  bgHeaderOpacity: z3.number().min(0).max(100).optional(),
-  bgFooterOpacity: z3.number().min(0).max(100).optional(),
+  bgOverlayOpacity: z4.number().min(0).max(95).optional(),
+  bgBlur: z4.number().min(0).max(16).optional(),
+  bgAttachment: z4.enum(["scroll", "fixed"]).optional(),
+  bgHeaderOpacity: z4.number().min(0).max(100).optional(),
+  bgFooterOpacity: z4.number().min(0).max(100).optional(),
   designConfig: designConfigSchema.optional(),
   socialTitle: text(200),
   socialDescription: text(500),
@@ -6493,22 +6631,23 @@ var brandingFields = {
   address1: text(300),
   address2: text(300),
   phoneDisplay: text(80),
-  phoneRaw: z3.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
+  phoneRaw: z4.string().max(40).regex(/^(?:\+?[0-9 ()-]+|)$/),
   kakaoUrl: webUrl,
   zaloUrl: webUrl,
   tiktokUrl: webUrl,
   tiktokDisplay: text(120),
   facebookUrl: webUrl,
   messengerUrl: webUrl,
-  bannerEnabled: z3.boolean().optional(),
-  bannerImages: z3.array(bannerImageUrl).max(MAX_BANNER_IMAGES, "T\u1ED1i \u0111a 10 \u1EA3nh banner trang ch\u1EE7.").optional()
+  bannerEnabled: z4.boolean().optional(),
+  bannerImages: z4.array(bannerImageUrl).max(MAX_BANNER_IMAGES, "T\u1ED1i \u0111a 10 \u1EA3nh banner trang ch\u1EE7.").optional(),
+  aboutConfig: aboutPageConfigSchema.optional()
 };
-var brandingSchema = z3.object(brandingFields).partial().strict();
-var concurrencyMetadataSchema = z3.object({
-  baseUpdatedAt: z3.string().max(64).nullable().optional(),
-  baseBranding: z3.record(z3.string(), z3.unknown()).nullable().optional(),
-  baseName: z3.string().max(120).nullable().optional(),
-  forceOverwrite: z3.boolean().optional()
+var brandingSchema = z4.object(brandingFields).partial().strict();
+var concurrencyMetadataSchema = z4.object({
+  baseUpdatedAt: z4.string().max(64).nullable().optional(),
+  baseBranding: z4.record(z4.string(), z4.unknown()).nullable().optional(),
+  baseName: z4.string().max(120).nullable().optional(),
+  forceOverwrite: z4.boolean().optional()
 }).strict();
 function publicBranding(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -6519,7 +6658,7 @@ function publicBranding(value) {
     if (parsed.success && parsed.data !== void 0) {
       result[key] = parsed.data;
     } else if (key === "bannerImages" && Array.isArray(source.bannerImages)) {
-      result.bannerImages = source.bannerImages.filter((item) => isSafeBannerImageUrl(item)).slice(0, MAX_BANNER_IMAGES);
+      result.bannerImages = source.bannerImages.filter((item) => isSafeBannerImageUrl2(item)).slice(0, MAX_BANNER_IMAGES);
     }
   }
   return result;
@@ -6957,117 +7096,6 @@ function computeUiVersionUpdate(params) {
   };
 }
 
-// gara-bot-server/src/utils/aboutConfig.ts
-import { z as z4 } from "npm:zod@4.6.7";
-var MAX_ABOUT_ALBUM_PHOTOS = 20;
-var safeText = (max) => z4.string().max(max).refine((v) => !/<\s*script\b|javascript:/i.test(v), {
-  message: "N\u1ED9i dung kh\xF4ng \u0111\u01B0\u1EE3c ch\u1EE9a m\xE3 th\u1EF1c thi kh\xF4ng an to\xE0n."
-});
-var safeImageField = z4.string().max(2048).refine((v) => v.trim() === "" || isSafeBannerImageUrl(v.trim()), {
-  message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh kh\xF4ng h\u1EE3p l\u1EC7."
-});
-var safeWebLinkField = z4.string().max(2048).refine((v) => {
-  const trimmed = v.trim();
-  if (!trimmed) return true;
-  try {
-    const url = new URL(trimmed);
-    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
-  } catch {
-    return false;
-  }
-}, { message: "Li\xEAn k\u1EBFt URL kh\xF4ng h\u1EE3p l\u1EC7." });
-var aboutPageConfigSchema = z4.object({
-  enabled: z4.boolean(),
-  menuLabel: safeText(60),
-  seoTitle: safeText(160),
-  seoDescription: safeText(400),
-  seoImageUrl: safeImageField,
-  heroEnabled: z4.boolean(),
-  heroTitle: safeText(180),
-  heroBody: safeText(4e3),
-  heroImageUrl: safeImageField,
-  whyEnabled: z4.boolean(),
-  whyTitle: safeText(120),
-  whyItems: z4.array(
-    z4.object({
-      id: safeText(64),
-      icon: z4.enum(["car", "shield-check", "wallet", "file-check", "search", "headphones"]),
-      title: safeText(120),
-      description: safeText(400),
-      enabled: z4.boolean()
-    }).strict()
-  ).max(12),
-  albumEnabled: z4.boolean(),
-  albumTitle: safeText(120),
-  albumPhotos: z4.array(
-    z4.object({
-      id: safeText(64),
-      url: z4.string().trim().min(1).max(2048).refine(isSafeBannerImageUrl, { message: "\u0110\u01B0\u1EDDng d\u1EABn \u1EA3nh album kh\xF4ng h\u1EE3p l\u1EC7." }),
-      caption: safeText(200),
-      category: z4.enum(["office", "lot", "inspection", "handover"])
-    }).strict()
-  ).max(MAX_ABOUT_ALBUM_PHOTOS),
-  processEnabled: z4.boolean(),
-  processTitle: safeText(120),
-  processSteps: z4.array(
-    z4.object({
-      id: safeText(64),
-      title: safeText(120),
-      description: safeText(400)
-    }).strict()
-  ).max(10),
-  officesEnabled: z4.boolean(),
-  officesTitle: safeText(120),
-  officeExtras: z4.array(
-    z4.object({
-      slotIndex: z4.number().int().min(0).max(5),
-      officeName: safeText(120),
-      imageUrl: safeImageField,
-      hours: safeText(120),
-      mapUrl: safeWebLinkField,
-      enabled: z4.boolean()
-    }).strict()
-  ).max(6),
-  policiesEnabled: z4.boolean(),
-  policiesTitle: safeText(120),
-  policies: z4.array(
-    z4.object({
-      id: safeText(64),
-      title: safeText(160),
-      content: safeText(3e3),
-      enabled: z4.boolean()
-    }).strict()
-  ).max(12),
-  ctaEnabled: z4.boolean(),
-  ctaTitle: safeText(180),
-  ctaSubtitle: safeText(400)
-}).strict();
-function sanitizePublicAboutConfig(raw2) {
-  if (!raw2 || typeof raw2 !== "object" || Array.isArray(raw2)) {
-    return {};
-  }
-  const src = raw2;
-  if (src.enabled === false) {
-    return { enabled: false, menuLabel: typeof src.menuLabel === "string" ? src.menuLabel : "V\u1EC1 VT AUTO" };
-  }
-  const parsed = aboutPageConfigSchema.safeParse(src);
-  if (!parsed.success) {
-    return {};
-  }
-  const c = parsed.data;
-  return {
-    ...c,
-    heroImageUrl: c.heroEnabled ? c.heroImageUrl : "",
-    heroBody: c.heroEnabled ? c.heroBody : "",
-    whyItems: c.whyEnabled ? c.whyItems.filter((item) => item.enabled) : [],
-    albumPhotos: c.albumEnabled ? c.albumPhotos : [],
-    processSteps: c.processEnabled ? c.processSteps : [],
-    officeExtras: c.officesEnabled ? c.officeExtras.filter((item) => item.enabled) : [],
-    // Only expose policies explicitly enabled AND having real Admin-authored content
-    policies: c.policiesEnabled ? c.policies.filter((item) => item.enabled && item.content.trim().length > 0) : []
-  };
-}
-
 // gara-bot-server/src/controllers/websiteSettings.controller.ts
 var uiVersionBodySchema = z5.object({
   uiVersion: z5.string().trim().min(1).max(49).optional(),
@@ -7169,7 +7197,7 @@ function createWebsiteSettingsHandlers(dbQuery = query) {
             }
             const sanitized = [];
             for (const item of patch[key]) {
-              if (!isSafeBannerImageUrl(item)) {
+              if (!isSafeBannerImageUrl2(item)) {
                 return res.status(400).json({
                   ok: false,
                   error: "invalid_banner_images",
@@ -11213,6 +11241,47 @@ router16.put("/sites/:id/ui-version", async (req, res, next) => {
     return next(err);
   }
 });
+router16.put("/sites/:id/about", async (req, res, next) => {
+  if (!/^[1-9]\d{0,17}$/.test(req.params.id)) {
+    return res.status(400).json({ ok: false, error: "invalid_site_id", message: "ID website kh\xF4ng h\u1EE3p l\u1EC7." });
+  }
+  const parsed = aboutPageConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_about_config",
+      message: "D\u1EEF li\u1EC7u trang Gi\u1EDBi thi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7.",
+      details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
+    });
+  }
+  try {
+    const updated = await query(
+      `UPDATE white_label_sites
+       SET branding = jsonb_set(COALESCE(branding, '{}'::jsonb), '{aboutConfig}', $1::jsonb, true),
+           updated_at = now()
+       WHERE id = $2
+       RETURNING *`,
+      [JSON.stringify(parsed.data), req.params.id]
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found" });
+    }
+    await logSiteActivity(req.params.id, req.user?.id, req.user?.email, "about_updated", {
+      menuLabel: parsed.data.menuLabel,
+      enabled: parsed.data.enabled
+    });
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      data: {
+        aboutConfig: parsed.data,
+        site: updated.rows[0]
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
 router16.post("/sites", async (req, res, next) => {
   const parsed = siteSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -12398,6 +12467,7 @@ var ALLOWED_PARTNER_BRANDING_KEYS = [
   "themePreset",
   "themeSecondaryColor",
   "themeAccentColor",
+  "themeSoftSurface",
   "themePageBackground",
   "themeFooterBackground",
   "themeTextColor",
@@ -12430,7 +12500,8 @@ var ALLOWED_PARTNER_BRANDING_KEYS = [
   "tiktokUrl",
   "tiktokDisplay",
   "bannerEnabled",
-  "bannerImages"
+  "bannerImages",
+  "aboutConfig"
 ];
 var MAX_BRANDING_BYTES2 = 2 * 1024 * 1024;
 var R2_TIMEOUT_MS2 = 15e3;
@@ -13236,6 +13307,44 @@ router18.put("/sites/:siteId/branding", authenticateJwt, requirePartnerSiteAcces
         message: "T\xEAn mi\u1EC1n n\xE0y \u0111\xE3 \u0111\u01B0\u1EE3c s\u1EED d\u1EE5ng cho m\u1ED9t website kh\xE1c."
       });
     }
+    return next(err);
+  }
+});
+router18.put("/sites/:siteId/about", authenticateJwt, requirePartnerSiteAccess, async (req, res, next) => {
+  const parsed = aboutPageConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: "invalid_about_config",
+      message: "D\u1EEF li\u1EC7u trang Gi\u1EDBi thi\u1EC7u kh\xF4ng h\u1EE3p l\u1EC7.",
+      details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
+    });
+  }
+  try {
+    const updated = await query(
+      `UPDATE public.white_label_sites
+       SET branding = jsonb_set(COALESCE(branding, '{}'::jsonb), '{aboutConfig}', $1::jsonb, true),
+           updated_at = now()
+       WHERE id = $2
+       RETURNING ${PARTNER_SITE_COLUMNS}`,
+      [JSON.stringify(parsed.data), req.params.siteId]
+    );
+    if (!updated.rows.length) {
+      return res.status(404).json({ ok: false, error: "not_found" });
+    }
+    await logActivity2(req.params.siteId, req.user?.id, req.user?.email, "about_updated", {
+      menuLabel: parsed.data.menuLabel,
+      enabled: parsed.data.enabled
+    });
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      data: {
+        aboutConfig: parsed.data,
+        site: updated.rows[0]
+      }
+    });
+  } catch (err) {
     return next(err);
   }
 });

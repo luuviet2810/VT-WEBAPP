@@ -32,7 +32,7 @@ export default function QuestionCard({
     <section
       data-testid={testId}
       aria-labelledby={titleId}
-      className={`rounded-[16px] border border-[#E6EEF8] bg-[#F5F9FF] p-3 sm:p-4 ${className}`}
+      className={`rounded-[16px] border border-[var(--public-border,#E6EEF8)] bg-[var(--public-page-bg,#F5F9FF)] p-3 sm:p-4 ${className}`}
     >
       <div className="mb-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
@@ -40,7 +40,7 @@ export default function QuestionCard({
             <label
               id={titleId}
               htmlFor={htmlFor}
-              className="text-[18px] font-semibold leading-snug text-[#0F2744] sm:text-[20px]"
+              className="text-[18px] font-semibold leading-snug text-[var(--public-primary,#0F2744)] sm:text-[20px]"
             >
               {title}
               {required && <span className="ml-1 text-rose-600">*</span>}
@@ -48,7 +48,7 @@ export default function QuestionCard({
           ) : (
             <h3
               id={titleId}
-              className="text-[18px] font-semibold leading-snug text-[#0F2744] sm:text-[20px]"
+              className="text-[18px] font-semibold leading-snug text-[var(--public-primary,#0F2744)] sm:text-[20px]"
             >
               {title}
               {required && <span className="ml-1 text-rose-600">*</span>}
@@ -57,7 +57,7 @@ export default function QuestionCard({
           {rightMeta && <div className="shrink-0">{rightMeta}</div>}
         </div>
         {hint && (
-          <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">{hint}</p>
+          <p className="mt-1 text-[13px] italic leading-snug text-[var(--public-secondary-text,#52657D)]">{hint}</p>
         )}
       </div>
       {children}

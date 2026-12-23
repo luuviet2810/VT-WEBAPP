@@ -97,7 +97,7 @@ export default function VehicleDetailPage() {
   }, [vehicle, defs])
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f5f7f9]">
+    <div className="flex min-h-screen flex-col bg-[var(--public-page-bg,#f5f7f9)]">
       {/* HEADER */}
       <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-3 py-2.5">

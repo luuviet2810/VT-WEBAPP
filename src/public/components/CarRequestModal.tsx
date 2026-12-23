@@ -284,7 +284,7 @@ export default function CarRequestModal({
                 data-testid="step-back-btn"
                 onClick={() => goToStep(1)}
                 aria-label="Quay lại bước 1"
-                className="inline-flex h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-[15px] font-semibold text-[#1D6CD0] transition-colors hover:bg-[#E8F2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
+                className="inline-flex h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-[15px] font-semibold text-[var(--public-primary-hover,#1D6CD0)] transition-colors hover:bg-[var(--public-soft-surface,#E8F2FF)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)]"
               >
                 <ArrowLeft size={19} className="shrink-0" />
                 <span>Quay lại</span>
@@ -295,13 +295,13 @@ export default function CarRequestModal({
 
             <div className="min-w-0 text-center">
               {step !== 'success' && (
-                <div data-testid="step-indicator" className="text-[12px] font-bold uppercase tracking-wide text-[#1D6CD0] sm:text-[13px]">
+                <div data-testid="step-indicator" className="text-[12px] font-bold uppercase tracking-wide text-[var(--public-primary-hover,#1D6CD0)] sm:text-[13px]">
                   Bước {step}/2
                 </div>
               )}
               <h2
                 id="car-request-modal-title"
-                className="text-[17px] font-bold leading-snug text-[#0F2744] sm:text-[20px]"
+                className="text-[17px] font-bold leading-snug text-[var(--public-primary,#0F2744)] sm:text-[20px]"
               >
                 {step === 1 && 'Nhu cầu tìm xe'}
                 {step === 2 && 'Để mình liên hệ lại cho bạn nhé!'}
@@ -315,7 +315,7 @@ export default function CarRequestModal({
               data-testid="car-request-close-btn"
               onClick={step === 'success' ? handleFinishSuccess : requestClose}
               aria-label="Đóng biểu mẫu"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-95"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] active:scale-95"
             >
               <X size={20} />
             </button>
@@ -325,7 +325,7 @@ export default function CarRequestModal({
           {step !== 'success' && (
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
               <div
-                className="h-full rounded-full bg-[#2684DF] transition-all duration-200"
+                className="h-full rounded-full bg-[var(--public-accent,#2684DF)] transition-all duration-200"
                 style={{ width: step === 1 ? '50%' : '100%' }}
               />
             </div>
@@ -370,7 +370,7 @@ export default function CarRequestModal({
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                 <CheckCircle2 size={38} />
               </div>
-              <h3 className="mt-5 text-[24px] font-bold text-[#0F2744] sm:text-[26px]">
+              <h3 className="mt-5 text-[24px] font-bold text-[var(--public-primary,#0F2744)] sm:text-[26px]">
                 Cảm ơn bạn!
               </h3>
               <p className="mt-2.5 text-[16px] leading-relaxed text-slate-600">
@@ -380,14 +380,14 @@ export default function CarRequestModal({
               {submittedCode && (
                 <div
                   data-testid="submitted-request-code"
-                  className="mt-4 inline-flex items-center rounded-xl border border-[#2684DF]/30 bg-[#E8F2FF] px-4 py-2 text-[14px] font-bold text-[#0D4A9E]"
+                  className="mt-4 inline-flex items-center rounded-xl border border-[var(--public-accent,#2684DF)]/30 bg-[var(--public-soft-surface,#E8F2FF)] px-4 py-2 text-[14px] font-bold text-[var(--public-primary,#0D4A9E)]"
                 >
                   Mã yêu cầu: {submittedCode}
                 </div>
               )}
 
               {mockModeActive && (
-                <div className="mt-5 rounded-xl border border-[#2684DF]/30 bg-[#E8F2FF]/70 px-4 py-2.5 text-[13px] font-medium text-[#0D4A9E]">
+                <div className="mt-5 rounded-xl border border-[var(--public-accent,#2684DF)]/30 bg-[var(--public-soft-surface,#E8F2FF)]/70 px-4 py-2.5 text-[13px] font-medium text-[var(--public-primary,#0D4A9E)]">
                   Chế độ Demo (Kiểm thử UI): Phản hồi trên chỉ là mô phỏng để duyệt giao diện, dữ liệu chưa gửi lên hệ thống thật.
                 </div>
               )}
@@ -405,7 +405,7 @@ export default function CarRequestModal({
               type="button"
               data-testid="step1-continue-btn"
               onClick={() => goToStep(2)}
-              className="flex h-[54px] w-full items-center justify-center rounded-[14px] bg-[#2684DF] px-5 text-[16px] font-bold text-white shadow-sm transition-colors hover:bg-[#1D6CD0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] focus-visible:ring-offset-1 active:scale-[0.99] sm:h-[56px]"
+              className="flex h-[54px] w-full items-center justify-center rounded-[14px] bg-[var(--public-accent,#2684DF)] px-5 text-[16px] font-bold text-[var(--public-on-accent,#ffffff)] shadow-sm transition-colors hover:bg-[var(--public-primary-hover,#1D6CD0)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] focus-visible:ring-offset-1 active:scale-[0.99] sm:h-[56px]"
             >
               Tiếp tục
             </button>
@@ -423,7 +423,7 @@ export default function CarRequestModal({
                 data-testid="submit-car-request-btn"
                 disabled={!canSubmit}
                 onClick={handleSubmit}
-                className="flex h-[54px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#2684DF] px-5 text-[16px] font-bold text-white shadow-sm transition-colors hover:bg-[#1D6CD0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] focus-visible:ring-offset-1 active:scale-[0.99] disabled:pointer-events-none disabled:bg-slate-200 disabled:text-slate-400 sm:h-[56px]"
+                className="flex h-[54px] w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--public-accent,#2684DF)] px-5 text-[16px] font-bold text-[var(--public-on-accent,#ffffff)] shadow-sm transition-colors hover:bg-[var(--public-primary-hover,#1D6CD0)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] focus-visible:ring-offset-1 active:scale-[0.99] disabled:pointer-events-none disabled:bg-slate-200 disabled:text-slate-400 sm:h-[56px]"
               >
                 {submitting ? (
                   <>
@@ -442,7 +442,7 @@ export default function CarRequestModal({
               type="button"
               data-testid="success-continue-browse-btn"
               onClick={handleFinishSuccess}
-              className="flex h-[54px] w-full items-center justify-center rounded-[14px] bg-[#0F2744] px-5 text-[16px] font-bold text-white shadow-sm transition-colors hover:bg-[#183B66] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF] active:scale-[0.99] sm:h-[56px]"
+              className="flex h-[54px] w-full items-center justify-center rounded-[14px] bg-[var(--public-primary,#0F2744)] px-5 text-[16px] font-bold text-white shadow-sm transition-colors hover:bg-[var(--public-primary-hover,#183B66)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] active:scale-[0.99] sm:h-[56px]"
             >
               Tiếp tục xem xe
             </button>
@@ -459,7 +459,7 @@ export default function CarRequestModal({
             className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
           >
             <div className="w-full max-w-sm rounded-[20px] bg-white p-5 shadow-2xl">
-              <h3 id="exit-confirm-title" className="text-[18px] font-bold text-[#0F2744]">
+              <h3 id="exit-confirm-title" className="text-[18px] font-bold text-[var(--public-primary,#0F2744)]">
                 Bạn muốn đóng biểu mẫu?
               </h3>
               <p className="mt-1.5 text-[15px] leading-relaxed text-slate-600">
@@ -470,7 +470,7 @@ export default function CarRequestModal({
                   type="button"
                   data-testid="exit-keep-editing-btn"
                   onClick={() => setShowExitConfirm(false)}
-                  className="flex h-12 w-full items-center justify-center rounded-[12px] bg-[#2684DF] text-[15px] font-bold text-white hover:bg-[#1D6CD0]"
+                  className="flex h-12 w-full items-center justify-center rounded-[12px] bg-[var(--public-accent,#2684DF)] text-[15px] font-bold text-[var(--public-on-accent,#ffffff)] hover:bg-[var(--public-primary-hover,#1D6CD0)]"
                 >
                   Tiếp tục điền
                 </button>
@@ -478,7 +478,7 @@ export default function CarRequestModal({
                   type="button"
                   data-testid="exit-save-draft-close-btn"
                   onClick={finishClose}
-                  className="flex h-12 w-full items-center justify-center rounded-[12px] bg-[#F5F7FA] text-[15px] font-semibold text-[#0F2744] hover:bg-slate-200/70"
+                  className="flex h-12 w-full items-center justify-center rounded-[12px] bg-[var(--public-muted,#F5F7FA)] text-[15px] font-semibold text-[var(--public-primary,#0F2744)] hover:bg-slate-200/70"
                 >
                   Đóng tạm (giữ lựa chọn)
                 </button>

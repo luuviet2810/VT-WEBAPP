@@ -143,7 +143,7 @@ function PublicAppShell() {
     }
     if (primaryColor || theme) {
       const style = document.createElement('style')
-      style.textContent = `:root { --public-primary: ${theme.primary}; --public-secondary: ${theme.secondary}; --public-accent: ${theme.accent}; --public-page-bg: ${theme.pageBackground}; --public-footer-bg: ${theme.footerBackground}; --public-text: ${theme.text}; --public-gradient: ${theme.gradient}; --public-primary-dark: ${theme.primaryDark}; --public-primary-soft: ${theme.primarySoft}; --public-accent-soft: ${theme.accentSoft}; --public-border-tint: ${theme.borderTint}; } .text-brand-600 { color: var(--public-primary) } .bg-brand-600 { background-color: var(--public-primary) } .border-brand-600 { border-color: var(--public-primary) }`
+      style.textContent = `:root { --public-primary: ${theme.primary}; --public-primary-hover: ${theme.primaryHover}; --public-primary-text: ${theme.primaryText}; --public-secondary: ${theme.secondary}; --public-secondary-text: ${theme.secondaryText}; --public-accent: ${theme.accent}; --public-soft-surface: ${theme.softSurface}; --public-page-bg: ${theme.pageBackground}; --public-surface: ${theme.surface}; --public-footer-bg: ${theme.footerBackground}; --public-text: ${theme.text}; --public-border: ${theme.border}; --public-border-strong: ${theme.borderStrong}; --public-muted: ${theme.muted}; --public-focus-ring: ${theme.focusRing}; --public-on-primary: ${theme.onPrimary}; --public-on-accent: ${theme.onAccent}; --public-gradient: ${theme.gradient}; --public-primary-dark: ${theme.primaryDark}; --public-primary-soft: ${theme.primarySoft}; --public-accent-soft: ${theme.accentSoft}; --public-border-tint: ${theme.borderTint}; } .text-brand-600 { color: var(--public-primary) } .bg-brand-600 { background-color: var(--public-primary) } .border-brand-600 { border-color: var(--public-primary) }`
 
       document.head.appendChild(style)
       nodes.push(style)
@@ -255,16 +255,28 @@ function PublicAppShell() {
       data-theme-preset={theme.preset}
       data-site-code={siteCode}
       data-ui-version={uiVersion.id}
+      data-ui-preset={uiVersion.layoutPreset || uiVersion.id}
       data-ui-family={uiVersion.family}
       style={
         {
           '--public-primary': theme.primary,
+          '--public-primary-hover': theme.primaryHover,
+          '--public-primary-text': theme.primaryText,
           '--public-primary-dark': theme.primaryDark,
           '--public-primary-soft': theme.primarySoft,
           '--public-secondary': theme.secondary,
+          '--public-secondary-text': theme.secondaryText,
           '--public-accent': theme.accent,
           '--public-accent-soft': theme.accentSoft,
+          '--public-soft-surface': theme.softSurface,
+          '--public-surface': theme.surface,
+          '--public-border': theme.border,
+          '--public-border-strong': theme.borderStrong,
           '--public-border-tint': theme.borderTint,
+          '--public-muted': theme.muted,
+          '--public-focus-ring': theme.focusRing,
+          '--public-on-primary': theme.onPrimary,
+          '--public-on-accent': theme.onAccent,
           '--public-page-bg': theme.pageBackground,
           '--public-footer-bg': theme.footerBackground,
           '--public-text': theme.text,

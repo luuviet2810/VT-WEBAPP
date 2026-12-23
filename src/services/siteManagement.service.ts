@@ -2,7 +2,12 @@ import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { directPutToPresignedR2, type WhiteLabelSite } from '../components/WhiteLabelSitesEditor'
 import { DEFAULT_SITE_SETTINGS } from '../public/contactConfig'
 import { normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegistry'
-import { normalizeAboutConfig, type AboutPageConfig } from '../public/aboutConfig'
+import {
+  buildPartnerDefaultAboutConfig,
+  DEFAULT_VT_ABOUT_CONFIG,
+  normalizeAboutConfig,
+  type AboutPageConfig,
+} from '../public/aboutConfig'
 
 export interface ManagedSiteSummary extends WhiteLabelSite {
   isPrimaryVtAuto?: boolean
@@ -573,7 +578,32 @@ export async function saveVtAutoAboutConfig(aboutConfig: AboutPageConfig): Promi
     aboutConfig,
     { timeoutMs: 20000 },
   )
-  return normalizeAboutConfig(saved?.about_config ?? aboutConfig, resolveAssetUrl)
+  return normalizeAboutConfig(saved?.about_config ?? aboutConfig, resolveAssetUrl, DEFAULT_VT_ABOUT_CONFIG)
+}
+
+export async function saveSiteAboutConfig(
+  mode: 'admin' | 'partner',
+  site: WhiteLabelSite,
+  aboutConfig: AboutPageConfig,
+  isPrimaryVtAuto = false,
+): Promise<AboutPageConfig> {
+  if (isPrimaryVtAuto || String(site.id) === 'vtauto') {
+    return saveVtAutoAboutConfig(aboutConfig)
+  }
+  const endpoint =
+    mode === 'admin'
+      ? `/api/branding/sites/${encodeURIComponent(String(site.id))}/about`
+      : `/api/partner/sites/${encodeURIComponent(String(site.id))}/about`
+  const saved = await apiPut<{ aboutConfig?: unknown; site?: WhiteLabelSite }>(
+    endpoint,
+    aboutConfig,
+    { timeoutMs: 20000 },
+  )
+  return normalizeAboutConfig(
+    saved?.aboutConfig ?? (saved?.site?.branding as Record<string, unknown> | undefined)?.aboutConfig ?? aboutConfig,
+    resolveAssetUrl,
+    buildPartnerDefaultAboutConfig(site.name || 'Showroom'),
+  )
 }
 
 export async function uploadAboutPhotoToR2(

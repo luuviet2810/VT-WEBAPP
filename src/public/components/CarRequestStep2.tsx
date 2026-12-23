@@ -138,7 +138,7 @@ export default function CarRequestStep2({
       {showMockBanner && (
         <div
           data-testid="demo-mode-banner"
-          className="rounded-[14px] border border-[#2684DF]/30 bg-[#E8F2FF]/70 px-3.5 py-2.5 text-[14px] text-[#0D4A9E]"
+          className="rounded-[14px] border border-[var(--public-accent,#2684DF)]/30 bg-[var(--public-soft-surface,#E8F2FF)]/70 px-3.5 py-2.5 text-[14px] text-[var(--public-primary,#0D4A9E)]"
         >
           <div className="flex items-start gap-2">
             <Info size={18} className="mt-0.5 shrink-0" />
@@ -146,13 +146,13 @@ export default function CarRequestStep2({
               <span className="font-semibold">Chế độ thử nghiệm giao diện (Demo Giai đoạn 1):</span>{' '}
               Khi bấm gửi chỉ mô phỏng phản hồi để duyệt UX, chưa lưu hoặc gửi thông tin thật lên hệ thống.
               <div className="mt-1.5 flex items-center gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-[#1F4B85]">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-[var(--public-primary,#1F4B85)]">
                   <input
                     type="checkbox"
                     data-testid="demo-simulate-error-toggle"
                     checked={simulateNetworkError}
                     onChange={(e) => onToggleSimulateNetworkError(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#2684DF] accent-[#2684DF]"
+                    className="h-4 w-4 rounded border-[var(--public-accent,#2684DF)] accent-[var(--public-accent,#2684DF)]"
                   />
                   <span>Mô phỏng lỗi mạng khi gửi</span>
                 </label>
@@ -185,7 +185,7 @@ export default function CarRequestStep2({
           className={`min-h-[50px] w-full rounded-[12px] border bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
             nameTouched && !nameValid
               ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-              : 'border-[#E2E8F0] focus:border-[#2684DF] focus:ring-[#2684DF]/20'
+              : 'border-[var(--public-border,#E2E8F0)] focus:border-[var(--public-accent,#2684DF)] focus:ring-[var(--public-accent,#2684DF)]/20'
           }`}
         />
         {nameTouched && !nameValid && (
@@ -220,8 +220,8 @@ export default function CarRequestStep2({
             phoneTouched && !phoneResult.valid
               ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
               : phoneResult.valid
-                ? 'border-emerald-400 focus:border-[#2684DF] focus:ring-[#2684DF]/20'
-                : 'border-[#E2E8F0] focus:border-[#2684DF] focus:ring-[#2684DF]/20'
+                ? 'border-emerald-400 focus:border-[var(--public-accent,#2684DF)] focus:ring-[var(--public-accent,#2684DF)]/20'
+                : 'border-[var(--public-border,#E2E8F0)] focus:border-[var(--public-accent,#2684DF)] focus:ring-[var(--public-accent,#2684DF)]/20'
           }`}
         />
         {phoneTouched && !phoneResult.valid && phoneResult.errorMessage && (
@@ -288,12 +288,12 @@ export default function CarRequestStep2({
         {step2.selectedVisaTile === 'other' && (
           <div
             data-testid="other-visa-panel"
-            className="animate-fade-in mt-2.5 rounded-[14px] border border-[#DCE8F8] bg-white/80 p-2.5 sm:p-3"
+            className="animate-fade-in mt-2.5 rounded-[14px] border border-[var(--public-border,#DCE8F8)] bg-white/80 p-2.5 sm:p-3"
           >
-            <label htmlFor="other-visa-input" className="block text-[15px] font-semibold text-[#0F2744]">
+            <label htmlFor="other-visa-input" className="block text-[15px] font-semibold text-[var(--public-primary,#0F2744)]">
               Nhập loại visa của bạn
             </label>
-            <p className="mt-1 text-[13px] italic leading-snug text-[#52657D]">
+            <p className="mt-1 text-[13px] italic leading-snug text-[var(--public-secondary-text,#52657D)]">
               Sai chính tả không sao đâu nha!
             </p>
             <input
@@ -305,12 +305,12 @@ export default function CarRequestStep2({
               placeholder="Ví dụ: F-1-11, C-3..."
               onChange={(e) => onChangeStep2({ ...step2, otherVisa: e.target.value })}
               onFocus={(e) => onInputFocusIntoView?.(e.currentTarget)}
-              className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[#2684DF] focus:outline-none focus:ring-2 focus:ring-[#2684DF]/20"
+              className="mt-2 min-h-[48px] w-full rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 text-[16px] text-slate-900 placeholder:text-slate-400 focus:border-[var(--public-accent,#2684DF)] focus:outline-none focus:ring-2 focus:ring-[var(--public-accent,#2684DF)]/20"
             />
           </div>
         )}
 
-        <p className="mt-2.5 text-[13px] leading-snug text-[#52657D]">
+        <p className="mt-2.5 text-[13px] leading-snug text-[var(--public-secondary-text,#52657D)]">
           Thông tin visa giúp nhân viên tư vấn phương án mua bán hoặc trả góp phù hợp để bạn tham khảo, không tự động quyết định điều kiện mua hoặc vay xe.
         </p>
       </QuestionCard>
@@ -325,14 +325,14 @@ export default function CarRequestStep2({
             type="button"
             data-testid="edit-step1-btn"
             onClick={onEditStep1}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3 py-1.5 text-[14px] font-semibold text-[#1765BA] hover:border-[#2684DF] hover:bg-[#E8F2FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--public-border,#E2E8F0)] bg-white px-3 py-1.5 text-[14px] font-semibold text-[var(--public-primary,#1765BA)] hover:border-[var(--public-accent,#2684DF)] hover:bg-[var(--public-soft-surface,#E8F2FF)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)]"
           >
             <PencilLine size={15} />
             <span>Chỉnh sửa</span>
           </button>
         }
       >
-        <dl className="divide-y divide-[#E6EEF8] rounded-[12px] border border-[#E2E8F0] bg-white px-3.5 text-[15px]">
+        <dl className="divide-y divide-[var(--public-border,#E6EEF8)] rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white px-3.5 text-[15px]">
           <div className="flex justify-between gap-3 py-2.5">
             <dt className="text-slate-500">Số chỗ</dt>
             <dd className="text-right font-semibold text-slate-900">{summary.seatLabel}</dd>
@@ -348,7 +348,7 @@ export default function CarRequestStep2({
           </div>
           <div className="flex justify-between gap-3 py-2.5">
             <dt className="text-slate-500">Ngân sách</dt>
-            <dd className="text-right font-semibold text-[#1765BA]">{summary.budgetText}</dd>
+            <dd className="text-right font-semibold text-[var(--public-primary,#1765BA)]">{summary.budgetText}</dd>
           </div>
           <div className="flex justify-between gap-3 py-2.5">
             <dt className="text-slate-500">Nhiên liệu</dt>
@@ -378,9 +378,9 @@ export default function CarRequestStep2({
       {/* 9.5 ĐỒNG Ý CUNG CẤP THÔNG TIN */}
       <QuestionCard title="Thông tin bảo mật & quyền riêng tư" titleId="q-privacy" testId="card-privacy">
         <div className="space-y-3">
-          <div className="rounded-[12px] border border-[#E2E8F0] bg-white p-3.5 text-[13px] leading-relaxed text-slate-600 sm:text-[14px]">
-            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-[#0F2744]">
-              <ShieldCheck size={17} className="text-[#1765BA]" />
+          <div className="rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white p-3.5 text-[13px] leading-relaxed text-slate-600 sm:text-[14px]">
+            <div className="mb-1.5 flex items-center gap-1.5 font-semibold text-[var(--public-primary,#0F2744)]">
+              <ShieldCheck size={17} className="text-[var(--public-primary,#1765BA)]" />
               <span>Cam kết bảo vệ thông tin khách hàng</span>
             </div>
             <ul className="list-disc space-y-1 pl-5">
@@ -396,15 +396,15 @@ export default function CarRequestStep2({
             </ul>
           </div>
 
-          <label className="flex min-h-[48px] cursor-pointer items-start gap-3 rounded-[12px] border border-[#E2E8F0] bg-white p-3 transition-colors hover:border-[#2684DF]">
+          <label className="flex min-h-[48px] cursor-pointer items-start gap-3 rounded-[12px] border border-[var(--public-border,#E2E8F0)] bg-white p-3 transition-colors hover:border-[var(--public-accent,#2684DF)]">
             <input
               type="checkbox"
               data-testid="consent-checkbox"
               checked={step2.consentAccepted}
               onChange={(e) => onChangeStep2({ ...step2, consentAccepted: e.target.checked })}
-              className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-[#2684DF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2684DF]"
+              className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 accent-[var(--public-accent,#2684DF)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)]"
             />
-            <span className="text-[15px] font-medium leading-snug text-[#0F2744]">
+            <span className="text-[15px] font-medium leading-snug text-[var(--public-primary,#0F2744)]">
               Mình đồng ý để {displayBrand} liên hệ tư vấn theo thông tin đã cung cấp. <span className="text-rose-600">*</span>
             </span>
           </label>

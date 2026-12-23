@@ -99,7 +99,7 @@ export default function WelcomePopup({
               type="button"
               data-testid="welcome-choice-browse"
               onClick={onChooseBrowse}
-              className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-[16px] border-2 border-transparent bg-[#F5F7FA] p-4 text-left transition-colors hover:border-[var(--public-border-tint,rgba(38,132,223,0.4))] hover:bg-[var(--public-primary-soft,#EFF5FD)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)] active:scale-[0.985]"
+              className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-[16px] border-2 border-transparent bg-[var(--public-muted,#F5F7FA)] p-4 text-left transition-colors hover:border-[var(--public-border-tint,rgba(38,132,223,0.4))] hover:bg-[var(--public-primary-soft,#EFF5FD)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-primary,#2684DF)] active:scale-[0.985]"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-white text-[var(--public-primary,#1D6CD0)] shadow-xs">
                 <Car size={26} />
