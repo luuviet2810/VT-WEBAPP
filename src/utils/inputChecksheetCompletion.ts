@@ -10,7 +10,11 @@ export function getInputChecksheetMissingFields(sheet: CheckSheet | null | undef
 
   const s = sheet?.type === 'in' ? sheet : undefined
   requireChoice('Có kết quả Song nưng chưa?', s?.songNungResultStatus, ['draft', 'printed', 'none'])
-  requireChoice('Kiểm tra gầm', s?.undercarriageStatus, ['ok', 'slightly_rusty', 'very_rusty'])
+  if (s?.songNungResultStatus === 'draft') {
+    requireChoice('Cần Song nưng ở đâu?', s.songNungLocation, ['big_lot', 'near_dirt_lot'])
+  }
+  requireChoice('Phải rửa máy không?', s?.needsEngineWash, ['yes', 'no'])
+  requireChoice('Kiểm tra gầm (chụp ảnh gầm)', s?.undercarriageStatus, ['ok', 'slightly_rusty', 'very_rusty'])
   requireChoice('Chìa khóa', s?.keyType, ['smartkey', 'mechanical', 'both'])
   if (s?.keyType === 'smartkey' || s?.keyType === 'both') {
     requireChoice('Số lượng chìa', s.smartkeyStatus, ['one', 'two', 'damaged'])

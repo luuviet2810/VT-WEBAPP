@@ -4351,6 +4351,8 @@ function isCheckSheetRowComplete(row) {
     const interior = parseJsonObj(row.interior);
     const exterior = parseJsonObj(row.exterior);
     if (!inChoices(row.song_nung_result_status, ["draft", "printed", "none"])) return false;
+    if (row.song_nung_result_status === "draft" && !inChoices(row.song_nung_location, ["big_lot", "near_dirt_lot"])) return false;
+    if (!inChoices(row.needs_engine_wash, ["yes", "no"])) return false;
     if (!inChoices(row.undercarriage_status, ["ok", "slightly_rusty", "very_rusty"])) return false;
     if (!inChoices(row.key_type, ["smartkey", "mechanical", "both"])) return false;
     if ((row.key_type === "smartkey" || row.key_type === "both") && !inChoices(row.smartkey_status, ["one", "two", "damaged"])) {
@@ -4387,6 +4389,8 @@ function isCheckSheetRowComplete(row) {
     const outCheck = parseJsonObj(row.out_check);
     const outTire = parseJsonObj(row.out_tire_state);
     if (!inChoices(row.song_nung_result_status, ["draft", "printed", "none"])) return false;
+    if (row.song_nung_result_status === "draft" && !inChoices(row.song_nung_location, ["big_lot", "near_dirt_lot"])) return false;
+    if (!inChoices(row.needs_engine_wash, ["yes", "no"])) return false;
     if (!inChoices(row.undercarriage_status, ["ok", "slightly_rusty", "very_rusty"])) return false;
     if (!inChoices(row.out_key_type, ["smartkey", "mechanical", "both"])) return false;
     if ((row.out_key_type === "smartkey" || row.out_key_type === "both") && !inChoices(row.out_smartkey_status, ["one", "two", "damaged"])) {
@@ -4583,6 +4587,10 @@ function mapCheckSheetRow(row) {
     acquy_soc: row.acquy_soc != null ? Number(row.acquy_soc) : void 0,
     songNungResultStatus: row.song_nung_result_status,
     song_nung_result_status: row.song_nung_result_status,
+    songNungLocation: row.song_nung_location ?? void 0,
+    song_nung_location: row.song_nung_location ?? void 0,
+    needsEngineWash: row.needs_engine_wash ?? void 0,
+    needs_engine_wash: row.needs_engine_wash ?? void 0,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -4699,7 +4707,7 @@ async function createCheckSheet(req, res) {
         output_tire_inflated, input_notes,
         out_check, out_notes, out_tire_state,
         input_acquy_soh, input_acquy_soc, acquy_soh, acquy_soc,
-        song_nung_result_status, undercarriage_status,
+        song_nung_result_status, song_nung_location, needs_engine_wash, undercarriage_status,
         key_type, smartkey_status, out_key_type, out_smartkey_status,
         created_at, updated_at
       )
@@ -4714,12 +4722,15 @@ async function createCheckSheet(req, res) {
         $${body.id ? 26 : 25}, $${body.id ? 27 : 26},
         $${body.id ? 28 : 27}, $${body.id ? 29 : 28}, $${body.id ? 30 : 29},
         $${body.id ? 31 : 30}, $${body.id ? 32 : 31}, $${body.id ? 33 : 32}, $${body.id ? 34 : 33},
-        $${body.id ? 35 : 34}, $${body.id ? 36 : 35},
-        $${body.id ? 37 : 36}, $${body.id ? 38 : 37}, $${body.id ? 39 : 38}, $${body.id ? 40 : 39},
+        $${body.id ? 35 : 34}, $${body.id ? 36 : 35}, $${body.id ? 37 : 36}, $${body.id ? 38 : 37},
+        $${body.id ? 39 : 38}, $${body.id ? 40 : 39}, $${body.id ? 41 : 40}, $${body.id ? 42 : 41},
         now(), now()
       )
       RETURNING *
     `;
+    const songNungResultVal = body.songNungResultStatus ?? body.song_nung_result_status ?? null;
+    const rawSongNungLoc = body.songNungLocation ?? body.song_nung_location ?? null;
+    const songNungLocationVal = songNungResultVal === "draft" ? rawSongNungLoc : null;
     const values = [
       ...body.id ? [body.id] : [],
       vehicleId,
@@ -4755,7 +4766,9 @@ async function createCheckSheet(req, res) {
       body.inputAcquySOC ?? body.input_acquy_soc ?? null,
       body.acquySOH ?? body.acquy_soh ?? null,
       body.acquySOC ?? body.acquy_soc ?? null,
-      body.songNungResultStatus ?? body.song_nung_result_status ?? null,
+      songNungResultVal,
+      songNungLocationVal,
+      body.needsEngineWash ?? body.needs_engine_wash ?? null,
       body.undercarriageStatus ?? body.undercarriage_status ?? null,
       body.keyType ?? body.key_type ?? null,
       body.smartkeyStatus ?? body.smartkey_status ?? null,
@@ -4863,6 +4876,10 @@ async function updateCheckSheet(req, res) {
       acquy_soc: { col: "acquy_soc", isNum: true },
       songNungResultStatus: { col: "song_nung_result_status" },
       song_nung_result_status: { col: "song_nung_result_status" },
+      songNungLocation: { col: "song_nung_location" },
+      song_nung_location: { col: "song_nung_location" },
+      needsEngineWash: { col: "needs_engine_wash" },
+      needs_engine_wash: { col: "needs_engine_wash" },
       undercarriageStatus: { col: "undercarriage_status" },
       undercarriage_status: { col: "undercarriage_status" },
       keyType: { col: "key_type" },
@@ -4886,6 +4903,16 @@ async function updateCheckSheet(req, res) {
           values.push(val);
           fields.push(`${mapping.col} = $${values.length}`);
         }
+      }
+    }
+    const incomingSongNungStatus = patch.songNungResultStatus ?? patch.song_nung_result_status;
+    if (incomingSongNungStatus !== void 0 && incomingSongNungStatus !== "draft") {
+      const locIdx = fields.findIndex((f) => f.startsWith("song_nung_location ="));
+      if (locIdx >= 0) {
+        values[locIdx] = null;
+      } else {
+        values.push(null);
+        fields.push(`song_nung_location = $${values.length}`);
       }
     }
     if (fields.length === 0) {

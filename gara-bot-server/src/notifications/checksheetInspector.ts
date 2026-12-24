@@ -56,6 +56,8 @@ export function isCheckSheetRowComplete(row: any): boolean {
     const exterior = parseJsonObj(row.exterior);
 
     if (!inChoices(row.song_nung_result_status, ['draft', 'printed', 'none'])) return false;
+    if (row.song_nung_result_status === 'draft' && !inChoices(row.song_nung_location, ['big_lot', 'near_dirt_lot'])) return false;
+    if (!inChoices(row.needs_engine_wash, ['yes', 'no'])) return false;
     if (!inChoices(row.undercarriage_status, ['ok', 'slightly_rusty', 'very_rusty'])) return false;
     if (!inChoices(row.key_type, ['smartkey', 'mechanical', 'both'])) return false;
     if ((row.key_type === 'smartkey' || row.key_type === 'both') && !inChoices(row.smartkey_status, ['one', 'two', 'damaged'])) {
@@ -97,6 +99,8 @@ export function isCheckSheetRowComplete(row: any): boolean {
     const outTire = parseJsonObj(row.out_tire_state);
 
     if (!inChoices(row.song_nung_result_status, ['draft', 'printed', 'none'])) return false;
+    if (row.song_nung_result_status === 'draft' && !inChoices(row.song_nung_location, ['big_lot', 'near_dirt_lot'])) return false;
+    if (!inChoices(row.needs_engine_wash, ['yes', 'no'])) return false;
     if (!inChoices(row.undercarriage_status, ['ok', 'slightly_rusty', 'very_rusty'])) return false;
     if (!inChoices(row.out_key_type, ['smartkey', 'mechanical', 'both'])) return false;
     if ((row.out_key_type === 'smartkey' || row.out_key_type === 'both') && !inChoices(row.out_smartkey_status, ['one', 'two', 'damaged'])) {

@@ -7,6 +7,11 @@ export function isActiveVehicleTask(task: Task, vehicles: Vehicle[]): boolean {
   return Boolean(vehicle && vehicle.status !== 'sold')
 }
 
+/** Matches exactly the Tasks page "Chưa làm" column: active, todo, and not deferred. */
+export function isTodoTask(task: Task, vehicles: Vehicle[]): boolean {
+  return task.status === 'todo' && !task.deferred && isActiveVehicleTask(task, vehicles)
+}
+
 export interface TaskGroupSummary {
   key: string
   label: string

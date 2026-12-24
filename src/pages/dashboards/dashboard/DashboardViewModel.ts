@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { useStore } from '../../../store/useStore'
 import { todayISO } from '../../../utils/format'
 import type { Vehicle, Task, Position, Employee, AttendanceEntry, CheckSheet, MoveLog } from '../../../types'
-import { isActiveVehicleTask } from '../../../utils/taskSummary'
+import { isActiveVehicleTask, isTodoTask } from '../../../utils/taskSummary'
 import { getInputChecksheetMissingFields } from '../../../utils/inputChecksheetCompletion'
 import { getInputBatteryStatus } from '../../../utils/batteryStatus'
 import { isVehicleOptionsChecked } from '../../../utils/vehicleOptions'
@@ -123,7 +123,7 @@ export function useDashboardViewModel() {
         t.title.toLowerCase().includes('rửa'))
     ).length
 
-    const needTasks = tasks.filter((t) => isActiveVehicleTask(t, vehicles)).length
+    const needTasks = tasks.filter((t) => isTodoTask(t, vehicles)).length
 
     const kpi: KpiData = {
       noInputCheck,

@@ -320,6 +320,8 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
 
   // ====== SONG NƯNG RESULT + KEY STATE ======
   const [songNungResultStatus, setSongNungResultStatus] = useState<'draft' | 'printed' | 'none' | undefined>(undefined)
+  const [songNungLocation, setSongNungLocation] = useState<'big_lot' | 'near_dirt_lot' | undefined>(undefined)
+  const [needsEngineWash, setNeedsEngineWash] = useState<'yes' | 'no' | undefined>(undefined)
   const [undercarriageStatus, setUndercarriageStatus] = useState<'ok' | 'slightly_rusty' | 'very_rusty' | undefined>(undefined)
   const [keyType, setKeyType] = useState<'smartkey' | 'mechanical' | 'both' | undefined>(undefined)
   const [smartkeyStatus, setSmartkeyStatus] = useState<'one' | 'two' | 'damaged' | undefined>(undefined)
@@ -359,6 +361,8 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       acquySOH,
       acquySOC,
       songNungResultStatus: songNungResultStatus as CheckSheet['songNungResultStatus'],
+      songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
+      needsEngineWash: needsEngineWash ?? null,
       undercarriageStatus: undercarriageStatus as CheckSheet['undercarriageStatus'],
       keyType: keyType as CheckSheet['keyType'],
       smartkeyStatus: smartkeyStatus as CheckSheet['smartkeyStatus'],
@@ -450,6 +454,10 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
           setInputGheChinhDien(sheet.inputGheChinhDien ?? undefined)
           setInputNotes(sheet.inputNotes ?? '')
           setSongNungResultStatus(sheet.songNungResultStatus ?? undefined)
+          setSongNungLocation(
+            sheet.songNungResultStatus === 'draft' ? (sheet.songNungLocation ?? undefined) : undefined,
+          )
+          setNeedsEngineWash(sheet.needsEngineWash ?? undefined)
           setUndercarriageStatus(sheet.undercarriageStatus ?? undefined)
           setKeyType(sheet.keyType ?? undefined)
           setSmartkeyStatus(sheet.smartkeyStatus ?? undefined)
@@ -586,7 +594,17 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     if (type === 'out') {
       return { ...base, outCheck, outNotes, acquySOH, acquySOC, outTireState, outputTireInflated, outKeyType, outSmartkeyStatus }
     }
-    return { ...base, inputAcquySOH, inputAcquySOC, songNungResultStatus, undercarriageStatus, keyType, smartkeyStatus }
+    return {
+      ...base,
+      inputAcquySOH,
+      inputAcquySOC,
+      songNungResultStatus,
+      songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
+      needsEngineWash: needsEngineWash ?? null,
+      undercarriageStatus,
+      keyType,
+      smartkeyStatus,
+    }
   }
 
   function scheduleSave() {
@@ -607,7 +625,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
-  }, [sheetId, checkerId, checkDate, fuelLevel, screen, rearCamera, hipass, rearSensor, dashcam, interior, exterior, exteriorPhotos, inputDieuHoa, inputSuoiGhe, inputTireState, inputTireInflated, outputTireInflated, cabinAirFilter, engineOilLevel, engineAirFilter, inputDenPhaCot, inputMotorGuongNutBam, inputCuaSo, inputGheChinhDien, inputNotes, outCheck, outNotes, inputAcquySOH, inputAcquySOC, acquySOH, acquySOC, songNungResultStatus, undercarriageStatus, keyType, smartkeyStatus, outKeyType, outSmartkeyStatus])
+  }, [sheetId, checkerId, checkDate, fuelLevel, screen, rearCamera, hipass, rearSensor, dashcam, interior, exterior, exteriorPhotos, inputDieuHoa, inputSuoiGhe, inputTireState, inputTireInflated, outputTireInflated, cabinAirFilter, engineOilLevel, engineAirFilter, inputDenPhaCot, inputMotorGuongNutBam, inputCuaSo, inputGheChinhDien, inputNotes, outCheck, outNotes, inputAcquySOH, inputAcquySOC, acquySOH, acquySOC, songNungResultStatus, songNungLocation, needsEngineWash, undercarriageStatus, keyType, smartkeyStatus, outKeyType, outSmartkeyStatus])
 
   // ====== SUMMARY COUNTS ======
   const summaryCounts = useMemo(() => {
@@ -1276,13 +1294,47 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
                     { value: 'none', label: 'Chưa có' },
                   ]}
                   value={songNungResultStatus}
-                  onChange={(v) => setSongNungResultStatus(v as 'none' | 'draft' | 'printed')}
+                  onChange={(v) => {
+                    const nextStatus = v as 'none' | 'draft' | 'printed'
+                    setSongNungResultStatus(nextStatus)
+                    if (nextStatus !== 'draft') {
+                      setSongNungLocation(undefined)
+                    }
+                  }}
                 />
               </div>
 
-              {/* Kiểm tra gầm */}
+              {/* Cần Song nưng ở đâu? (chỉ hiện khi Bản nháp) */}
+              {songNungResultStatus === 'draft' && (
+                <div>
+                  <label className="label">Cần Song nưng ở đâu?</label>
+                  <SegButton
+                    options={[
+                      { value: 'big_lot', label: 'Bãi lớn' },
+                      { value: 'near_dirt_lot', label: 'Gần bãi đất' },
+                    ]}
+                    value={songNungLocation}
+                    onChange={(v) => setSongNungLocation(v as 'big_lot' | 'near_dirt_lot')}
+                  />
+                </div>
+              )}
+
+              {/* Phải rửa máy không? */}
               <div>
-                <label className="label">Kiểm tra gầm</label>
+                <label className="label">Phải rửa máy không?</label>
+                <SegButton
+                  options={[
+                    { value: 'yes', label: 'Có' },
+                    { value: 'no', label: 'Không' },
+                  ]}
+                  value={needsEngineWash}
+                  onChange={(v) => setNeedsEngineWash(v as 'yes' | 'no')}
+                />
+              </div>
+
+              {/* Kiểm tra gầm (chụp ảnh gầm) */}
+              <div>
+                <label className="label">Kiểm tra gầm (chụp ảnh gầm)</label>
                 <SegButton
                   options={[
                     { value: 'ok', label: 'OK' },

@@ -338,6 +338,8 @@ export interface CheckSheet {
   inputNotes?: string
   // Song nưng result + key info
   songNungResultStatus?: 'draft' | 'printed' | 'none'
+  songNungLocation?: 'big_lot' | 'near_dirt_lot' | null
+  needsEngineWash?: 'yes' | 'no' | null
   keyType?: 'smartkey' | 'mechanical' | 'both'
   smartkeyStatus?: 'one' | 'two' | 'damaged'
   // Kiểm tra gầm

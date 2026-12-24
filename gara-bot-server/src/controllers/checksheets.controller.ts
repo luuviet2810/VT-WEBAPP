@@ -119,6 +119,10 @@ export function mapCheckSheetRow(row: any) {
     acquy_soc: row.acquy_soc != null ? Number(row.acquy_soc) : undefined,
     songNungResultStatus: row.song_nung_result_status,
     song_nung_result_status: row.song_nung_result_status,
+    songNungLocation: row.song_nung_location ?? undefined,
+    song_nung_location: row.song_nung_location ?? undefined,
+    needsEngineWash: row.needs_engine_wash ?? undefined,
+    needs_engine_wash: row.needs_engine_wash ?? undefined,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -256,7 +260,7 @@ export async function createCheckSheet(req: Request, res: Response) {
         output_tire_inflated, input_notes,
         out_check, out_notes, out_tire_state,
         input_acquy_soh, input_acquy_soc, acquy_soh, acquy_soc,
-        song_nung_result_status, undercarriage_status,
+        song_nung_result_status, song_nung_location, needs_engine_wash, undercarriage_status,
         key_type, smartkey_status, out_key_type, out_smartkey_status,
         created_at, updated_at
       )
@@ -271,12 +275,16 @@ export async function createCheckSheet(req: Request, res: Response) {
         $${body.id ? 26 : 25}, $${body.id ? 27 : 26},
         $${body.id ? 28 : 27}, $${body.id ? 29 : 28}, $${body.id ? 30 : 29},
         $${body.id ? 31 : 30}, $${body.id ? 32 : 31}, $${body.id ? 33 : 32}, $${body.id ? 34 : 33},
-        $${body.id ? 35 : 34}, $${body.id ? 36 : 35},
-        $${body.id ? 37 : 36}, $${body.id ? 38 : 37}, $${body.id ? 39 : 38}, $${body.id ? 40 : 39},
+        $${body.id ? 35 : 34}, $${body.id ? 36 : 35}, $${body.id ? 37 : 36}, $${body.id ? 38 : 37},
+        $${body.id ? 39 : 38}, $${body.id ? 40 : 39}, $${body.id ? 41 : 40}, $${body.id ? 42 : 41},
         now(), now()
       )
       RETURNING *
     `;
+
+    const songNungResultVal = body.songNungResultStatus ?? body.song_nung_result_status ?? null;
+    const rawSongNungLoc = body.songNungLocation ?? body.song_nung_location ?? null;
+    const songNungLocationVal = songNungResultVal === 'draft' ? rawSongNungLoc : null;
 
     const values = [
       ...(body.id ? [body.id] : []),
@@ -313,7 +321,9 @@ export async function createCheckSheet(req: Request, res: Response) {
       body.inputAcquySOC ?? body.input_acquy_soc ?? null,
       body.acquySOH ?? body.acquy_soh ?? null,
       body.acquySOC ?? body.acquy_soc ?? null,
-      body.songNungResultStatus ?? body.song_nung_result_status ?? null,
+      songNungResultVal,
+      songNungLocationVal,
+      body.needsEngineWash ?? body.needs_engine_wash ?? null,
       body.undercarriageStatus ?? body.undercarriage_status ?? null,
       body.keyType ?? body.key_type ?? null,
       body.smartkeyStatus ?? body.smartkey_status ?? null,
@@ -430,6 +440,10 @@ export async function updateCheckSheet(req: Request, res: Response) {
       acquy_soc: { col: 'acquy_soc', isNum: true },
       songNungResultStatus: { col: 'song_nung_result_status' },
       song_nung_result_status: { col: 'song_nung_result_status' },
+      songNungLocation: { col: 'song_nung_location' },
+      song_nung_location: { col: 'song_nung_location' },
+      needsEngineWash: { col: 'needs_engine_wash' },
+      needs_engine_wash: { col: 'needs_engine_wash' },
       undercarriageStatus: { col: 'undercarriage_status' },
       undercarriage_status: { col: 'undercarriage_status' },
       keyType: { col: 'key_type' },
@@ -454,6 +468,17 @@ export async function updateCheckSheet(req: Request, res: Response) {
           values.push(val);
           fields.push(`${mapping.col} = $${values.length}`);
         }
+      }
+    }
+
+    const incomingSongNungStatus = patch.songNungResultStatus ?? patch.song_nung_result_status;
+    if (incomingSongNungStatus !== undefined && incomingSongNungStatus !== 'draft') {
+      const locIdx = fields.findIndex((f) => f.startsWith('song_nung_location ='));
+      if (locIdx >= 0) {
+        values[locIdx] = null;
+      } else {
+        values.push(null);
+        fields.push(`song_nung_location = $${values.length}`);
       }
     }
 
