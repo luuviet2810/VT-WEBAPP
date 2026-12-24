@@ -322,6 +322,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
   const [songNungResultStatus, setSongNungResultStatus] = useState<'draft' | 'printed' | 'none' | undefined>(undefined)
   const [songNungLocation, setSongNungLocation] = useState<'big_lot' | 'near_dirt_lot' | undefined>(undefined)
   const [needsEngineWash, setNeedsEngineWash] = useState<'yes' | 'no' | undefined>(undefined)
+  const [engineWashStatus, setEngineWashStatus] = useState<'not_washed' | 'washed' | null | undefined>(undefined)
   const [undercarriageStatus, setUndercarriageStatus] = useState<'ok' | 'slightly_rusty' | 'very_rusty' | undefined>(undefined)
   const [keyType, setKeyType] = useState<'smartkey' | 'mechanical' | 'both' | undefined>(undefined)
   const [smartkeyStatus, setSmartkeyStatus] = useState<'one' | 'two' | 'damaged' | undefined>(undefined)
@@ -363,6 +364,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       songNungResultStatus: songNungResultStatus as CheckSheet['songNungResultStatus'],
       songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
       needsEngineWash: needsEngineWash ?? null,
+      engineWashStatus: needsEngineWash === 'yes' ? (engineWashStatus ?? 'not_washed') : null,
       undercarriageStatus: undercarriageStatus as CheckSheet['undercarriageStatus'],
       keyType: keyType as CheckSheet['keyType'],
       smartkeyStatus: smartkeyStatus as CheckSheet['smartkeyStatus'],
@@ -415,6 +417,9 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
           setInputGheChinhDien(undefined)
           setInputNotes('')
           setSongNungResultStatus(undefined)
+          setSongNungLocation(undefined)
+          setNeedsEngineWash(undefined)
+          setEngineWashStatus(undefined)
           setUndercarriageStatus(undefined)
           setKeyType(undefined)
           setSmartkeyStatus(undefined)
@@ -458,6 +463,9 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
             sheet.songNungResultStatus === 'draft' ? (sheet.songNungLocation ?? undefined) : undefined,
           )
           setNeedsEngineWash(sheet.needsEngineWash ?? undefined)
+          setEngineWashStatus(
+            sheet.needsEngineWash === 'yes' ? (sheet.engineWashStatus ?? 'not_washed') : null,
+          )
           setUndercarriageStatus(sheet.undercarriageStatus ?? undefined)
           setKeyType(sheet.keyType ?? undefined)
           setSmartkeyStatus(sheet.smartkeyStatus ?? undefined)
@@ -486,10 +494,11 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
         // Mark init complete so auto-save can start
         initRef.current = true
 
-        // Ensure the sheet is in the Zustand store so VehicleList previews
-        // and other components see it immediately — no page refresh needed.
+        // Sync store checkSheets with latest server state (including engineWashStatus)
         useStore.setState((s) => {
-          if (s.checkSheets.some((cs) => cs.id === sheet.id)) return s
+          if (s.checkSheets.some((cs) => cs.id === sheet.id)) {
+            return { checkSheets: s.checkSheets.map((cs) => (cs.id === sheet.id ? sheet : cs)) }
+          }
           return { checkSheets: [sheet, ...s.checkSheets] }
         })
       } catch (err) {
@@ -601,6 +610,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       songNungResultStatus,
       songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
       needsEngineWash: needsEngineWash ?? null,
+      engineWashStatus: needsEngineWash === 'yes' ? (liveEngineWashStatus ?? 'not_washed') : null,
       undercarriageStatus,
       keyType,
       smartkeyStatus,
@@ -626,6 +636,18 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
   }, [sheetId, checkerId, checkDate, fuelLevel, screen, rearCamera, hipass, rearSensor, dashcam, interior, exterior, exteriorPhotos, inputDieuHoa, inputSuoiGhe, inputTireState, inputTireInflated, outputTireInflated, cabinAirFilter, engineOilLevel, engineAirFilter, inputDenPhaCot, inputMotorGuongNutBam, inputCuaSo, inputGheChinhDien, inputNotes, outCheck, outNotes, inputAcquySOH, inputAcquySOC, acquySOH, acquySOC, songNungResultStatus, songNungLocation, needsEngineWash, undercarriageStatus, keyType, smartkeyStatus, outKeyType, outSmartkeyStatus])
+
+  // ====== ENGINE WASH LIVE STATUS (read-only) ======
+  const liveEngineWashStatus = useMemo<'not_washed' | 'washed' | null>(() => {
+    if (needsEngineWash !== 'yes') return null
+    const canonicalTask = tasks.find(
+      (t) => t.vehicleId === vehicle.id && t.ruleId === 'in_engine_wash',
+    )
+    if (canonicalTask) {
+      return canonicalTask.status === 'done' ? 'washed' : 'not_washed'
+    }
+    return engineWashStatus === 'washed' ? 'washed' : 'not_washed'
+  }, [needsEngineWash, tasks, vehicle.id, engineWashStatus])
 
   // ====== SUMMARY COUNTS ======
   const summaryCounts = useMemo(() => {
@@ -1028,11 +1050,16 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     // Bơm lốp chưa? (Đầu vào) — "Chưa" → rule engine tạo task "Bơm lốp"
     if (inputTireInflated === 'not_yet') labels.push({ text: 'Chưa bơm lốp', bold: true })
 
+    // Phải rửa máy không? - Có thì tạo nhãn phát hiện
+    if (needsEngineWash === 'yes') {
+      labels.push({ text: 'Rửa máy', bold: true })
+    }
+
     // SOC ắc quy < 50%
     if ((inputAcquySOC ?? 100) < 50) labels.push({ text: 'Ắc quy yếu', bold: true })
 
     return labels
-  }, [type, screen, rearCamera, rearSensor, dashcam, inputDieuHoa, inputSuoiGhe, interior, exterior, fuelLevel, inputTireState, inputTireInflated, inputAcquySOC])
+  }, [type, screen, rearCamera, rearSensor, dashcam, inputDieuHoa, inputSuoiGhe, interior, exterior, fuelLevel, inputTireState, inputTireInflated, needsEngineWash, inputAcquySOC])
 
   // Issue labels cho Đầu ra
   const outIssueLabels = useMemo(() => {
@@ -1328,8 +1355,27 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
                     { value: 'no', label: 'Không' },
                   ]}
                   value={needsEngineWash}
-                  onChange={(v) => setNeedsEngineWash(v as 'yes' | 'no')}
+                  onChange={(v) => {
+                    const nextWash = v as 'yes' | 'no'
+                    setNeedsEngineWash(nextWash)
+                    if (nextWash === 'yes') {
+                      const canonicalTask = tasks.find(
+                        (t) => t.vehicleId === vehicle.id && t.ruleId === 'in_engine_wash',
+                      )
+                      setEngineWashStatus(canonicalTask?.status === 'done' ? 'washed' : 'not_washed')
+                    } else {
+                      setEngineWashStatus(null)
+                    }
+                  }}
                 />
+                {needsEngineWash === 'yes' && liveEngineWashStatus && (
+                  <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <span className="text-xs font-medium text-slate-600">Tình trạng rửa máy</span>
+                    <Badge tone={liveEngineWashStatus === 'washed' ? 'green' : 'orange'}>
+                      {liveEngineWashStatus === 'washed' ? 'Đã rửa' : 'Chưa rửa'}
+                    </Badge>
+                  </div>
+                )}
               </div>
 
               {/* Kiểm tra gầm (chụp ảnh gầm) */}

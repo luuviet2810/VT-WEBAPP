@@ -340,6 +340,7 @@ export interface CheckSheet {
   songNungResultStatus?: 'draft' | 'printed' | 'none'
   songNungLocation?: 'big_lot' | 'near_dirt_lot' | null
   needsEngineWash?: 'yes' | 'no' | null
+  engineWashStatus?: 'not_washed' | 'washed' | null
   keyType?: 'smartkey' | 'mechanical' | 'both'
   smartkeyStatus?: 'one' | 'two' | 'damaged'
   // Kiểm tra gầm

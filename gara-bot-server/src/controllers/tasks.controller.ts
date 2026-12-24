@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { query } from '../database/index.js';
+import { ENGINE_WASH_RULE_ID, ENGINE_WASH_STATUS_NOT_WASHED, ENGINE_WASH_STATUS_WASHED } from '../utils/engineWashSync.js';
 
 export function mapTaskRow(row: any) {
   return {
@@ -172,12 +173,16 @@ export async function createTask(req: Request, res: Response) {
     const targetModelSnap = vehicleModelSnapshot ?? vehicle_model_snapshot ?? null;
     const targetPlateSnap = vehiclePlateSnapshot ?? vehicle_plate_snapshot ?? null;
 
-    // Chống tạo task trùng từ rule_engine (Idempotency):
-    // Nếu cùng vehicle_id và rule_id và task chưa xong (status !== 'done') -> trả về task hiện có
+    // Chống tạo task trùng từ rule_engine (Idempotency).
+    // Rửa máy có một task canonical cho mỗi xe; completed history is retained.
     if (targetVehicleId && targetRuleId) {
       const existingTask = await query(
-        `SELECT * FROM tasks WHERE vehicle_id = $1 AND rule_id = $2 AND status != 'done' LIMIT 1`,
-        [targetVehicleId, targetRuleId]
+        `SELECT * FROM tasks
+         WHERE vehicle_id = $1 AND rule_id = $2
+           AND ($2 = $3 OR status != 'done')
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [targetVehicleId, targetRuleId, ENGINE_WASH_RULE_ID]
       );
 
       if (existingTask.rows.length > 0) {
@@ -329,6 +334,21 @@ export async function updateTask(req: Request, res: Response) {
 
     const result = await query(updateSql, values);
     const updated = result.rows[0];
+
+    // Đồng bộ hai chiều trạng thái Rửa máy về Checksheet đầu vào
+    if (updated.rule_id === ENGINE_WASH_RULE_ID && updated.vehicle_id) {
+      const nextWashStatus = updated.status === 'done'
+        ? ENGINE_WASH_STATUS_WASHED
+        : ENGINE_WASH_STATUS_NOT_WASHED;
+      await query(
+        `UPDATE check_sheets
+         SET engine_wash_status = $1, updated_at = now()
+         WHERE vehicle_id = $2
+           AND type = 'in'
+           AND needs_engine_wash = 'yes'`,
+        [nextWashStatus, updated.vehicle_id]
+      );
+    }
 
     // Ghi log hoạt động nếu đổi trạng thái
     if (patch.status && patch.status !== current.status) {

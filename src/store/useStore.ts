@@ -752,6 +752,16 @@ export const useStore = create<StoreState>()(
 
       // Auto-sync CheckSheet when a rule_engine task is moved to Done
       const updatedTask = get().tasks.find((t) => t.id === id)
+      if (updatedTask?.ruleId === 'in_engine_wash' && updatedTask.vehicleId && patch.status !== undefined) {
+        const nextWashStatus = updatedTask.status === 'done' ? 'washed' : 'not_washed'
+        set((s) => ({
+          checkSheets: s.checkSheets.map((c) =>
+            c.vehicleId === updatedTask.vehicleId && c.type === 'in' && c.needsEngineWash === 'yes'
+              ? { ...c, engineWashStatus: nextWashStatus }
+              : c
+          ),
+        }))
+      }
       if (updatedTask?.ruleId && patch.status === 'done' && taskBefore?.status !== 'done') {
         const sheetType = updatedTask.ruleId.startsWith('out_') ? 'out' : 'in'
         const sheets = get().checkSheets
@@ -997,6 +1007,13 @@ export const useStore = create<StoreState>()(
           continue
         }
 
+        if (match.ruleId === 'in_engine_wash') {
+          if (match.title !== gen.title) {
+            get().updateTask(match.id, { title: gen.title })
+          }
+          continue
+        }
+
         if (match.title !== gen.title || match.status !== gen.status) {
           get().updateTask(match.id, { title: gen.title, status: gen.status })
         }
@@ -1181,7 +1198,7 @@ export const useStore = create<StoreState>()(
         // Auto-generate tasks from updated checksheet using rule engine
         const vehicle = get().vehicles.find((v) => v.id === updated.vehicleId)
         if (vehicle && vehicle.status !== 'sold') {
-          get().generateTasksFromSheet(updated, vehicle.plate)
+          await get().generateTasksFromSheet(updated, vehicle.plate)
         }
       } catch (err) {
         // Revert optimistic update

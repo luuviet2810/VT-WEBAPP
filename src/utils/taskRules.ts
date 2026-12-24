@@ -370,6 +370,19 @@ const ruleSongNungDraft: Rule = {
   },
 }
 
+// ====== RỬA MÁY RULES ======
+
+const ruleEngineWashNeeded: Rule = {
+  id: 'in_engine_wash',
+  title: 'Rửa máy',
+  description: 'Rửa máy theo Checksheet đầu vào',
+  priority: 'low',
+  evaluate(ctx: RuleContext) {
+    if (ctx.sheet.type !== 'in') return false
+    return ctx.sheet.needsEngineWash === 'yes'
+  },
+}
+
 // ====== KIỂM TRA GẦM RULES ======
 
 const ruleUndercarriageVeryRusty: Rule = {
@@ -542,6 +555,8 @@ const ALL_RULES: Rule[] = [
   // Song nưng
   ruleSongNungNeeded,
   ruleSongNungDraft,
+  // Rửa máy
+  ruleEngineWashNeeded,
   // Kiểm tra gầm
   ruleUndercarriageVeryRusty,
   // Chìa khóa

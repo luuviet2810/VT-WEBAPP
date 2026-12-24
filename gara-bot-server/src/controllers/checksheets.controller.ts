@@ -11,6 +11,7 @@ import {
   isCheckSheetRowComplete,
 } from '../notifications/checksheetInspector.js';
 import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
+import { syncEngineWashTaskInTx } from '../utils/engineWashSync.js';
 
 async function enqueueCheckSheetCompletedInTx(
   tx: pg.PoolClient,
@@ -123,6 +124,8 @@ export function mapCheckSheetRow(row: any) {
     song_nung_location: row.song_nung_location ?? undefined,
     needsEngineWash: row.needs_engine_wash ?? undefined,
     needs_engine_wash: row.needs_engine_wash ?? undefined,
+    engineWashStatus: row.engine_wash_status ?? undefined,
+    engine_wash_status: row.engine_wash_status ?? undefined,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -338,7 +341,7 @@ export async function createCheckSheet(req: Request, res: Response) {
     try {
       await client.query('BEGIN');
       const result = await client.query(insertSql, values);
-      createdRow = result.rows[0];
+      createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
 
       // Chỉ thông báo nếu phiếu tạo ra đã hoàn thành đầy đủ (không gửi cho bản nháp rỗng)
       if (isCheckSheetRowComplete(createdRow)) {
@@ -519,7 +522,7 @@ export async function updateCheckSheet(req: Request, res: Response) {
 
       const beforeRow = beforeRes.rows[0];
       const result = await client.query(updateSql, values);
-      updatedRow = result.rows[0];
+      updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
 
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);

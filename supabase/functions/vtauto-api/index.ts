@@ -4488,6 +4488,76 @@ function extractVerifiedCheckSheetIssues(row) {
   return { issueCount: issues.length, issueSummary: summary };
 }
 
+// gara-bot-server/src/utils/engineWashSync.ts
+var ENGINE_WASH_RULE_ID = "in_engine_wash";
+var ENGINE_WASH_STATUS_NOT_WASHED = "not_washed";
+var ENGINE_WASH_STATUS_WASHED = "washed";
+async function syncEngineWashTaskInTx(tx, row) {
+  if (row.type !== "in") return row;
+  if (row.needs_engine_wash === "no") {
+    await tx.query(
+      `DELETE FROM public.tasks
+       WHERE vehicle_id = $1 AND rule_id = $2 AND status <> 'done'`,
+      [row.vehicle_id, ENGINE_WASH_RULE_ID]
+    );
+    if (row.engine_wash_status !== null) {
+      const result = await tx.query(
+        `UPDATE public.check_sheets
+         SET engine_wash_status = NULL, updated_at = now()
+         WHERE id = $1
+         RETURNING *`,
+        [row.id]
+      );
+      return result.rows[0] ?? row;
+    }
+    return row;
+  }
+  if (row.needs_engine_wash !== "yes") return row;
+  const existing = await tx.query(
+    `SELECT * FROM public.tasks
+     WHERE vehicle_id = $1 AND rule_id = $2
+     ORDER BY created_at DESC
+     LIMIT 1
+     FOR UPDATE`,
+    [row.vehicle_id, ENGINE_WASH_RULE_ID]
+  );
+  const task = existing.rows[0];
+  if (!task) {
+    const vehicle = await tx.query(
+      "SELECT model, plate FROM public.vehicles WHERE id = $1 LIMIT 1",
+      [row.vehicle_id]
+    );
+    const vehicleRow = vehicle.rows[0] ?? { model: null, plate: null };
+    await tx.query(
+      `INSERT INTO public.tasks (
+        title, description, checklist, priority, status, vehicle_id,
+        rule_id, source, deferred, sold_handled,
+        vehicle_model_snapshot, vehicle_plate_snapshot, created_at
+      ) VALUES ($1, $2, '[]'::jsonb, 'low', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
+      [
+        "R\u1EEDa m\xE1y",
+        "R\u1EEDa m\xE1y theo Checksheet \u0111\u1EA7u v\xE0o",
+        row.vehicle_id,
+        ENGINE_WASH_RULE_ID,
+        vehicleRow.model,
+        vehicleRow.plate
+      ]
+    );
+  }
+  const status = task?.status === "done" ? ENGINE_WASH_STATUS_WASHED : ENGINE_WASH_STATUS_NOT_WASHED;
+  if (row.engine_wash_status !== status) {
+    const result = await tx.query(
+      `UPDATE public.check_sheets
+       SET engine_wash_status = $1, updated_at = now()
+       WHERE id = $2
+       RETURNING *`,
+      [status, row.id]
+    );
+    return result.rows[0] ?? row;
+  }
+  return row;
+}
+
 // gara-bot-server/src/controllers/checksheets.controller.ts
 async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
   const [vehRes, checkerRes] = await Promise.all([
@@ -4591,6 +4661,8 @@ function mapCheckSheetRow(row) {
     song_nung_location: row.song_nung_location ?? void 0,
     needsEngineWash: row.needs_engine_wash ?? void 0,
     needs_engine_wash: row.needs_engine_wash ?? void 0,
+    engineWashStatus: row.engine_wash_status ?? void 0,
+    engine_wash_status: row.engine_wash_status ?? void 0,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -4781,7 +4853,7 @@ async function createCheckSheet(req, res) {
     try {
       await client.query("BEGIN");
       const result = await client.query(insertSql, values);
-      createdRow = result.rows[0];
+      createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       if (isCheckSheetRowComplete(createdRow)) {
         await enqueueCheckSheetCompletedInTx(client, createdRow, req.user?.name);
       }
@@ -4946,7 +5018,7 @@ async function updateCheckSheet(req, res) {
       }
       const beforeRow = beforeRes.rows[0];
       const result = await client.query(updateSql, values);
-      updatedRow = result.rows[0];
+      updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);
       if (!wasComplete && nowComplete) {
@@ -5335,8 +5407,12 @@ async function createTask(req, res) {
     const targetPlateSnap = vehiclePlateSnapshot ?? vehicle_plate_snapshot ?? null;
     if (targetVehicleId && targetRuleId) {
       const existingTask = await query(
-        `SELECT * FROM tasks WHERE vehicle_id = $1 AND rule_id = $2 AND status != 'done' LIMIT 1`,
-        [targetVehicleId, targetRuleId]
+        `SELECT * FROM tasks
+         WHERE vehicle_id = $1 AND rule_id = $2
+           AND ($2 = $3 OR status != 'done')
+         ORDER BY created_at DESC
+         LIMIT 1`,
+        [targetVehicleId, targetRuleId, ENGINE_WASH_RULE_ID]
       );
       if (existingTask.rows.length > 0) {
         return res.status(200).json({
@@ -5471,6 +5547,17 @@ async function updateTask(req, res) {
     `;
     const result = await query(updateSql, values);
     const updated = result.rows[0];
+    if (updated.rule_id === ENGINE_WASH_RULE_ID && updated.vehicle_id) {
+      const nextWashStatus = updated.status === "done" ? ENGINE_WASH_STATUS_WASHED : ENGINE_WASH_STATUS_NOT_WASHED;
+      await query(
+        `UPDATE check_sheets
+         SET engine_wash_status = $1, updated_at = now()
+         WHERE vehicle_id = $2
+           AND type = 'in'
+           AND needs_engine_wash = 'yes'`,
+        [nextWashStatus, updated.vehicle_id]
+      );
+    }
     if (patch.status && patch.status !== current.status) {
       const statusLabels = {
         todo: "Ch\u01B0a b\u1EAFt \u0111\u1EA7u",
