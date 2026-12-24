@@ -54,7 +54,7 @@ export async function syncEngineWashTaskInTx(tx: pg.PoolClient, row: any): Promi
         title, description, checklist, priority, status, vehicle_id,
         rule_id, source, deferred, sold_handled,
         vehicle_model_snapshot, vehicle_plate_snapshot, created_at
-      ) VALUES ($1, $2, '[]'::jsonb, 'low', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
+      ) VALUES ($1, $2, '[]'::jsonb, 'high', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
       [
         'Rửa máy',
         'Rửa máy theo Checksheet đầu vào',

@@ -17,6 +17,7 @@ export interface GeneratedTask {
   description: string
   priority: TaskPriority
   status: TaskStatus
+  deferred: boolean
   vehicleId: string
   checklist: { id: string; text: string; done: boolean }[]
   ruleId: string
@@ -34,9 +35,11 @@ export interface Rule {
   title: string
   description: string
   priority: TaskPriority
+  deferred?: boolean
   evaluate(ctx: RuleContext): boolean
   /** Dynamic title override — e.g. "Bọc lại 3 ghế" instead of static "Bọc lại ghế" */
   generateTitle?(ctx: RuleContext): string
+  generateDescription?(ctx: RuleContext): string
 }
 
 function uid(prefix: string): string {
@@ -64,6 +67,7 @@ const ruleInteriorDirty: Rule = {
   title: 'Vệ sinh nội thất',
   description: 'Nội thất xe bẩn cần được vệ sinh',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     return countDirtySeats(ctx) > 0
   },
@@ -74,6 +78,7 @@ const ruleInteriorTorn: Rule = {
   title: 'Bọc lại ghế',
   description: 'Ghế xe bị rách cần được bọc lại',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     return countTornSeats(ctx) > 0
   },
@@ -90,6 +95,7 @@ const ruleDieuHoaNeedGas: Rule = {
   title: 'Đổ ga điều hòa',
   description: 'Điều hòa hết gas cần được nạp ga',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputDieuHoa?.status === 'need_gas'
@@ -102,7 +108,7 @@ const ruleSuoiGheBroken: Rule = {
   id: 'in_suoi_ghe_broken',
   title: 'Sửa nút sưởi ghế',
   description: 'Nút sưởi ghế bị hỏng cần được sửa',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputSuoiGhe?.status === 'broken'
@@ -115,7 +121,7 @@ const ruleRearCameraBroken: Rule = {
   id: 'in_rear_camera_broken',
   title: 'Kiểm tra camera lùi',
   description: 'Camera lùi bị hỏng cần được kiểm tra/sửa',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.rearCamera === 'broken'
@@ -126,7 +132,7 @@ const ruleRearCameraBlurry: Rule = {
   id: 'in_rear_camera_blurry',
   title: 'Thay cam lùi xe',
   description: 'Camera lùi bị mờ cần được thay thế',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.rearCamera === 'blurry'
@@ -137,7 +143,7 @@ const ruleRearSensorBroken: Rule = {
   id: 'in_rear_sensor_broken',
   title: 'Sửa cảm biến lùi',
   description: 'Cảm biến lùi bị hỏng cần được sửa',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.rearSensor === 'broken'
@@ -148,7 +154,7 @@ const ruleRearSensorNone: Rule = {
   id: 'in_rear_sensor_none',
   title: 'Lắp cảm biến lùi',
   description: 'Xe chưa có cảm biến lùi cần được lắp đặt',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.rearSensor === 'none'
@@ -162,6 +168,7 @@ const ruleDashcamMaybe: Rule = {
   title: 'Lắp thẻ nhớ camera hành trình',
   description: 'Camera hành trình cần thẻ nhớ để hoạt động',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.dashcam === 'maybe'
@@ -173,6 +180,7 @@ const ruleDashcamNone: Rule = {
   title: 'Lắp camera hành trình',
   description: 'Xe chưa có camera hành trình cần được lắp đặt',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.dashcam === 'none'
@@ -186,6 +194,7 @@ const ruleAcquySOCLow: Rule = {
   title: 'Sạc ắc quy',
   description: 'SOH hoặc SOC ắc quy đầu vào dưới 50%, cần sạc pin',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     // Missing SOH/SOC = unchecked, never creates a task.
@@ -202,6 +211,7 @@ const ruleTireBad: Rule = {
   title: 'Kiểm tra lốp',
   description: 'Lốp xe mòn hoặc hỏng cần được kiểm tra',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputTireState?.status === 'none'
@@ -215,6 +225,7 @@ const ruleInputTireNotInflated: Rule = {
   title: 'Bơm lốp',
   description: 'Lốp xe chưa được bơm (kiểm tra đầu vào), cần bơm lốp',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputTireInflated === 'not_yet'
@@ -230,6 +241,7 @@ const ruleCabinAirFilterDirty: Rule = {
   title: 'Thay lọc gió trong',
   description: 'Lọc gió trong bẩn, cần thay lọc mới',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.cabinAirFilter === 'dirty'
@@ -259,7 +271,7 @@ const ruleInputDenPhaCotError: Rule = {
   id: 'in_den_pha_cot_error',
   title: 'Lỗi đèn (Pha, Cốt, Cảnh báo, Phanh)',
   description: 'Đèn (Pha, Cốt, Cảnh báo, Phanh) báo lỗi cần kiểm tra',
-  priority: 'low',
+  priority: 'high',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputDenPhaCot === 'error'
@@ -271,6 +283,7 @@ const ruleInputMotorGuongError: Rule = {
   title: 'Lỗi Motor Gương, Nút bấm',
   description: 'Motor Gương, Nút bấm báo lỗi cần kiểm tra',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputMotorGuongNutBam === 'error'
@@ -281,7 +294,7 @@ const ruleInputCuaSoError: Rule = {
   id: 'in_cua_so_error',
   title: 'Lỗi cửa sổ',
   description: 'Cửa sổ báo lỗi cần kiểm tra',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputCuaSo === 'error'
@@ -292,7 +305,7 @@ const ruleInputGheChinhDienError: Rule = {
   id: 'in_ghe_chinh_dien_error',
   title: 'Lỗi ghế chỉnh điện',
   description: 'Ghế chỉnh điện báo lỗi cần kiểm tra',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.inputGheChinhDien === 'error'
@@ -305,7 +318,7 @@ const ruleScreenBroken: Rule = {
   id: 'in_screen_broken',
   title: 'Sửa màn hình',
   description: 'Màn hình xe bị hỏng cần được sửa',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.screen === 'broken'
@@ -324,7 +337,7 @@ const rulePaintNeeded: Rule = {
   id: 'in_paint_needed',
   title: 'Cần sơn',
   description: 'Ngoại thất có vết móp hoặc đổi màu cần sơn lại',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return countPaintIssues(ctx) > 0
@@ -342,6 +355,7 @@ const ruleFuelEmpty: Rule = {
   title: 'Đổ nhiên liệu',
   description: 'Mức nhiên liệu thấp cần được đổ thêm',
   priority: 'low',
+  deferred: true,
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.fuelLevel === 'empty'
@@ -350,6 +364,12 @@ const ruleFuelEmpty: Rule = {
 
 // ====== SONG NƯNG RULES ======
 
+function formatSongNungLocation(loc?: CheckSheet['songNungLocation']): string | null {
+  if (loc === 'big_lot') return 'Bãi lớn'
+  if (loc === 'near_dirt_lot') return 'Gần bãi đất'
+  return null
+}
+
 const ruleSongNungNeeded: Rule = {
   id: 'song_nung_needed',
   title: 'Đi song nưng ngay',
@@ -357,6 +377,10 @@ const ruleSongNungNeeded: Rule = {
   priority: 'high',
   evaluate(ctx: RuleContext) {
     return ctx.sheet.songNungResultStatus === 'none'
+  },
+  generateDescription(ctx: RuleContext) {
+    const loc = formatSongNungLocation(ctx.sheet.songNungLocation)
+    return loc ? `Song nưng chưa có kết quả, cần đi kiểm định (${loc})` : 'Song nưng chưa có kết quả, cần đi kiểm định'
   },
 }
 
@@ -368,6 +392,10 @@ const ruleSongNungDraft: Rule = {
   evaluate(ctx: RuleContext) {
     return ctx.sheet.songNungResultStatus === 'draft'
   },
+  generateDescription(ctx: RuleContext) {
+    const loc = formatSongNungLocation(ctx.sheet.songNungLocation)
+    return loc ? `Đã có bản nháp song nưng tại ${loc}, cần in bản chính` : 'Đã có bản nháp song nưng, cần in bản chính'
+  },
 }
 
 // ====== RỬA MÁY RULES ======
@@ -376,7 +404,7 @@ const ruleEngineWashNeeded: Rule = {
   id: 'in_engine_wash',
   title: 'Rửa máy',
   description: 'Rửa máy theo Checksheet đầu vào',
-  priority: 'low',
+  priority: 'high',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.needsEngineWash === 'yes'
@@ -389,7 +417,7 @@ const ruleUndercarriageVeryRusty: Rule = {
   id: 'in_undercarriage_very_rusty',
   title: 'Xử lý gầm bị gỉ',
   description: 'Gầm xe gỉ nhiều cần được xử lý / thay thế',
-  priority: 'high',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     return ctx.sheet.undercarriageStatus === 'very_rusty'
   },
@@ -401,7 +429,7 @@ const ruleSmartkeyDamaged: Rule = {
   id: 'in_smartkey_damaged',
   title: 'Kiểm tra chìa khóa hỏng',
   description: 'Chìa khóa thông minh bị hỏng cần được kiểm tra và thay thế',
-  priority: 'low',
+  priority: 'medium',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
     return ctx.sheet.smartkeyStatus === 'damaged'
@@ -576,28 +604,55 @@ const ALL_RULES: Rule[] = [
 
 // ====== MAIN EXPORT ======
 
-export function generateTasks(sheet: CheckSheet, vehiclePlate: string): GeneratedTask[] {
+const RULE_BY_ID = new Map(ALL_RULES.map((r) => [r.id, r]))
+
+export function escalateDepositedClassification(
+  priority: TaskPriority,
+  deferred: boolean,
+): { priority: TaskPriority; deferred: boolean } {
+  const nextPriority: TaskPriority =
+    priority === 'low' ? 'medium' : priority === 'medium' ? 'high' : priority
+  return { priority: nextPriority, deferred: false }
+}
+
+export function getRuleClassification(
+  ruleId: string,
+  options?: { isDeposited?: boolean },
+): { priority: TaskPriority; deferred: boolean } {
+  const rule = RULE_BY_ID.get(ruleId)
+  const basePriority: TaskPriority = rule?.priority ?? 'low'
+  const baseDeferred = Boolean(rule?.deferred)
+  if (options?.isDeposited) {
+    return escalateDepositedClassification(basePriority, baseDeferred)
+  }
+  return { priority: basePriority, deferred: baseDeferred }
+}
+
+export function generateTasks(
+  sheet: CheckSheet,
+  vehiclePlate: string,
+  options?: { isDeposited?: boolean },
+): GeneratedTask[] {
   const ctx: RuleContext = { sheet, vehiclePlate }
 
-  const triggered = ALL_RULES.filter((rule) => {
-    const result = rule.evaluate(ctx)
-    if (result) {
-    }
-    return result
-  })
+  const triggered = ALL_RULES.filter((rule) => rule.evaluate(ctx))
 
-  const result = triggered.map((rule) => ({
-    id: uid('task'),
-    title: rule.generateTitle ? rule.generateTitle(ctx) : rule.title,
-    description: rule.description,
-    priority: rule.priority,
-    status: 'todo' as TaskStatus,
-    vehicleId: sheet.vehicleId,
-    checklist: [],
-    ruleId: rule.id,
-    source: 'rule_engine' as const,
-    createdAt: new Date().toISOString(),
-  }))
+  const result = triggered.map((rule) => {
+    const classification = getRuleClassification(rule.id, options)
+    return {
+      id: uid('task'),
+      title: rule.generateTitle ? rule.generateTitle(ctx) : rule.title,
+      description: rule.generateDescription ? rule.generateDescription(ctx) : rule.description,
+      priority: classification.priority,
+      status: 'todo' as TaskStatus,
+      deferred: classification.deferred,
+      vehicleId: sheet.vehicleId,
+      checklist: [],
+      ruleId: rule.id,
+      source: 'rule_engine' as const,
+      createdAt: new Date().toISOString(),
+    }
+  })
 
   return result
 }

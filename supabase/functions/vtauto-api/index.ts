@@ -4533,7 +4533,7 @@ async function syncEngineWashTaskInTx(tx, row) {
         title, description, checklist, priority, status, vehicle_id,
         rule_id, source, deferred, sold_handled,
         vehicle_model_snapshot, vehicle_plate_snapshot, created_at
-      ) VALUES ($1, $2, '[]'::jsonb, 'low', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
+      ) VALUES ($1, $2, '[]'::jsonb, 'high', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
       [
         "R\u1EEDa m\xE1y",
         "R\u1EEDa m\xE1y theo Checksheet \u0111\u1EA7u v\xE0o",

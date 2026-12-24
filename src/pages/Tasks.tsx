@@ -485,21 +485,21 @@ export default function Tasks() {
   // Filtered tasks
   const filtered = useMemo(() => searchFiltered.filter((t) => assigneeFilter === 'all' || t.assigneeId === assigneeFilter), [searchFiltered, assigneeFilter])
 
-  // Sort: priority (high→low), then title (A→Z), then plate number (numeric low→high)
+  // Sort: priority (high→low), then group same-type tasks (ruleId/title), then plate ascending
   const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 0, medium: 1, low: 2 }
   const sortTasks = (list: Task[]) => [...list].sort((a, b) => {
     const pa = PRIORITY_ORDER[a.priority] ?? 9
     const pb = PRIORITY_ORDER[b.priority] ?? 9
     if (pa !== pb) return pa - pb
-    const titleCmp = (a.title || '').localeCompare(b.title || '')
+    const typeA = a.ruleId || a.title || ''
+    const typeB = b.ruleId || b.title || ''
+    const typeCmp = typeA.localeCompare(typeB, 'vi')
+    if (typeCmp !== 0) return typeCmp
+    const titleCmp = (a.title || '').localeCompare(b.title || '', 'vi')
     if (titleCmp !== 0) return titleCmp
-    // Sort by plate number as numeric tiebreaker
-    const plateA = a.vehicleId ? vehiclesMap.get(a.vehicleId) ?? '' : ''
-    const plateB = b.vehicleId ? vehiclesMap.get(b.vehicleId) ?? '' : ''
-    const numA = parseInt(plateA, 10)
-    const numB = parseInt(plateB, 10)
-    if (!isNaN(numA) && !isNaN(numB)) return numA - numB
-    return plateA.localeCompare(plateB)
+    const plateA = (a.vehicleId ? vehiclesMap.get(a.vehicleId) : undefined) ?? a.vehiclePlateSnapshot ?? ''
+    const plateB = (b.vehicleId ? vehiclesMap.get(b.vehicleId) : undefined) ?? b.vehiclePlateSnapshot ?? ''
+    return plateA.localeCompare(plateB, 'vi', { numeric: true })
   })
 
   const isSoldVehicleTask = (t: Task) => {

@@ -17,7 +17,7 @@ import {
   User,
   Vehicle,
 } from '../types'
-import { generateTasks } from '../utils/taskRules'
+import { generateTasks, getRuleClassification } from '../utils/taskRules'
 import { getAutoSyncPatch } from '../utils/ruleFieldMap'
 import { getThumbnailForUrl } from '../utils/thumbnailCache'
 import { getVehicleWorkflowStatus, WORKFLOW_STATUS_LABEL } from '../utils/vehicleWorkflow'
@@ -523,6 +523,17 @@ export const useStore = create<StoreState>()(
 
         try {
           await vehicleService.updateVehicle(id, vehiclePatch)
+          if (vehiclePatch.status === 'deposited' && before?.status !== 'deposited') {
+            const pendingAutoTasks = get().tasks.filter(
+              (t) => t.vehicleId === id && t.status === 'todo' && Boolean(t.ruleId),
+            )
+            for (const t of pendingAutoTasks) {
+              const target = getRuleClassification(t.ruleId!, { isDeposited: true })
+              if (t.deferred || t.priority !== target.priority) {
+                get().updateTask(t.id, { priority: target.priority, deferred: target.deferred })
+              }
+            }
+          }
           get().loadVehicleTimeline(id)
           return true
         } catch (err) {
@@ -931,10 +942,12 @@ export const useStore = create<StoreState>()(
     generateTasksFromSheet: async (sheet, vehiclePlate) => {
       if (!sheet.vehicleId) return
       return enqueueTaskGeneration(sheet.vehicleId, async () => {
-      const generated = generateTasks(sheet, vehiclePlate)
       const stateBefore = get()
       const vehicleId = sheet.vehicleId
       const genVehicle = vehicleId ? stateBefore.vehicles.find((v) => v.id === vehicleId) : undefined
+      const generated = generateTasks(sheet, vehiclePlate, {
+        isDeposited: genVehicle?.status === 'deposited',
+      })
 
       // Sold vehicles keep historical tasks but must not receive new ones
       // from checksheet/rule evaluation.
@@ -989,6 +1002,7 @@ export const useStore = create<StoreState>()(
               checklist: gen.checklist,
               priority: gen.priority,
               status: gen.status,
+              deferred: gen.deferred,
               vehicleId: gen.vehicleId,
               vehicleModelSnapshot: genVehicle?.model ?? null,
               vehiclePlateSnapshot: genVehicle?.plate ?? vehiclePlate,
@@ -1014,8 +1028,19 @@ export const useStore = create<StoreState>()(
           continue
         }
 
-        if (match.title !== gen.title || match.status !== gen.status) {
-          get().updateTask(match.id, { title: gen.title, status: gen.status })
+        // Preserve doing/done tasks and manual assignments/priorities; only sync title
+        // (and escalate deposited todo tasks if still deferred/lower priority).
+        const patchMatch: Partial<Task> = {}
+        if (match.title !== gen.title) patchMatch.title = gen.title
+        if (match.status === 'todo' && genVehicle?.status === 'deposited') {
+          if (match.deferred) patchMatch.deferred = false
+          const rank: Record<string, number> = { low: 0, medium: 1, high: 2, urgent: 3 }
+          if ((rank[match.priority] ?? 0) < (rank[gen.priority] ?? 0)) {
+            patchMatch.priority = gen.priority
+          }
+        }
+        if (Object.keys(patchMatch).length > 0) {
+          get().updateTask(match.id, patchMatch)
         }
 
         const activeTexts = gen.checklist.map((item) => item.text)
