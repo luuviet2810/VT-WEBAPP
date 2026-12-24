@@ -19,6 +19,7 @@ SET
 FROM (
   SELECT
     t2.id,
+    t2.vehicle_id,
     CASE
       -- Chưa làm – Làm gấp
       WHEN t2.rule_id IN ('in_engine_wash', 'song_nung_needed', 'in_engine_oil_low', 'in_den_pha_cot_error') THEN 'high'
@@ -58,6 +59,6 @@ FROM (
         AND l.action <> 'Tạo nhiệm vụ'
     )
 ) AS base
-LEFT JOIN public.vehicles AS v ON v.id = t.vehicle_id
+LEFT JOIN public.vehicles AS v ON v.id = base.vehicle_id
 WHERE t.id = base.id
   AND base.base_priority IS NOT NULL;
