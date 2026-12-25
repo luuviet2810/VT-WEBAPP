@@ -45,19 +45,25 @@ export function buildTaskSummary(tasks: Task[], vehicles?: Vehicle[]): TaskGroup
     })
   }
 
-  const byTitle = new Map<string, Task[]>()
+  const byGroupKey = new Map<string, { label: string; tasks: Task[] }>()
   for (const t of incomplete) {
     if (!t.ruleId) continue
-    const list = byTitle.get(t.title) || []
-    list.push(t)
-    byTitle.set(t.title, list)
+    const isSongNungDraft = t.ruleId === 'song_nung_draft'
+    const key = isSongNungDraft ? 'auto-rule-song_nung_draft' : 'auto-' + t.title
+    const label = isSongNungDraft ? 'Cần in Song nưng' : t.title
+    const existing = byGroupKey.get(key)
+    if (existing) {
+      existing.tasks.push(t)
+    } else {
+      byGroupKey.set(key, { label, tasks: [t] })
+    }
   }
 
-  for (const [title, groupTasks] of byTitle) {
+  for (const [key, { label, tasks: groupTasks }] of byGroupKey) {
     const uniqueVehicles = new Set(groupTasks.map((t) => t.vehicleId).filter(Boolean))
     groups.push({
-      key: 'auto-' + title,
-      label: title,
+      key,
+      label,
       icon: '🤖',
       count: uniqueVehicles.size,
       isManual: false,

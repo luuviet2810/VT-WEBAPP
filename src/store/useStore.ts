@@ -17,7 +17,7 @@ import {
   User,
   Vehicle,
 } from '../types'
-import { generateTasks, getRuleClassification } from '../utils/taskRules'
+import { generateTasks, getRuleClassification, inferSongNungLocationFromTitle } from '../utils/taskRules'
 import { getAutoSyncPatch } from '../utils/ruleFieldMap'
 import { getThumbnailForUrl } from '../utils/thumbnailCache'
 import { getVehicleWorkflowStatus, WORKFLOW_STATUS_LABEL } from '../utils/vehicleWorkflow'
@@ -773,6 +773,30 @@ export const useStore = create<StoreState>()(
           ),
         }))
       }
+      if (updatedTask?.ruleId === 'song_nung_draft' && updatedTask.vehicleId && patch.status !== undefined && patch.status !== taskBefore?.status) {
+        const sheets = get().checkSheets
+          .filter((s) => s.vehicleId === updatedTask.vehicleId && s.type === 'in')
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        const sheet = sheets[0]
+        if (sheet) {
+          if (updatedTask.status === 'done' && sheet.songNungResultStatus === 'draft') {
+            set((s) => ({
+              checkSheets: s.checkSheets.map((c) =>
+                c.id === sheet.id ? { ...c, songNungResultStatus: 'printed' } : c
+              ),
+            }))
+          } else if (updatedTask.status !== 'done' && taskBefore?.status === 'done' && sheet.songNungResultStatus === 'printed') {
+            const restoredLocation = sheet.songNungLocation ?? inferSongNungLocationFromTitle(updatedTask.title)
+            set((s) => ({
+              checkSheets: s.checkSheets.map((c) =>
+                c.id === sheet.id
+                  ? { ...c, songNungResultStatus: 'draft', songNungLocation: restoredLocation }
+                  : c
+              ),
+            }))
+          }
+        }
+      }
       if (updatedTask?.ruleId && patch.status === 'done' && taskBefore?.status !== 'done') {
         const sheetType = updatedTask.ruleId.startsWith('out_') ? 'out' : 'in'
         const sheets = get().checkSheets
@@ -968,12 +992,28 @@ export const useStore = create<StoreState>()(
 
       const keepRuleIds = new Set(generated.map((g) => g.ruleId))
 
+      const isPrintedSongNung = sheet.type === 'in' && sheet.songNungResultStatus === 'printed'
       for (const existing of existingTasks) {
         if (!existing.ruleId || !keepRuleIds.has(existing.ruleId)) {
           // Don't delete completed tasks — keep them visible in Done
           if (existing.status === 'done') continue
+          if (isPrintedSongNung && (existing.ruleId === 'song_nung_draft' || existing.ruleId === 'song_nung_needed')) {
+            continue
+          }
           get().deleteTask(existing.id)
         }
+      }
+
+      if (isPrintedSongNung) {
+        set((s) => ({
+          tasks: s.tasks.map((t) =>
+            t.vehicleId === sheet.vehicleId &&
+            (t.ruleId === 'song_nung_draft' || t.ruleId === 'song_nung_needed') &&
+            t.status !== 'done'
+              ? { ...t, status: 'done', deferred: false }
+              : t
+          ),
+        }))
       }
 
       for (const gen of generated) {
@@ -1024,6 +1064,20 @@ export const useStore = create<StoreState>()(
         if (match.ruleId === 'in_engine_wash') {
           if (match.title !== gen.title) {
             get().updateTask(match.id, { title: gen.title })
+          }
+          continue
+        }
+
+        if (match.ruleId === 'song_nung_draft') {
+          const patchSongNung: Partial<Task> = {}
+          if (match.title !== gen.title) patchSongNung.title = gen.title
+          if (match.description !== gen.description) patchSongNung.description = gen.description
+          if (match.status === 'todo') {
+            if (match.deferred) patchSongNung.deferred = false
+            if (match.priority !== 'high') patchSongNung.priority = 'high'
+          }
+          if (Object.keys(patchSongNung).length > 0) {
+            get().updateTask(match.id, patchSongNung)
           }
           continue
         }

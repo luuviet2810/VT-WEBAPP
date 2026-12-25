@@ -364,6 +364,20 @@ const ruleFuelEmpty: Rule = {
 
 // ====== SONG NƯNG RULES ======
 
+export function getSongNungDraftTitle(location?: CheckSheet['songNungLocation']): string {
+  if (location === 'big_lot') return 'Cần in Song nưng Bãi lớn'
+  if (location === 'near_dirt_lot') return 'Cần in Song nưng gần bãi đất'
+  return 'Cần in Song nưng – Chưa chọn địa điểm'
+}
+
+export function inferSongNungLocationFromTitle(title?: string | null): 'big_lot' | 'near_dirt_lot' | null {
+  if (!title) return null
+  const lower = title.toLowerCase()
+  if (lower.includes('bãi lớn')) return 'big_lot'
+  if (lower.includes('gần bãi đất')) return 'near_dirt_lot'
+  return null
+}
+
 function formatSongNungLocation(loc?: CheckSheet['songNungLocation']): string | null {
   if (loc === 'big_lot') return 'Bãi lớn'
   if (loc === 'near_dirt_lot') return 'Gần bãi đất'
@@ -386,11 +400,14 @@ const ruleSongNungNeeded: Rule = {
 
 const ruleSongNungDraft: Rule = {
   id: 'song_nung_draft',
-  title: 'Cần in Song nưng Final',
+  title: 'Cần in Song nưng',
   description: 'Đã có bản nháp song nưng, cần in bản chính',
-  priority: 'medium',
+  priority: 'high',
   evaluate(ctx: RuleContext) {
     return ctx.sheet.songNungResultStatus === 'draft'
+  },
+  generateTitle(ctx: RuleContext) {
+    return getSongNungDraftTitle(ctx.sheet.songNungLocation)
   },
   generateDescription(ctx: RuleContext) {
     const loc = formatSongNungLocation(ctx.sheet.songNungLocation)

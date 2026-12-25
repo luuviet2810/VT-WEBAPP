@@ -362,7 +362,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       acquySOH,
       acquySOC,
       songNungResultStatus: songNungResultStatus as CheckSheet['songNungResultStatus'],
-      songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
+      songNungLocation: songNungResultStatus === 'none' ? null : (songNungLocation ?? null),
       needsEngineWash: needsEngineWash ?? null,
       engineWashStatus: needsEngineWash === 'yes' ? (engineWashStatus ?? 'not_washed') : null,
       undercarriageStatus: undercarriageStatus as CheckSheet['undercarriageStatus'],
@@ -460,7 +460,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
           setInputNotes(sheet.inputNotes ?? '')
           setSongNungResultStatus(sheet.songNungResultStatus ?? undefined)
           setSongNungLocation(
-            sheet.songNungResultStatus === 'draft' ? (sheet.songNungLocation ?? undefined) : undefined,
+            sheet.songNungResultStatus === 'none' ? undefined : (sheet.songNungLocation ?? undefined),
           )
           setNeedsEngineWash(sheet.needsEngineWash ?? undefined)
           setEngineWashStatus(
@@ -608,7 +608,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       inputAcquySOH,
       inputAcquySOC,
       songNungResultStatus,
-      songNungLocation: songNungResultStatus === 'draft' ? (songNungLocation ?? null) : null,
+      songNungLocation: songNungResultStatus === 'none' ? null : (songNungLocation ?? null),
       needsEngineWash: needsEngineWash ?? null,
       engineWashStatus: needsEngineWash === 'yes' ? (liveEngineWashStatus ?? 'not_washed') : null,
       undercarriageStatus,
@@ -1324,7 +1324,7 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
                   onChange={(v) => {
                     const nextStatus = v as 'none' | 'draft' | 'printed'
                     setSongNungResultStatus(nextStatus)
-                    if (nextStatus !== 'draft') {
+                    if (nextStatus === 'none') {
                       setSongNungLocation(undefined)
                     }
                   }}

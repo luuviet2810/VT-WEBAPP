@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { query } from '../database/index.js';
 import { ENGINE_WASH_RULE_ID, ENGINE_WASH_STATUS_NOT_WASHED, ENGINE_WASH_STATUS_WASHED } from '../utils/engineWashSync.js';
+import { SONG_NUNG_DRAFT_RULE_ID, inferSongNungLocationFromTitle } from '../utils/songNungSync.js';
 
 export function mapTaskRow(row: any) {
   return {
@@ -348,6 +349,32 @@ export async function updateTask(req: Request, res: Response) {
            AND needs_engine_wash = 'yes'`,
         [nextWashStatus, updated.vehicle_id]
       );
+    }
+
+    // Đồng bộ hai chiều trạng thái Song nưng (Bản nháp <-> Đã in) về Checksheet đầu vào
+    if (updated.rule_id === SONG_NUNG_DRAFT_RULE_ID && updated.vehicle_id && updated.status !== current.status) {
+      if (updated.status === 'done') {
+        await query(
+          `UPDATE check_sheets
+           SET song_nung_result_status = 'printed', updated_at = now()
+           WHERE vehicle_id = $1
+             AND type = 'in'
+             AND song_nung_result_status = 'draft'`,
+          [updated.vehicle_id]
+        );
+      } else if (current.status === 'done') {
+        const inferredLoc = inferSongNungLocationFromTitle(updated.title);
+        await query(
+          `UPDATE check_sheets
+           SET song_nung_result_status = 'draft',
+               song_nung_location = COALESCE(song_nung_location, $2),
+               updated_at = now()
+           WHERE vehicle_id = $1
+             AND type = 'in'
+             AND song_nung_result_status = 'printed'`,
+          [updated.vehicle_id, inferredLoc]
+        );
+      }
     }
 
     // Ghi log hoạt động nếu đổi trạng thái

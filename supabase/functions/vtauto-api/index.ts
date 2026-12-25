@@ -4558,6 +4558,110 @@ async function syncEngineWashTaskInTx(tx, row) {
   return row;
 }
 
+// gara-bot-server/src/utils/songNungSync.ts
+var SONG_NUNG_DRAFT_RULE_ID = "song_nung_draft";
+var SONG_NUNG_NEEDED_RULE_ID = "song_nung_needed";
+function getSongNungDraftTitle(location) {
+  if (location === "big_lot") return "C\u1EA7n in Song n\u01B0ng B\xE3i l\u1EDBn";
+  if (location === "near_dirt_lot") return "C\u1EA7n in Song n\u01B0ng g\u1EA7n b\xE3i \u0111\u1EA5t";
+  return "C\u1EA7n in Song n\u01B0ng \u2013 Ch\u01B0a ch\u1ECDn \u0111\u1ECBa \u0111i\u1EC3m";
+}
+function inferSongNungLocationFromTitle(title) {
+  if (!title) return null;
+  const lower = title.toLowerCase();
+  if (lower.includes("b\xE3i l\u1EDBn")) return "big_lot";
+  if (lower.includes("g\u1EA7n b\xE3i \u0111\u1EA5t")) return "near_dirt_lot";
+  return null;
+}
+async function syncSongNungTaskInTx(tx, row) {
+  if (row.type !== "in") return row;
+  const status = row.song_nung_result_status;
+  if (status === "printed") {
+    await tx.query(
+      `UPDATE public.tasks
+       SET status = 'done', deferred = false
+       WHERE vehicle_id = $1
+         AND rule_id IN ($2, $3)
+         AND status <> 'done'`,
+      [row.vehicle_id, SONG_NUNG_DRAFT_RULE_ID, SONG_NUNG_NEEDED_RULE_ID]
+    );
+    return row;
+  }
+  if (status !== "draft") {
+    return row;
+  }
+  const expectedTitle = getSongNungDraftTitle(row.song_nung_location);
+  const pendingRes = await tx.query(
+    `SELECT * FROM public.tasks
+     WHERE vehicle_id = $1
+       AND rule_id IN ($2, $3)
+       AND status <> 'done'
+     ORDER BY
+       CASE WHEN rule_id = $2 THEN 0 ELSE 1 END,
+       CASE WHEN status = 'doing' THEN 0 ELSE 1 END,
+       CASE WHEN assignee_id IS NOT NULL THEN 0 ELSE 1 END,
+       created_at ASC
+     FOR UPDATE`,
+    [row.vehicle_id, SONG_NUNG_DRAFT_RULE_ID, SONG_NUNG_NEEDED_RULE_ID]
+  );
+  if (pendingRes.rows.length > 0) {
+    const primary = pendingRes.rows[0];
+    const duplicates = pendingRes.rows.slice(1);
+    const mergedAssignee = primary.assignee_id ?? duplicates.find((d) => d.assignee_id)?.assignee_id ?? null;
+    const mergedDueDate = primary.due_date ?? duplicates.find((d) => d.due_date)?.due_date ?? null;
+    const mergedDueTime = primary.due_time ?? duplicates.find((d) => d.due_time)?.due_time ?? null;
+    await tx.query(
+      `UPDATE public.tasks
+       SET title = $1,
+           rule_id = $2,
+           priority = 'high',
+           deferred = false,
+           assignee_id = $3,
+           due_date = $4,
+           due_time = $5
+       WHERE id = $6`,
+      [expectedTitle, SONG_NUNG_DRAFT_RULE_ID, mergedAssignee, mergedDueDate, mergedDueTime, primary.id]
+    );
+    if (duplicates.length > 0) {
+      const dupIds = duplicates.map((d) => d.id);
+      await tx.query(
+        `UPDATE public.task_activity_logs
+         SET task_id = $1
+         WHERE task_id = ANY($2::uuid[])`,
+        [primary.id, dupIds]
+      );
+      await tx.query(
+        `DELETE FROM public.tasks
+         WHERE id = ANY($1::uuid[])`,
+        [dupIds]
+      );
+    }
+    return row;
+  }
+  const vehRes = await tx.query(
+    "SELECT model, plate, status FROM public.vehicles WHERE id = $1 LIMIT 1",
+    [row.vehicle_id]
+  );
+  const veh = vehRes.rows[0];
+  if (veh?.status === "sold") return row;
+  await tx.query(
+    `INSERT INTO public.tasks (
+      title, description, checklist, priority, status, vehicle_id,
+      rule_id, source, deferred, sold_handled,
+      vehicle_model_snapshot, vehicle_plate_snapshot, created_at
+    ) VALUES ($1, $2, '[]'::jsonb, 'high', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
+    [
+      expectedTitle,
+      "\u0110\xE3 c\xF3 b\u1EA3n nh\xE1p song n\u01B0ng, c\u1EA7n in b\u1EA3n ch\xEDnh",
+      row.vehicle_id,
+      SONG_NUNG_DRAFT_RULE_ID,
+      veh?.model ?? null,
+      veh?.plate ?? null
+    ]
+  );
+  return row;
+}
+
 // gara-bot-server/src/controllers/checksheets.controller.ts
 async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
   const [vehRes, checkerRes] = await Promise.all([
@@ -4802,7 +4906,7 @@ async function createCheckSheet(req, res) {
     `;
     const songNungResultVal = body.songNungResultStatus ?? body.song_nung_result_status ?? null;
     const rawSongNungLoc = body.songNungLocation ?? body.song_nung_location ?? null;
-    const songNungLocationVal = songNungResultVal === "draft" ? rawSongNungLoc : null;
+    const songNungLocationVal = songNungResultVal === "none" ? null : rawSongNungLoc;
     const values = [
       ...body.id ? [body.id] : [],
       vehicleId,
@@ -4854,6 +4958,7 @@ async function createCheckSheet(req, res) {
       await client.query("BEGIN");
       const result = await client.query(insertSql, values);
       createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
+      createdRow = await syncSongNungTaskInTx(client, createdRow);
       if (isCheckSheetRowComplete(createdRow)) {
         await enqueueCheckSheetCompletedInTx(client, createdRow, req.user?.name);
       }
@@ -4978,7 +5083,7 @@ async function updateCheckSheet(req, res) {
       }
     }
     const incomingSongNungStatus = patch.songNungResultStatus ?? patch.song_nung_result_status;
-    if (incomingSongNungStatus !== void 0 && incomingSongNungStatus !== "draft") {
+    if (incomingSongNungStatus === "none") {
       const locIdx = fields.findIndex((f) => f.startsWith("song_nung_location ="));
       if (locIdx >= 0) {
         values[locIdx] = null;
@@ -5019,6 +5124,7 @@ async function updateCheckSheet(req, res) {
       const beforeRow = beforeRes.rows[0];
       const result = await client.query(updateSql, values);
       updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
+      updatedRow = await syncSongNungTaskInTx(client, updatedRow);
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);
       if (!wasComplete && nowComplete) {
@@ -5557,6 +5663,30 @@ async function updateTask(req, res) {
            AND needs_engine_wash = 'yes'`,
         [nextWashStatus, updated.vehicle_id]
       );
+    }
+    if (updated.rule_id === SONG_NUNG_DRAFT_RULE_ID && updated.vehicle_id && updated.status !== current.status) {
+      if (updated.status === "done") {
+        await query(
+          `UPDATE check_sheets
+           SET song_nung_result_status = 'printed', updated_at = now()
+           WHERE vehicle_id = $1
+             AND type = 'in'
+             AND song_nung_result_status = 'draft'`,
+          [updated.vehicle_id]
+        );
+      } else if (current.status === "done") {
+        const inferredLoc = inferSongNungLocationFromTitle(updated.title);
+        await query(
+          `UPDATE check_sheets
+           SET song_nung_result_status = 'draft',
+               song_nung_location = COALESCE(song_nung_location, $2),
+               updated_at = now()
+           WHERE vehicle_id = $1
+             AND type = 'in'
+             AND song_nung_result_status = 'printed'`,
+          [updated.vehicle_id, inferredLoc]
+        );
+      }
     }
     if (patch.status && patch.status !== current.status) {
       const statusLabels = {

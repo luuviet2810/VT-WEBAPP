@@ -402,6 +402,15 @@ function TaskSummaryDetail({ group, vehicles, employees, onClose, onComplete }: 
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                 <Badge tone={t.status === 'doing' ? 'orange' : 'slate'}>{t.status === 'todo' ? 'Chưa làm' : 'Đang làm'}</Badge>
                 <Badge tone={PRIORITY_TONE[t.priority]}>{PRIORITY_LABEL[t.priority]}</Badge>
+                {t.ruleId === 'song_nung_draft' && (
+                  <Badge tone="blue">
+                    📍 {t.title.toLowerCase().includes('bãi lớn')
+                      ? 'Bãi lớn'
+                      : t.title.toLowerCase().includes('gần bãi đất')
+                        ? 'Gần bãi đất'
+                        : 'Chưa chọn địa điểm'}
+                  </Badge>
+                )}
                 {t.dueDate && <span className="text-slate-400">📅 {t.dueDate}{t.dueTime ? ` ${t.dueTime}` : ''}</span>}
                 {assigneeName(t.assigneeId) && <span className="text-slate-500">👤 {assigneeName(t.assigneeId)}</span>}
               </div>

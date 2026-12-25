@@ -12,6 +12,7 @@ import {
 } from '../notifications/checksheetInspector.js';
 import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
 import { syncEngineWashTaskInTx } from '../utils/engineWashSync.js';
+import { syncSongNungTaskInTx } from '../utils/songNungSync.js';
 
 async function enqueueCheckSheetCompletedInTx(
   tx: pg.PoolClient,
@@ -287,7 +288,7 @@ export async function createCheckSheet(req: Request, res: Response) {
 
     const songNungResultVal = body.songNungResultStatus ?? body.song_nung_result_status ?? null;
     const rawSongNungLoc = body.songNungLocation ?? body.song_nung_location ?? null;
-    const songNungLocationVal = songNungResultVal === 'draft' ? rawSongNungLoc : null;
+    const songNungLocationVal = songNungResultVal === 'none' ? null : rawSongNungLoc;
 
     const values = [
       ...(body.id ? [body.id] : []),
@@ -342,6 +343,7 @@ export async function createCheckSheet(req: Request, res: Response) {
       await client.query('BEGIN');
       const result = await client.query(insertSql, values);
       createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
+      createdRow = await syncSongNungTaskInTx(client, createdRow);
 
       // Chỉ thông báo nếu phiếu tạo ra đã hoàn thành đầy đủ (không gửi cho bản nháp rỗng)
       if (isCheckSheetRowComplete(createdRow)) {
@@ -475,7 +477,7 @@ export async function updateCheckSheet(req: Request, res: Response) {
     }
 
     const incomingSongNungStatus = patch.songNungResultStatus ?? patch.song_nung_result_status;
-    if (incomingSongNungStatus !== undefined && incomingSongNungStatus !== 'draft') {
+    if (incomingSongNungStatus === 'none') {
       const locIdx = fields.findIndex((f) => f.startsWith('song_nung_location ='));
       if (locIdx >= 0) {
         values[locIdx] = null;
@@ -523,6 +525,7 @@ export async function updateCheckSheet(req: Request, res: Response) {
       const beforeRow = beforeRes.rows[0];
       const result = await client.query(updateSql, values);
       updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
+      updatedRow = await syncSongNungTaskInTx(client, updatedRow);
 
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);
