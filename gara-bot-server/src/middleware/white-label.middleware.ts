@@ -317,6 +317,8 @@ export function rejectPreviewCredentials(req: Request, res: Response, next: Next
 }
 
 const DEFAULT_LEGACY_ORIGINS = [
+  'https://dxehan.click',
+  'https://www.dxehan.click',
   'https://vtautocustomer.vercel.app',
   'https://admin-vtauto.vercel.app',
 ];
@@ -459,3 +461,4 @@ export async function resolveVehicleRequestSite(req: Request, res: Response, nex
   req.vehicleRequestSite = null;
   return next();
 }
+

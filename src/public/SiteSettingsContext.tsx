@@ -4,6 +4,7 @@ import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contact
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
 import { isVtAutoV2Template, normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
 import { buildPartnerDefaultAboutConfig, DEFAULT_VT_ABOUT_CONFIG, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
+import { isPrimaryCustomerOrigin } from './primaryDomain'
 import legacyLogo from '../assets/logo-vtauto.png'
 
 export type { PublicTheme }
@@ -116,7 +117,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         // Historical customer host plus an optional explicitly configured exact origin.
         // No other host inherits legacy identity or contact details.
         const configuredLegacyOrigin = (import.meta.env.VITE_LEGACY_PUBLIC_ORIGIN || '').trim()
-        if (!isPreview && (isPrimaryPreview || window.location.origin === 'https://vtautocustomer.vercel.app' || (!!configuredLegacyOrigin && window.location.origin === configuredLegacyOrigin))) {
+        if (!isPreview && (isPrimaryPreview || isPrimaryCustomerOrigin(window.location.origin) || (!!configuredLegacyOrigin && window.location.origin === configuredLegacyOrigin))) {
           let row: Record<string, unknown> = {}
           try {
             const response = await fetch(`${getApiBaseUrl()}/api/public/settings`, { signal: controller.signal, cache: 'no-store', credentials: 'omit' })
@@ -264,3 +265,4 @@ export function isAboutPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersi
 export function isInstallmentPageActive(branding: Pick<Branding, 'siteCode' | 'uiVersion'>): boolean {
   return isVtAutoV2Template(branding.uiVersion)
 }
+
