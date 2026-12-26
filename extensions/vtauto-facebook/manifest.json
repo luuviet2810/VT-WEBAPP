@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "VT AUTO Facebook Assistant",
+  "version": "1.0.0",
+  "description": "Chuẩn bị bài bán xe và ảnh công khai từ VT AUTO. Không tự bấm Đăng.",
+  "permissions": ["alarms"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://admin-vtauto.vercel.app/*", "http://localhost:5173/*", "http://127.0.0.1:5173/*"],
+      "js": ["admin-bridge.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.facebook.com/*"],
+      "js": ["facebook-compose.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

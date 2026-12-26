@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { buildFacebookPost, createFacebookZip, facebookFilename } from '../src/utils/facebookPost'
+import { buildFacebookPost } from '../src/utils/facebookPost'
+import { encodeFacebookPhoto } from '../src/utils/facebookAssistant'
 import type { PublicVehicle } from '../src/public/publicApi'
 
 const vehicle: PublicVehicle = {
@@ -22,23 +23,9 @@ test('Facebook post uses public facts and avoids inventing trim or options', () 
   expect(buildFacebookPost(vehicle, { ...details, options: [], price: 'Liên hệ' })).not.toContain('Tiện nghi')
   expect(() => buildFacebookPost({ ...vehicle, isPublic: false }, details)).toThrow()
   expect(() => buildFacebookPost({ ...vehicle, isComingSoon: true }, details)).toThrow()
-  expect(facebookFilename(vehicle)).toBe('Facebook-Hyundai-Avante-2013.zip')
 })
 
-test('ZIP includes text and ordered photo with valid stored entry headers', async () => {
-  const text = new TextEncoder().encode('Tiếng Việt')
-  const photo = new Uint8Array([255, 216, 255, 217])
-  const blob = createFacebookZip([{ name: 'Noi-dung-Facebook.txt', bytes: text }, { name: '01.jpg', bytes: photo }])
-  const data = new Uint8Array(await blob.arrayBuffer())
-  const view = new DataView(data.buffer)
-  expect(view.getUint32(0, true)).toBe(0x04034b50)
-  const firstNameLength = view.getUint16(26, true)
-  expect(data.slice(30 + firstNameLength, 30 + firstNameLength + text.length)).toEqual(text)
-  const second = 30 + firstNameLength + text.length
-  expect(view.getUint32(second, true)).toBe(0x04034b50)
-  const secondNameLength = view.getUint16(second + 26, true)
-  expect(data.slice(second + 30 + secondNameLength, second + 30 + secondNameLength + photo.length)).toEqual(photo)
-  expect(view.getUint32(data.length - 22, true)).toBe(0x06054b50)
-  expect(view.getUint16(data.length - 12, true)).toBe(2)
-  expect(() => createFacebookZip([{ name: '../outside.txt', bytes: text }])).toThrow()
+test('image transport preserves binary data exactly', () => {
+  const source = Uint8Array.from({ length: 25000 }, (_, i) => i % 256)
+  expect(Uint8Array.from(atob(encodeFacebookPhoto(source)), c => c.charCodeAt(0))).toEqual(source)
 })

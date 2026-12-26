@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Download, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Smartphone, X } from 'lucide-react'
+import { Facebook, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Smartphone, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -12,7 +12,8 @@ import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '../public/format'
 import { getPublicVehicle, getPublicVehicleImages, getPublicOptionDefs } from '../public/publicApi'
-import { buildFacebookPost, createFacebookZip, downloadFacebookZip, facebookFilename, fetchFacebookImage, type ZipEntry } from '../utils/facebookPost'
+import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
+import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
 import type { Vehicle } from '../types'
 import {
   createSitePreviewUrl,
@@ -96,15 +97,15 @@ function SortableVehicleRow({
   images,
   onStatusChange,
   onOpenCover,
-  onDownloadPost,
-  postDownloading,
+  onPreparePost,
+  postPreparing,
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
-  onDownloadPost?: (id: string) => void
-  postDownloading?: boolean
+  onPreparePost?: (id: string) => void
+  postPreparing?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: v.id })
   return (
@@ -113,8 +114,8 @@ function SortableVehicleRow({
       images={images}
       onStatusChange={onStatusChange}
       onOpenCover={onOpenCover}
-      onDownloadPost={onDownloadPost}
-      postDownloading={postDownloading}
+      onPreparePost={onPreparePost}
+      postPreparing={postPreparing}
       dragProps={{ attributes, listeners, setNodeRef, transform, transition, isDragging }}
     />
   )
@@ -125,16 +126,16 @@ function VehicleRowInner({
   images,
   onStatusChange,
   onOpenCover,
-  onDownloadPost,
-  postDownloading,
+  onPreparePost,
+  postPreparing,
   dragProps,
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
-  onDownloadPost?: (id: string) => void
-  postDownloading?: boolean
+  onPreparePost?: (id: string) => void
+  postPreparing?: boolean
   dragProps?: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     attributes: any
@@ -211,11 +212,11 @@ function VehicleRowInner({
           </select>
 
           <div className="flex flex-wrap shrink-0 items-center gap-1">
-            {onDownloadPost && v.isPublic && !v.isComingSoon && (
-              <button type="button" disabled={postDownloading} onClick={() => onDownloadPost(v.id)}
-                title="Tải bài Facebook và toàn bộ ảnh website (ZIP)"
+            {onPreparePost && v.isPublic && !v.isComingSoon && (
+              <button type="button" disabled={postPreparing} onClick={() => onPreparePost(v.id)}
+                title="Mở Facebook, điền nội dung và ảnh xe"
                 className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-brand-300 px-1.5 py-0.5 text-[10px] font-semibold text-brand-600 hover:bg-brand-50 disabled:opacity-50">
-                <Download size={12} /> {postDownloading ? 'Đang tải…' : 'Bài Facebook'}
+                <Facebook size={12} /> {postPreparing ? 'Đang chuẩn bị…' : 'Đăng bài'}
               </button>
             )}
             <button
@@ -558,14 +559,16 @@ function PreWebVehicleManager({
   const [covers, setCovers] = useState<Record<string, VehicleImageRow[]>>({})
   const [coverVehicleId, setCoverVehicleId] = useState<string | null>(null)
 
-  const [postDownloading, setPostDownloading] = useState(false)
-  const downloadLock = useRef(false)
+  const [postPreparing, setPostPreparing] = useState(false)
+  const prepareLock = useRef(false)
 
-  async function handleDownloadPost(id: string) {
-    if (downloadLock.current) return
-    downloadLock.current = true
-    setPostDownloading(true)
+  async function handlePreparePost(id: string) {
+    if (prepareLock.current) return
+    prepareLock.current = true
+    setPostPreparing(true)
+    let jobId: string | undefined
     try {
+      await facebookAssistantRequest('ping', {}, 2000)
       const [vehicle, images, defs] = await Promise.all([
         getPublicVehicle(id), getPublicVehicleImages(id), getPublicOptionDefs(),
       ])
@@ -596,27 +599,32 @@ function PreWebVehicleManager({
         address2: publicText('address2'),
         url: `${publicOrigin}/xe/${encodeURIComponent(id)}`,
       })
-      const entries: ZipEntry[] = [{ name: 'Noi-dung-Facebook.txt', bytes: new TextEncoder().encode('\uFEFF' + content) }]
+      const started = await facebookAssistantRequest('begin', { text: content, count: images.length })
+      if (!started.jobId) throw new Error('Tiện ích không tạo được bản nháp.')
+      jobId = started.jobId
       const sorted = [...images].sort((a, b) => a.sortOrder - b.sortOrder)
-      let bytesTotal = entries[0].bytes.length
+      let bytesTotal = 0
       for (let i = 0; i < sorted.length; i++) {
         const image = await fetchFacebookImage(sorted[i].url)
         bytesTotal += image.bytes.length
         if (bytesTotal > 250 * 1024 * 1024) throw new Error('Gói ảnh vượt quá 250 MB.')
-        entries.push({ name: `${String(i + 1).padStart(2, '0')}.${image.extension}`, bytes: image.bytes })
+        if (image.bytes.byteLength > 20 * 1024 * 1024) throw new Error('Một ảnh vượt quá 20 MB.')
+        await facebookAssistantRequest('photo', { jobId, index: i, name: `${String(i + 1).padStart(2, '0')}.${image.extension}`, base64: encodeFacebookPhoto(image.bytes) })
       }
       // Kiểm tra lại trạng thái trước khi xuất, không tải bài nếu xe vừa bị ẩn/bán.
       const current = useStore.getState().vehicles.find(v => v.id === id)
       const published = await getPublicVehicle(id)
       if (!current?.isPublic || current.status !== 'available' || current.isComingSoon
         || !published?.isPublic || published.isComingSoon) throw new Error('Xe không còn hiển thị công khai.')
-      downloadFacebookZip(createFacebookZip(entries), facebookFilename(vehicle))
-      showToast('success', `Đã tạo bài Facebook và ${sorted.length} ảnh — giải nén để đăng.`)
+      await facebookAssistantRequest('open', { jobId })
+      jobId = undefined
+      showToast('success', `Đã mở Facebook với bản nháp ${sorted.length} ảnh. Kiểm tra trước khi đăng.`)
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : 'Không thể tải bài Facebook. Vui lòng thử lại.')
+      if (jobId) void facebookAssistantRequest('cancel', { jobId }).catch(() => {})
+      showToast('error', error instanceof Error ? error.message : 'Không thể chuẩn bị bài Facebook. Vui lòng thử lại.')
     } finally {
-      downloadLock.current = false
-      setPostDownloading(false)
+      prepareLock.current = false
+      setPostPreparing(false)
     }
   }
 
@@ -759,7 +767,7 @@ function PreWebVehicleManager({
                     </div>
                   )}
                   {visible.map((v) => (
-                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onDownloadPost={handleDownloadPost} postDownloading={postDownloading} />
+                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} postPreparing={postPreparing} />
                   ))}
                 </div>
               </SortableContext>
