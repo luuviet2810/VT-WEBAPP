@@ -27,7 +27,8 @@ export function mobileSharePayload(draft: Pick<MobileFacebookDraft, 'text' | 'fi
 export function mobileFacebookFile(image: { bytes: Uint8Array; extension: string }, index: number): File {
   const mime = image.extension === 'png' ? 'image/png' : image.extension === 'jpg' ? 'image/jpeg' : ''
   if (!mime) throw new Error('Định dạng ảnh không hỗ trợ chia sẻ.')
-  return new File([image.bytes], `${String(index + 1).padStart(2, '0')}.${image.extension}`, { type: mime })
+  // Copy to a plain ArrayBuffer (TS 5.9 distinguishes SharedArrayBuffer from BlobPart).
+  return new File([new Uint8Array(image.bytes).buffer], `${String(index + 1).padStart(2, '0')}.${image.extension}`, { type: mime })
 }
 
 export function mobileDraftExpired(draft: Pick<MobileFacebookDraft, 'preparedAt'>, now = Date.now()): boolean {
