@@ -14,6 +14,7 @@ import { apiGet } from '../services/api.client'
 
 export interface PublicVehicle {
   id: string
+  publicSlug?: string | null
   model: string
   brand?: string | null
   year?: number | null
@@ -49,6 +50,7 @@ function mapVehicle(r: Row, forceUnpublished = false): PublicVehicle {
     : rawSellPrice
   return {
     id: r.id as string,
+    publicSlug: typeof r.publicSlug === 'string' ? r.publicSlug : null,
     model: (r.model as string) || '',
     brand: (r.brand as string) ?? null,
     year: (r.year as number) ?? null,
@@ -95,9 +97,22 @@ export async function getPublicUpcomingVehicles(): Promise<PublicVehicle[]> {
   }
 }
 
+const PUBLIC_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.\d{4}$/i
+
+export function publicVehiclePath(vehicle: Pick<PublicVehicle, 'id' | 'publicSlug'>): string {
+  const slug = vehicle.publicSlug
+  return slug && slug.length <= 85 && PUBLIC_SLUG_RE.test(slug)
+    ? `/${slug}`
+    : `/xe/${encodeURIComponent(vehicle.id)}`
+}
+
+export function isPublicVehiclePath(pathname: string): boolean {
+  return pathname.startsWith('/xe/') || (pathname.length <= 86 && PUBLIC_SLUG_RE.test(pathname.slice(1)))
+}
+
 export async function getPublicVehicle(id: string): Promise<PublicVehicle | null> {
   try {
-    const data = await apiGet<any>(`/api/public/vehicles/${id}`)
+    const data = await apiGet<any>(`/api/public/vehicles/${encodeURIComponent(id)}`)
     return data ? mapVehicle(data as Row) : null
   } catch (err) {
     console.error('[PublicApi] getPublicVehicle failed:', err)
@@ -136,3 +151,4 @@ export async function getPublicOptionDefs(): Promise<any[]> {
     return []
   }
 }
+

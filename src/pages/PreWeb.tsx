@@ -12,7 +12,7 @@ import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '../public/format'
-import { getPublicVehicle, getPublicVehicleImages, getPublicOptionDefs } from '../public/publicApi'
+import { getPublicVehicle, getPublicVehicles, getPublicVehicleImages, getPublicOptionDefs, publicVehiclePath } from '../public/publicApi'
 import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
 import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
@@ -97,6 +97,7 @@ function WebsiteCover({ images, size = 'md' }: { images?: VehicleImageRow[]; siz
 function SortableVehicleRow({
   vehicle: v,
   images,
+  publicPath,
   onStatusChange,
   onOpenCover,
   onPreparePost,
@@ -104,6 +105,7 @@ function SortableVehicleRow({
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
+  publicPath?: string
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
   onPreparePost?: (id: string) => void
@@ -114,6 +116,7 @@ function SortableVehicleRow({
     <VehicleRowInner
       vehicle={v}
       images={images}
+      publicPath={publicPath}
       onStatusChange={onStatusChange}
       onOpenCover={onOpenCover}
       onPreparePost={onPreparePost}
@@ -126,6 +129,7 @@ function SortableVehicleRow({
 function VehicleRowInner({
   vehicle: v,
   images,
+  publicPath,
   onStatusChange,
   onOpenCover,
   onPreparePost,
@@ -134,6 +138,7 @@ function VehicleRowInner({
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
+  publicPath?: string
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
   onPreparePost?: (id: string) => void
@@ -230,7 +235,7 @@ function VehicleRowInner({
             </button>
             {v.isPublic && (
               <a
-                href={`${PUBLIC_WEB_URL}/xe/${v.id}`}
+                href={`${PUBLIC_WEB_URL}${publicPath || publicVehiclePath(v)}`}
                 target="_blank"
                 rel="noreferrer"
                 title="Xem trên website"
@@ -559,6 +564,7 @@ function PreWebVehicleManager({
 
   const [tab, setTab] = useState<ListTab>('visible')
   const [covers, setCovers] = useState<Record<string, VehicleImageRow[]>>({})
+  const [publicPaths, setPublicPaths] = useState<Record<string, string>>({})
   const [coverVehicleId, setCoverVehicleId] = useState<string | null>(null)
 
   const [postPreparing, setPostPreparing] = useState(false)
@@ -601,7 +607,7 @@ function PreWebVehicleManager({
         phone: publicText('phoneDisplay') || publicText('phoneRaw'),
         address1: publicText('address1'),
         address2: publicText('address2'),
-        url: `${publicOrigin}/xe/${encodeURIComponent(id)}`,
+        url: `${publicOrigin}${publicVehiclePath(vehicle)}`,
       })
       if (images.length > 100) throw new Error('Một bài đăng chỉ hỗ trợ tối đa 100 ảnh.')
       const files: File[] = []
@@ -668,6 +674,16 @@ function PreWebVehicleManager({
         .sort((a, b) => (a.publicSortOrder ?? ORDER_TAIL) - (b.publicSortOrder ?? ORDER_TAIL)),
     [inStock]
   )
+
+  // Use only server-validated slugs; UUID fallback stays safe during refresh/older API rollout.
+  useEffect(() => {
+    let cancelled = false
+    setPublicPaths({})
+    void getPublicVehicles().then(rows => {
+      if (!cancelled) setPublicPaths(Object.fromEntries(rows.map(v => [v.id, publicVehiclePath(v)])))
+    })
+    return () => { cancelled = true }
+  }, [vehicles])
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
@@ -780,7 +796,7 @@ function PreWebVehicleManager({
                     </div>
                   )}
                   {visible.map((v) => (
-                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} postPreparing={postPreparing} />
+                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} publicPath={publicPaths[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} postPreparing={postPreparing} />
                   ))}
                 </div>
               </SortableContext>
@@ -1040,4 +1056,5 @@ function PreWebQuickPreview({
     </div>
   )
 }
+
 

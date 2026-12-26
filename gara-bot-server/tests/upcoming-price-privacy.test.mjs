@@ -7,6 +7,7 @@ const dbRows = [
   {
     id: '00000000-0000-4000-8000-000000000101',
     model: 'Kia Carnival Upcoming Priced',
+    plate_suffix: '0404',
     brand: 'KIA',
     year: 2024,
     fuel_type: 'Dầu',
@@ -23,6 +24,7 @@ const dbRows = [
   {
     id: '00000000-0000-4000-8000-000000000102',
     model: 'Hyundai Grandeur Public Priced',
+    plate_suffix: '8910',
     brand: 'HYUNDAI',
     year: 2022,
     fuel_type: 'Xăng',
@@ -39,6 +41,7 @@ const dbRows = [
   {
     id: '00000000-0000-4000-8000-000000000103',
     model: 'Hyundai Avante Public Unpriced',
+    plate_suffix: '9663',
     brand: 'HYUNDAI',
     year: 2021,
     fuel_type: 'Xăng',
@@ -58,6 +61,9 @@ const fakeDbQuery = async (sql, params = []) => {
   executedSql.push(sql)
   if (/FROM vehicle_images/i.test(sql)) {
     return { rows: [], rowCount: 0 }
+  }
+  if (/AS plate_suffix/i.test(sql)) {
+    return { rows: dbRows.map(({ id, model, plate_suffix }) => ({ id, model, plate_suffix })) }
   }
   if (/FROM vehicles/i.test(sql)) {
     return {
@@ -114,6 +120,21 @@ try {
   const detailRes = await fetch(`${baseUrl}/api/public/vehicles/${dbRows[0].id}`)
   const detailJson = await detailRes.json()
   assert.equal(detailJson.data.sellPrice, 38500000)
+  assert.equal(activated.publicSlug, 'Kia-Carnival-Upcoming-Priced.0404')
+  assert.equal(detailJson.data.publicSlug, activated.publicSlug)
+  assert.equal('plate_suffix' in detailJson.data, false)
+  assert.equal('plate' in detailJson.data, false)
+  const shortRes = await fetch(`${baseUrl}/api/public/vehicles/kia-carnival-upcoming-priced.0404`)
+  assert.equal(shortRes.status, 200)
+  assert.equal((await shortRes.json()).data.id, dbRows[0].id)
+  // A duplicate historical car must not resolve to the wrong vehicle or expose its details.
+  dbRows.push({ ...dbRows[0], id: '00000000-0000-4000-8000-000000000104', status: 'sold' })
+  const ambiguous = await fetch(`${baseUrl}/api/public/vehicles/${activated.publicSlug}`)
+  assert.equal(ambiguous.status, 404)
+  const collisionDetail = await (await fetch(`${baseUrl}/api/public/vehicles/${dbRows[0].id}`)).json()
+  assert.equal(collisionDetail.data.publicSlug, null)
+  dbRows.pop()
+  assert.equal((await fetch(`${baseUrl}/api/public/vehicles/invalid`)).status, 404)
 
   // Public vehicle with null sell_price keeps sellPrice: null
   const unpriced = pubJson.data.find((v) => v.id === dbRows[2].id)
@@ -125,8 +146,11 @@ try {
   const revertedRes = await fetch(`${baseUrl}/api/public/upcoming-vehicles`)
   const revertedJson = await revertedRes.json()
   assert.equal(revertedJson.data[0].sellPrice, null)
+  assert.equal((await fetch(`${baseUrl}/api/public/vehicles/${activated.publicSlug}`)).status, 404)
+  assert.equal((await fetch(`${baseUrl}/api/public/vehicles/${dbRows[0].id}`)).status, 404)
 } finally {
   server.close()
 }
 
 console.log('ALL upcoming-price-privacy tests passed')
+
