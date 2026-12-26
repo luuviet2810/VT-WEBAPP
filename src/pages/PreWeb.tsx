@@ -13,6 +13,7 @@ import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '../public/format'
 import { getPublicVehicle, getPublicVehicles, getPublicVehicleImages, getPublicOptionDefs, publicVehiclePath } from '../public/publicApi'
+import { PRIMARY_CUSTOMER_URL, isPrimaryCustomerOrigin } from '../public/primaryDomain'
 import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
 import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
@@ -37,6 +38,7 @@ const PUBLIC_WEB_URL = (() => {
   if (configured) {
     try {
       const parsed = new URL(configured, window.location.origin)
+      if (isPrimaryCustomerOrigin(parsed.origin)) return PRIMARY_CUSTOMER_URL
       if (parsed.origin === window.location.origin) {
         parsed.searchParams.set('mode', 'public')
         parsed.searchParams.set('primary', '1')
@@ -48,7 +50,7 @@ const PUBLIC_WEB_URL = (() => {
   }
   return import.meta.env.DEV
     ? `${window.location.origin}/?mode=public&primary=1`
-    : 'https://vtautocustomer.vercel.app'
+    : PRIMARY_CUSTOMER_URL
 })()
 
 type ListTab = 'visible' | 'coming_soon'
@@ -591,10 +593,10 @@ function PreWebVehicleManager({
       const site = primarySite || await fetchPrimaryVtAutoFallbackSite(PUBLIC_WEB_URL)
       const branding = site.branding
       const publicText = (key: string) => typeof branding?.[key] === 'string' ? branding[key] as string : undefined
-      const origin = new URL(site.origin || 'https://vtautocustomer.vercel.app')
+      const origin = new URL(site.origin || PRIMARY_CUSTOMER_URL)
       const publicOrigin = ['localhost', '127.0.0.1', '::1'].includes(origin.hostname) || origin.protocol !== 'https:'
-        || origin.origin === window.location.origin
-        ? 'https://vtautocustomer.vercel.app' : origin.origin
+        || origin.origin === window.location.origin || isPrimaryCustomerOrigin(origin.origin)
+        ? PRIMARY_CUSTOMER_URL : origin.origin
       const selected = new Set(vehicle.options || [])
       const options = defs.filter(def => selected.has(def.key) && typeof def.label === 'string')
         .map(def => String(def.label))

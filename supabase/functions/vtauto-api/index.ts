@@ -6994,6 +6994,8 @@ function rejectPreviewCredentials(req, res, next) {
   return next();
 }
 var DEFAULT_LEGACY_ORIGINS = [
+  "https://dxehan.click",
+  "https://www.dxehan.click",
   "https://vtautocustomer.vercel.app",
   "https://admin-vtauto.vercel.app"
 ];

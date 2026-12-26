@@ -116,6 +116,10 @@ test('preview bearer credentials cannot write to the anonymous legacy endpoint',
 });
 
 test('vehicle-requests origin guard allows VT AUTO legacy origins and blocks partner origins', () => {
+  assert.equal(isAllowedLegacyRequestOrigin('https://dxehan.click'), true);
+  assert.equal(isAllowedLegacyRequestOrigin('https://www.dxehan.click'), true);
+  assert.equal(isAllowedLegacyRequestOrigin('https://www.dxehan.click.evil.example'), false);
+  assert.equal(isAllowedLegacyRequestOrigin('https://tauto.fun'), false);
   assert.equal(isAllowedLegacyRequestOrigin('https://vtautocustomer.vercel.app'), true);
   assert.equal(isAllowedLegacyRequestOrigin('https://admin-vtauto.vercel.app'), true);
   assert.equal(isAllowedLegacyRequestOrigin(undefined), true);
@@ -135,3 +139,4 @@ test('vehicle-requests origin guard allows VT AUTO legacy origins and blocks par
   requireLegacyVehicleRequestOrigin(vtReq, res, () => { passed = true; });
   assert.equal(passed, true);
 });
+

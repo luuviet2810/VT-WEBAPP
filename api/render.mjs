@@ -56,7 +56,7 @@ function toAbsoluteHttpsUrl(rawUrl, origin, apiBase) {
 }
 
 function isPrimaryPublicHost(host) {
-  if (host === 'vtautocustomer.vercel.app') return true
+  if (['dxehan.click', 'www.dxehan.click', 'vtautocustomer.vercel.app'].includes(host)) return true
   const configured = String(process.env.VITE_LEGACY_PUBLIC_ORIGIN || '').trim()
   if (!configured) return false
   try {
@@ -197,3 +197,4 @@ export default async function handler(req, res) {
     }
   }
 }
+
