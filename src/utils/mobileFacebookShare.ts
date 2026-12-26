@@ -1,0 +1,36 @@
+/** Android uses the native sharesheet. Never assume the receiving app accepts text + images. */
+export function isAndroidShareDevice(info: { userAgent: string; userAgentData?: { platform?: string } }): boolean {
+  return /android/i.test(info.userAgent) || /^android$/i.test(info.userAgentData?.platform || '')
+}
+
+export interface MobileFacebookDraft {
+  vehicleId: string
+  name: string
+  text: string
+  files: File[]
+  preparedAt: number
+}
+
+export function mobileSharePayload(draft: Pick<MobileFacebookDraft, 'text' | 'files'>, canShare?: (data: ShareData) => boolean): ShareData | null {
+  if (!canShare || !draft.files.length) return null
+  const full: ShareData = { text: draft.text, files: draft.files }
+  try {
+    if (canShare(full)) return full
+    const imagesOnly: ShareData = { files: draft.files }
+    if (canShare(imagesOnly)) return imagesOnly
+  } catch {
+    // Unsupported browser or invalid payload. Do not silently send only text.
+  }
+  return null
+}
+
+export function mobileFacebookFile(image: { bytes: Uint8Array; extension: string }, index: number): File {
+  const mime = image.extension === 'png' ? 'image/png' : image.extension === 'jpg' ? 'image/jpeg' : ''
+  if (!mime) throw new Error('Định dạng ảnh không hỗ trợ chia sẻ.')
+  // Copy to a plain ArrayBuffer (TS 5.9 distinguishes SharedArrayBuffer from BlobPart).
+  return new File([new Uint8Array(image.bytes).buffer], `${String(index + 1).padStart(2, '0')}.${image.extension}`, { type: mime })
+}
+
+export function mobileDraftExpired(draft: Pick<MobileFacebookDraft, 'preparedAt'>, now = Date.now()): boolean {
+  return now - draft.preparedAt > 5 * 60_000
+}

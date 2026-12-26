@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Facebook, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Smartphone, X } from 'lucide-react'
+import { Facebook, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useStore } from '../store/useStore'
+import { Modal } from '../components/ui'
 import SiteManagementWorkspace from '../components/SiteManagementWorkspace'
 import QuickCreateSitePanel from '../components/QuickCreateSitePanel'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
@@ -14,6 +15,7 @@ import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '..
 import { getPublicVehicle, getPublicVehicleImages, getPublicOptionDefs } from '../public/publicApi'
 import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
+import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
 import type { Vehicle } from '../types'
 import {
   createSitePreviewUrl,
@@ -560,15 +562,17 @@ function PreWebVehicleManager({
   const [coverVehicleId, setCoverVehicleId] = useState<string | null>(null)
 
   const [postPreparing, setPostPreparing] = useState(false)
+  const [mobileDraft, setMobileDraft] = useState<MobileFacebookDraft | null>(null)
   const prepareLock = useRef(false)
 
   async function handlePreparePost(id: string) {
-    if (prepareLock.current) return
+    if (prepareLock.current || mobileDraft) return
     prepareLock.current = true
     setPostPreparing(true)
     let jobId: string | undefined
+    const mobile = isAndroidShareDevice(navigator)
     try {
-      await facebookAssistantRequest('ping', {}, 2000)
+      if (!mobile) await facebookAssistantRequest('ping', {}, 2000)
       const [vehicle, images, defs] = await Promise.all([
         getPublicVehicle(id), getPublicVehicleImages(id), getPublicOptionDefs(),
       ])
@@ -599,9 +603,13 @@ function PreWebVehicleManager({
         address2: publicText('address2'),
         url: `${publicOrigin}/xe/${encodeURIComponent(id)}`,
       })
-      const started = await facebookAssistantRequest('begin', { text: content, count: images.length })
-      if (!started.jobId) throw new Error('Tiện ích không tạo được bản nháp.')
-      jobId = started.jobId
+      if (images.length > 100) throw new Error('Một bài đăng chỉ hỗ trợ tối đa 100 ảnh.')
+      const files: File[] = []
+      if (!mobile) {
+        const started = await facebookAssistantRequest('begin', { text: content, count: images.length })
+        if (!started.jobId) throw new Error('Tiện ích không tạo được bản nháp.')
+        jobId = started.jobId
+      }
       const sorted = [...images].sort((a, b) => a.sortOrder - b.sortOrder)
       let bytesTotal = 0
       for (let i = 0; i < sorted.length; i++) {
@@ -609,13 +617,18 @@ function PreWebVehicleManager({
         bytesTotal += image.bytes.length
         if (bytesTotal > 250 * 1024 * 1024) throw new Error('Gói ảnh vượt quá 250 MB.')
         if (image.bytes.byteLength > 20 * 1024 * 1024) throw new Error('Một ảnh vượt quá 20 MB.')
-        await facebookAssistantRequest('photo', { jobId, index: i, name: `${String(i + 1).padStart(2, '0')}.${image.extension}`, base64: encodeFacebookPhoto(image.bytes) })
+        if (mobile) files.push(mobileFacebookFile(image, i))
+        else await facebookAssistantRequest('photo', { jobId, index: i, name: `${String(i + 1).padStart(2, '0')}.${image.extension}`, base64: encodeFacebookPhoto(image.bytes) })
       }
       // Kiểm tra lại trạng thái trước khi xuất, không tải bài nếu xe vừa bị ẩn/bán.
       const current = useStore.getState().vehicles.find(v => v.id === id)
       const published = await getPublicVehicle(id)
       if (!current?.isPublic || current.status !== 'available' || current.isComingSoon
         || !published?.isPublic || published.isComingSoon) throw new Error('Xe không còn hiển thị công khai.')
+      if (mobile) {
+        setMobileDraft({ vehicleId: id, name: vehicle.model, text: content, files, preparedAt: Date.now() })
+        return
+      }
       await facebookAssistantRequest('open', { jobId })
       jobId = undefined
       showToast('success', `Đã mở Facebook với bản nháp ${sorted.length} ảnh. Kiểm tra trước khi đăng.`)
@@ -802,6 +815,8 @@ function PreWebVehicleManager({
         </section>
       </div>
 
+      {mobileDraft && <MobileFacebookShareModal draft={mobileDraft} onClose={() => setMobileDraft(null)} />}
+
       {/* ===== Modal đổi ảnh đại diện ===== */}
       {coverVehicle && (
         <CoverPickerModal
@@ -828,6 +843,86 @@ function PreWebVehicleManager({
         </div>
       )}
     </div>
+  )
+}
+
+
+/** The second tap is intentional: navigator.share requires a fresh user gesture after the async photo fetch. */
+function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDraft; onClose: () => void }) {
+  const [status, setStatus] = useState('')
+  const [sharing, setSharing] = useState(false)
+  const shareLock = useRef(false)
+  const payload = typeof navigator.share === 'function'
+    ? mobileSharePayload(draft, typeof navigator.canShare === 'function' ? navigator.canShare.bind(navigator) : undefined)
+    : null
+
+  function isCurrent() {
+    const vehicle = useStore.getState().vehicles.find(v => v.id === draft.vehicleId)
+    if (!vehicle?.isPublic || vehicle.status !== 'available' || vehicle.isComingSoon || mobileDraftExpired(draft)) {
+      setStatus('Xe không còn hiển thị hoặc bản nháp đã hết hạn. Đóng cửa sổ và chuẩn bị bài mới.')
+      return false
+    }
+    return true
+  }
+
+  async function handleCopy() {
+    if (!isCurrent()) return
+    try {
+      await navigator.clipboard.writeText(draft.text)
+      setStatus('Đã sao chép nội dung. Bạn có thể dán vào Facebook hoặc ứng dụng khác.')
+    } catch {
+      setStatus('Không sao chép tự động được. Nhấn giữ nội dung bên dưới để sao chép thủ công.')
+    }
+  }
+
+  async function handleShare() {
+    if (shareLock.current || !isCurrent() || !payload) return
+    shareLock.current = true
+    setSharing(true)
+    setStatus('')
+    // Call share within the click, with no awaited network or clipboard operation before it.
+    // Some apps discard shared captions, so attempt clipboard copy independently.
+    let copyAttempt: Promise<boolean>
+    try {
+      copyAttempt = navigator.clipboard?.writeText(draft.text).then(() => true, () => false) ?? Promise.resolve(false)
+    } catch {
+      copyAttempt = Promise.resolve(false)
+    }
+    try {
+      await navigator.share(payload)
+      const copied = await copyAttempt
+      setStatus(copied
+        ? 'Đã chuyển ảnh sang ứng dụng bạn chọn. Nếu thiếu nội dung, hãy dán từ bộ nhớ tạm. Kiểm tra trước khi đăng.'
+        : 'Đã chuyển dữ liệu sang ứng dụng bạn chọn. Nếu thiếu nội dung, quay lại và sao chép chữ. Kiểm tra trước khi đăng.')
+    } catch (error) {
+      const copied = await copyAttempt
+      if (error instanceof Error && error.name === 'AbortError') {
+        setStatus(copied ? 'Đã sao chép chữ. Bạn có thể bấm Chia sẻ lại.' : 'Bạn đã đóng bảng chia sẻ. Có thể thử lại.')
+      } else {
+        setStatus('Không mở được bảng chia sẻ ảnh. Thử Chrome trên Android hoặc chia sẻ lại.')
+      }
+    } finally {
+      shareLock.current = false
+      setSharing(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Đăng bài" subtitle={<span className="text-sm text-slate-500">{draft.name} · {draft.files.length} ảnh website</span>} width="max-w-md">
+      <div className="space-y-4 py-3">
+        <p className="text-sm text-slate-600">
+          {payload
+            ? 'Chọn Facebook, Messenger hoặc ứng dụng bạn muốn trong bảng chia sẻ. Nếu ứng dụng bỏ qua chữ, dán nội dung rồi kiểm tra đủ ảnh.'
+            : 'Trình duyệt này không hỗ trợ chia sẻ nhiều ảnh trực tiếp. Thử mở Admin bằng Chrome trên Android.'}
+        </p>
+        <button type="button" disabled={!payload || sharing} onClick={handleShare} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
+          <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${draft.files.length} ảnh`}
+        </button>
+        <button type="button" disabled={sharing} onClick={handleCopy} className="btn-secondary w-full">Sao chép nội dung</button>
+        {status && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{status}</p>}
+        <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 font-sans text-sm leading-relaxed text-slate-800">{draft.text}</pre>
+      </div>
+    </Modal>
   )
 }
 
