@@ -12,14 +12,14 @@ Tiện ích Chrome Manifest V3 cho Admin VT AUTO. Mỗi lần bấm **Đăng bà
 
 Mặc định hỗ trợ Admin chính thức và localhost:5173 trong môi trường dev. Không cấp quyền cho các tên miền khác.
 
-## Cập nhật từ v1.0.0
+## Cập nhật từ phiên bản cũ
 
-Giải nén gói v1.0.1 đè lên các tệp trong chính thư mục đang được Chrome/Cốc Cốc tải, sau đó mở trang tiện ích và bấm tải lại (Reload). Có thể tải thư mục mới thay cho thư mục cũ; tránh bật hai phiên bản cùng lúc. Đóng bản nháp lỗi cũ và bắt đầu bài mới.
+Giải nén gói v1.0.2 đè lên các tệp trong chính thư mục đang được Chrome/Cốc Cốc tải, sau đó mở trang tiện ích và bấm tải lại (Reload). Có thể tải thư mục mới thay cho thư mục cũ; tránh bật hai phiên bản cùng lúc. Đóng bản nháp lỗi cũ và bắt đầu bài mới.
 
 ## Dùng hằng ngày
 
 - Vào Pre-Web → Đang hiển thị → bấm **Đăng bài** ở xe muốn đăng.
-- Đợi chuẩn bị ảnh, Facebook mở tab riêng. Bản 1.0.1 sửa lỗi nội dung bị dính dòng và ưu tiên tìm ô tải ảnh trước. Nếu chưa đăng nhập, hãy đăng nhập trực tiếp trên Facebook. Nếu không tìm thấy đúng ô soạn bài, mở Tạo bài viết trên trang cá nhân, Fanpage hoặc nhóm bạn muốn trong tab đó và bấm **Điền bài / thử lại**.
+- Đợi chuẩn bị ảnh, Facebook mở tab riêng. Bản 1.0.2 mở được ô đăng bài có tên cá nhân hóa (ví dụ “Việt ơi, bạn đang nghĩ gì thế?”), tìm lại khi bấm thử lại, giữ sửa lỗi xuống dòng và ưu tiên ảnh từ bản 1.0.1. Nếu chưa đăng nhập, hãy đăng nhập trực tiếp trên Facebook. Nếu không tìm thấy đúng ô soạn bài, mở Tạo bài viết trên trang cá nhân, Fanpage hoặc nhóm bạn muốn trong tab đó và bấm **Điền bài / thử lại**.
 - Kiểm tra nội dung, số ảnh và nơi đăng. Chờ Facebook xử lý ảnh rồi tự bấm Đăng.
 - Nếu Facebook đổi giao diện, tiện ích dừng an toàn, không ghi đè bài viết có sẵn. Có nút Sao chép chữ và Tải từng ảnh (phương án dự phòng, không đóng ZIP bài viết).
 - Nếu Chrome hỏi tải nhiều tệp khi dùng phương án dự phòng, cho phép tải theo nhu cầu. Không cần sử dụng nếu chèn ảnh trực tiếp hoạt động.

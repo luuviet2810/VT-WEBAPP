@@ -2,7 +2,9 @@
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const visible = el => el instanceof HTMLElement && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const normalize = text => String(text || '').replace(/[\s\u200b]+/g, ' ').trim();
-  const launcherNames = /^(what['’]s on your mind|bạn đang nghĩ gì|무슨 생각을 하고 계신가요|무슨 생각을 하고 있나요)(?:[?,.!\s].*)?$/i;
+  // Facebook localizes and personalizes its home launcher, e.g. "Việt ơi, bạn đang nghĩ gì thế?".
+  const launcherNames = /^(?:(?:[^,!?]{1,80}\s+ơi\s*[,，]\s*)?bạn đang nghĩ gì(?:\s+(?:thế|vậy))?[?!.…]*|what['’]s on your mind(?:[,\s]+[^?!]{1,80})?[?!.…]*|(?:무슨 생각을 하고 계신가요|무슨 생각을 하고 있나요)[?!.…]*)$/i;
+  const isHome = () => location.pathname === '/' || location.pathname === '/home.php';
   const photoNames = /^(?:(?:add|thêm)\s+)?(?:photos?\s*(?:\/|or|and)\s*videos?|ảnh\s*(?:\/|hoặc|và)\s*video|사진\s*\/\s*동영상)$/i;
   const cleanText = text => String(text || '').replace(/\r\n?/g, '\n').replace(/\u200b/g, '');
   // Comparing each non-empty line catches the old bug where Facebook swallowed every line break.
@@ -46,10 +48,17 @@
     return verified.length === 1 ? verified[0] : null;
   }
   function launcher() {
-    const buttons = [...document.querySelectorAll('main [role="button"], [role="main"] [role="button"], main button, [role="main"] button')]
-      .filter(el => visible(el) && launcherNames.test(normalize(el.getAttribute('aria-label') || el.textContent)));
-    // Do not click a button if the page has ambiguous matches.
-    return buttons.length === 1 ? buttons[0] : null;
+    if (!isHome()) return null;
+    // The top composer can be outside <main> during a Facebook rollout. Accept only a uniquely
+    // matched clickable prompt, not a comment, Messenger textbox, navigation or publishing button.
+    const candidates = [...document.querySelectorAll('[role="button"],button,[tabindex="0"]')]
+      .filter(el => visible(el) && !el.closest('article,[role="article"],[role="dialog"],nav,aside,[role="navigation"],[contenteditable="true"]')
+        && el.getAttribute('aria-disabled') !== 'true' && !el.disabled
+        && labelsOf(el).some(label => launcherNames.test(normalize(label))));
+    const buttons = candidates.filter(el => !candidates.some(other => other !== el && el.contains(other)));
+    if (buttons.length === 1) return buttons[0];
+    // Never guess if there are two genuinely distinct matching launchers.
+    return null;
   }
   function eligibleInput(input, count) {
     if (input.disabled || input.getAttribute('aria-disabled') === 'true' || (count > 1 && !input.multiple)) return false;
@@ -156,17 +165,33 @@
       } catch (error) { update(error.message); }
       finally { busy = false; manual.disabled = retry.disabled = false; }
     };
-    async function fill(auto) {
+    async function fill() {
       if (busy || cancelled) return;
       busy = true; retry.disabled = manual.disabled = true;
       try {
         update('Đang tìm ô tạo bài viết…');
         let target = editor();
-        if (!target && auto && location.pathname === '/') {
-          const startButton = await waitFor(launcher, 8000);
-          if (startButton && !cancelled) startButton.click();
+        if (!target && !attempted && isHome()) {
+          // First run and manual retry both reacquire the UI; wait for Facebook's delayed hydration.
+          const found = await waitFor(() => {
+            const current = editor();
+            if (current) return { current };
+            const button = launcher();
+            return button ? { button } : null;
+          }, 18000);
+          if (cancelled) return;
+          if (!found && !editor()) {
+            update('Chưa tìm thấy ô đăng bài. Hãy đợi trang tải xong rồi bấm Điền bài / thử lại; tiện ích sẽ tự tìm lại.');
+            return;
+          }
+          if (found?.current) target = found.current;
+          else if (found?.button && !editor()) {
+            update('Đã tìm thấy ô đăng bài, đang mở…');
+            found.button.scrollIntoView?.({ block: 'nearest' });
+            found.button.click();
+          }
         }
-        target = target || await waitFor(editor);
+        target = target || await waitFor(editor, 15000);
         if (cancelled) return;
         if (!target) {
           update('Hãy mở ô Tạo bài viết tại nơi bạn muốn đăng rồi bấm Điền bài / thử lại.');
@@ -242,9 +267,9 @@
         update(error.message || 'Không chuẩn bị được bài. Hãy thử lại.');
       } finally { busy = false; retry.disabled = manual.disabled = false; }
     }
-    retry.onclick = () => fill(false);
+    retry.onclick = () => fill();
     if (attempted) update('Ảnh đã được gửi trước đó. Kiểm tra ảnh; bấm Điền bài / thử lại nếu nội dung còn trống. Không tự gửi ảnh lần nữa.');
-    else await fill(true);
+    else await fill();
   }
   start().catch(console.error);
 })();
