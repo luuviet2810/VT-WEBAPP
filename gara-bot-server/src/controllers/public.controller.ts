@@ -9,7 +9,42 @@ function isThumbnailRow(r: any): boolean {
   return p.includes('_thumb_') || p.includes('/thumb_') || p.startsWith('thumb_');
 }
 
+// Only expose a normalized model and the last four plate digits, never the plate itself.
+export function buildPublicVehicleSlugIndex(rows: { id: string; model: string | null; plate_suffix: string | null }[]) {
+  const groups = new Map<string, { id: string; slug: string }[]>();
+  for (const row of rows) {
+    const model = String(row.model ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/g, '');
+    const suffix = String(row.plate_suffix ?? '');
+    if (!model || !/^\d{4}$/.test(suffix)) continue;
+    const slug = `${model}.${suffix}`;
+    const key = slug.toLowerCase();
+    const group = groups.get(key) ?? [];
+    group.push({ id: row.id, slug });
+    groups.set(key, group);
+  }
+  const byId = new Map<string, string>();
+  const bySlug = new Map<string, string>();
+  for (const [key, group] of groups) {
+    if (group.length !== 1) continue; // No ambiguous short URL, even if the other car is sold.
+    byId.set(group[0].id, group[0].slug);
+    bySlug.set(key, group[0].id);
+  }
+  return { byId, bySlug };
+}
+
+const PUBLIC_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PUBLIC_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\.\d{4}$/i;
+
 export function createPublicVehicleHandlers(dbQuery: typeof query = query) {
+  async function loadSlugIndex() {
+    // Include historical/hidden vehicles in collision checks, but never return their data.
+    const result = await dbQuery(
+      `SELECT id, model, RIGHT(TRIM(plate), 4) AS plate_suffix FROM vehicles`
+    );
+    return buildPublicVehicleSlugIndex(result.rows);
+  }
+
   /**
    * GET /api/public/vehicles
    * Lấy danh sách xe hiển thị trên Public Web từ view an toàn `public_vehicles`.
@@ -23,8 +58,10 @@ export function createPublicVehicleHandlers(dbQuery: typeof query = query) {
          ORDER BY public_sort_order ASC NULLS LAST, updated_at DESC`
       );
 
+      const { byId } = await loadSlugIndex();
       const data = result.rows.map((r) => ({
         id: r.id,
+        publicSlug: byId.get(r.id) ?? null,
         model: r.model || '',
         brand: r.brand ?? null,
         year: r.year ? Number(r.year) : null,
@@ -129,11 +166,20 @@ export function createPublicVehicleHandlers(dbQuery: typeof query = query) {
 
   /**
    * GET /api/public/vehicles/:id
-   * Lấy thông tin 1 xe công khai theo UUID.
+   * Lấy thông tin 1 xe công khai theo UUID hoặc slug không trùng.
    */
   async function getPublicVehicleById(req: Request, res: Response) {
     try {
-      const { id } = req.params;
+      const reference = String(req.params.id ?? '');
+      const { byId, bySlug } = await loadSlugIndex();
+      const id = PUBLIC_UUID_RE.test(reference)
+        ? reference
+        : PUBLIC_SLUG_RE.test(reference) && reference.length <= 85
+          ? bySlug.get(reference.toLowerCase())
+          : undefined;
+      if (!id) {
+        return res.status(404).json({ ok: false, error: 'not_found', message: 'Không tìm thấy xe công khai' });
+      }
       const result = await dbQuery(
         `SELECT id, model, brand, year, fuel_type, mileage, color, sell_price, options, public_sort_order, is_coming_soon, updated_at 
          FROM public_vehicles 
@@ -152,6 +198,7 @@ export function createPublicVehicleHandlers(dbQuery: typeof query = query) {
       const r = result.rows[0];
       const data = {
         id: r.id,
+        publicSlug: byId.get(r.id) ?? null,
         model: r.model || '',
         brand: r.brand ?? null,
         year: r.year ? Number(r.year) : null,
@@ -356,3 +403,4 @@ export async function getPublicOptionDefs(req: Request, res: Response) {
     });
   }
 }
+

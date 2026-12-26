@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { PublicLogo } from '../components/PublicHeader'
 import {
   getPublicVehicle,
+  publicVehiclePath,
   getPublicVehicleImages,
   getPublicOptionDefs,
   type PublicVehicle,
@@ -24,6 +25,7 @@ import VehiclePhotoGallery from '../components/VehiclePhotoGallery'
 export default function VehicleDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { pathname, search, hash } = useLocation()
 
   const [vehicle, setVehicle] = useState<PublicVehicle | null>(null)
   const [images, setImages] = useState<PublicVehicleImage[]>([])
@@ -45,16 +47,20 @@ export default function VehicleDetailPage() {
     setLightboxIndex(null)
     async function load() {
       try {
-        const [v, imgs] = await Promise.all([
-          getPublicVehicle(id!),
-          getPublicVehicleImages(id!),
-        ])
+        const v = await getPublicVehicle(id!)
         if (cancelled) return
         if (!v) {
           setNotFound(true)
           setLoading(false)
           return
         }
+        const canonicalPath = publicVehiclePath(v)
+        if (canonicalPath !== pathname) {
+          navigate(canonicalPath + search + hash, { replace: true })
+          return
+        }
+        const imgs = await getPublicVehicleImages(v.id)
+        if (cancelled) return
         setVehicle(v)
         setImages(imgs)
         setLoading(false)
@@ -77,7 +83,7 @@ export default function VehicleDetailPage() {
     }
     load()
     return () => { cancelled = true }
-  }, [id])
+  }, [id, pathname, search, hash, navigate])
 
   // Chỉ hiển thị option xe THỰC SỰ có — label từ DB, không hard-code
   const selectedOptions = useMemo(() => {
@@ -223,3 +229,4 @@ export default function VehicleDetailPage() {
     </div>
   )
 }
+

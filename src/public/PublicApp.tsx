@@ -18,6 +18,7 @@ import { trackPublicEvent } from './analytics'
 import CarRequestTriggerButton from './components/CarRequestTriggerButton'
 import Home from './pages/Home'
 import VehicleDetailPage from './pages/VehicleDetailPage'
+import { isPublicVehiclePath } from './publicApi'
 import AboutPage from './pages/AboutPage'
 import InstallmentCalculatorPage from './pages/InstallmentCalculatorPage'
 
@@ -177,7 +178,7 @@ function PublicAppShell() {
     if (!carRequestFeatureOn) return
 
     const isHome = pathname === '/' || pathname === ''
-    const returnedFromDetail = Boolean(prevPath && prevPath.startsWith('/xe/'))
+    const returnedFromDetail = Boolean(prevPath && isPublicVehiclePath(prevPath))
 
     if (!isHome || returnedFromDetail || sessionHandledRef.current || isPreview || window.self !== window.top) {
       return
@@ -343,6 +344,7 @@ function PublicAppShell() {
           path="/tinh-tra-gop"
           element={<InstallmentCalculatorPage onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
         />
+        <Route path="/:id" element={isPublicVehiclePath(pathname) ? <VehicleDetailPage /> : <Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <PublicFooter />
@@ -376,3 +378,4 @@ function PublicAppShell() {
     </div>
   )
 }
+

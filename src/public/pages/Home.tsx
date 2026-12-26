@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useRef, useCallback, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDownWideNarrow, ArrowUpDown, ArrowUpNarrowWide, Car, Check, PhoneCall, RotateCcw } from 'lucide-react'
-import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
+import { getAllPublicImages, getPublicUpcomingVehicles, getPublicVehicles, publicVehiclePath, type PublicVehicle, type PublicVehicleImage } from '../publicApi'
 import PublicHeader from '../components/PublicHeader'
 import BannerCarousel from '../components/BannerCarousel'
 import PublicVehicleFilter, { type PublicVehicleFilterRef, type QuickFuel } from '../components/PublicVehicleFilter'
@@ -114,7 +114,7 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
   if (isV1) {
     return (
       <Link
-        to={`/xe/${v.id}`}
+        to={publicVehiclePath(v)}
         data-wb-id="vehicle-card"
         style={cardStyle}
         className="block min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm transition-all hover:border-slate-400 hover:shadow-md active:scale-[0.99]"
@@ -172,7 +172,7 @@ function VehicleCard({ vehicle: v, cover, isV1 }: { vehicle: PublicVehicle; cove
 
   return (
     <Link
-      to={`/xe/${v.id}`}
+      to={publicVehiclePath(v)}
       data-wb-id="vehicle-card"
       style={cardStyle}
       className="flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white transition-colors hover:border-slate-300 active:scale-[0.99]"
@@ -898,3 +898,4 @@ export default function Home({ onOpenCarRequest }: { onOpenCarRequest?: () => vo
     </>
   )
 }
+
