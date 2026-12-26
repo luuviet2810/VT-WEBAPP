@@ -21,13 +21,14 @@ try {
   const fbHtml = `<!doctype html><title>Mock Facebook</title><main><button id="launch" role="button">Bạn đang nghĩ gì?</button></main>
     <div id="dialog" role="dialog" aria-label="Tạo bài viết" hidden>
       <h2>Tạo bài viết</h2><div contenteditable="true" role="textbox" id="editor"></div>
-      <button aria-label="Ảnh/video" id="photoButton">Ảnh/video</button>
-      <input type="file" accept="image/*" multiple id="photos" hidden>
+      <button id="photoButton"><svg aria-label="Ảnh / video"></svg></button>
       <button id="publish">Đăng</button><output id="result"></output>
     </div>
     <script>
       launch.onclick=()=>{dialog.hidden=false};
-      photos.onchange=()=>{result.textContent=[...photos.files].map(f=>f.name).join(',')};
+      photoButton.onclick=()=>{ const input=document.createElement('input'); input.type='file'; input.accept='image/*,video/*'; input.multiple=true; input.hidden=true; input.id='photos'; input.onchange=()=>{result.textContent=[...input.files].map(f=>f.name).join(',')}; document.body.append(input); };
+      editor.addEventListener('paste', e=>{ if(!result.textContent) throw Error('Photo must be first'); e.preventDefault(); editor.textContent=e.clipboardData.getData('text/plain'); });
+      editor.style.whiteSpace='pre-wrap';
       publish.onclick=()=>{document.body.dataset.published='yes'};
     </script>`
   await context.route('http://localhost:5173/**', route => route.fulfill({ contentType: 'text/html', body: adminHtml }))
@@ -48,7 +49,7 @@ try {
     })
   })
   const call = (command, payload) => admin.evaluate(([c,p]) => window.bridge(c,p), [command,payload])
-  assert.equal((await call('ping', {})).version, '1.0.0')
+  assert.equal((await call('ping', {})).version, '1.0.1')
   const text = '🚘 HYUNDAI AVANTE — 2013\n\nGiá: 5.990.000 ₩'
   const { jobId } = await call('begin', { text, count: 2 })
   assert.ok(jobId)
@@ -62,7 +63,8 @@ try {
   const fb = await created
   await fb.waitForURL(facebookUrl)
   await fb.waitForFunction(() => document.querySelector('#result')?.textContent === '01.jpg,02.jpg', null, { timeout: 20000 })
-  assert.match(await fb.locator('#editor').innerText(), /HYUNDAI AVANTE/)
+  await fb.waitForFunction(() => document.querySelector('#editor')?.innerText.includes('Giá:'), null, { timeout: 15000 })
+  assert.equal(await fb.locator('#editor').innerText(), text)
   assert.equal(await fb.locator('body').getAttribute('data-published'), null)
   assert.equal((await call('open', { jobId })).ok, false, 'must reject duplicate open')
   const unrelated = await context.newPage()

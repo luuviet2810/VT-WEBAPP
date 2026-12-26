@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VT AUTO Facebook Assistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Chuẩn bị bài bán xe và ảnh công khai từ VT AUTO. Không tự bấm Đăng.",
   "permissions": ["alarms"],
   "background": { "service_worker": "background.js" },
