@@ -25,12 +25,16 @@ export function getInputChecksheetMissingFields(sheet: CheckSheet | null | undef
   requireChoice('Hi-Pass', s?.hipass, ['mirror', 'device', 'none'])
   requireChoice('Cảm biến lùi', s?.rearSensor, ['ok', 'broken', 'none'])
   requireChoice('Camera hành trình', s?.dashcam, ['good', 'maybe', 'none'])
-  requireChoice('Điều hòa', s?.inputDieuHoa?.status, ['good', 'need_gas'])
-  requireChoice('Sưởi ghế', s?.inputSuoiGhe?.status, ['good', 'broken', 'none'])
-  requireChoice('Tình trạng lốp', s?.inputTireState?.status, ['ok', 'error', 'none'])
+  // Any explicit answer is considered filled, including "Chưa check", "Chưa có",
+  // "Hỏng", "Cần lắp", "Không" and other negative operational answers.
+  requireChoice('Điều hòa', s?.inputDieuHoa?.status, ['good', 'need_gas', 'not_checked'])
+  requireChoice('Sưởi ghế', s?.inputSuoiGhe?.status, ['good', 'broken', 'none', 'not_checked'])
+  requireChoice('Tình trạng lốp', s?.inputTireState?.status, ['ok', 'error', 'none', 'not_checked'])
   requireChoice('Bơm lốp chưa?', s?.inputTireInflated, ['ok', 'not_yet'])
-  requireChoice('Kiểm tra dầu máy', s?.engineOilLevel, ['sufficient', 'between_marks', 'needs_topup'])
-  const equipment = ['ok', 'error', 'none']
+  requireChoice('Kiểm tra dầu máy', s?.engineOilLevel, ['sufficient', 'between_marks', 'needs_topup', 'not_checked'])
+  requireChoice('Kiểm tra lọc gió trong', s?.cabinAirFilter, ['clean', 'replaced', 'dirty', 'not_checked'])
+  requireChoice('Kiểm tra lọc gió dầu máy', s?.engineAirFilter, ['clean', 'dirty', 'not_checked'])
+  const equipment = ['ok', 'error', 'none', 'not_checked']
   requireChoice('Đèn (Pha, Cốt, Cảnh báo, Phanh)', s?.inputDenPhaCot, equipment)
   requireChoice('Motor Gương, Nút bấm', s?.inputMotorGuongNutBam, equipment)
   requireChoice('Cửa sổ', s?.inputCuaSo, equipment)
