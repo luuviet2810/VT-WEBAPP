@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Smartphone, X } from 'lucide-react'
+import { Facebook, ExternalLink, Globe2, GripVertical, Image as ImageIcon, Layers, Monitor, Plus, RefreshCw, Smartphone, X } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -10,7 +10,10 @@ import QuickCreateSitePanel from '../components/QuickCreateSitePanel'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import * as publicWebService from '../services/publicWeb.service'
 import type { VehicleImageRow } from '../services/vehicleMedia.service'
-import { formatKRW, mileageLabel } from '../public/format'
+import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '../public/format'
+import { getPublicVehicle, getPublicVehicleImages, getPublicOptionDefs } from '../public/publicApi'
+import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
+import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
 import type { Vehicle } from '../types'
 import {
   createSitePreviewUrl,
@@ -94,11 +97,15 @@ function SortableVehicleRow({
   images,
   onStatusChange,
   onOpenCover,
+  onPreparePost,
+  postPreparing,
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
+  onPreparePost?: (id: string) => void
+  postPreparing?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: v.id })
   return (
@@ -107,6 +114,8 @@ function SortableVehicleRow({
       images={images}
       onStatusChange={onStatusChange}
       onOpenCover={onOpenCover}
+      onPreparePost={onPreparePost}
+      postPreparing={postPreparing}
       dragProps={{ attributes, listeners, setNodeRef, transform, transition, isDragging }}
     />
   )
@@ -117,12 +126,16 @@ function VehicleRowInner({
   images,
   onStatusChange,
   onOpenCover,
+  onPreparePost,
+  postPreparing,
   dragProps,
 }: {
   vehicle: Vehicle
   images?: VehicleImageRow[]
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
+  onPreparePost?: (id: string) => void
+  postPreparing?: boolean
   dragProps?: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     attributes: any
@@ -198,7 +211,14 @@ function VehicleRowInner({
             <option value="coming_soon">Sắp về</option>
           </select>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex flex-wrap shrink-0 items-center gap-1">
+            {onPreparePost && v.isPublic && !v.isComingSoon && (
+              <button type="button" disabled={postPreparing} onClick={() => onPreparePost(v.id)}
+                title="Mở Facebook, điền nội dung và ảnh xe"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-brand-300 px-1.5 py-0.5 text-[10px] font-semibold text-brand-600 hover:bg-brand-50 disabled:opacity-50">
+                <Facebook size={12} /> {postPreparing ? 'Đang chuẩn bị…' : 'Đăng bài'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenCover(v.id)}
@@ -435,7 +455,7 @@ export default function PreWeb() {
       {/* Tab Content */}
       {activeTab === 'vehicles' && (
         <RouteErrorBoundary title="Lỗi hiển thị Quản lý xe trên web">
-          <PreWebVehicleManager sites={sites} />
+          <PreWebVehicleManager sites={sites} primarySite={primarySite} />
         </RouteErrorBoundary>
       )}
 
@@ -526,8 +546,10 @@ export default function PreWeb() {
 
 function PreWebVehicleManager({
   sites,
+  primarySite,
 }: {
   sites: ManagedSiteSummary[]
+  primarySite: ManagedSiteSummary | null
 }) {
   const vehicles = useStore((s) => s.vehicles)
   const updateVehicle = useStore((s) => s.updateVehicle)
@@ -536,6 +558,75 @@ function PreWebVehicleManager({
   const [tab, setTab] = useState<ListTab>('visible')
   const [covers, setCovers] = useState<Record<string, VehicleImageRow[]>>({})
   const [coverVehicleId, setCoverVehicleId] = useState<string | null>(null)
+
+  const [postPreparing, setPostPreparing] = useState(false)
+  const prepareLock = useRef(false)
+
+  async function handlePreparePost(id: string) {
+    if (prepareLock.current) return
+    prepareLock.current = true
+    setPostPreparing(true)
+    let jobId: string | undefined
+    try {
+      await facebookAssistantRequest('ping', {}, 2000)
+      const [vehicle, images, defs] = await Promise.all([
+        getPublicVehicle(id), getPublicVehicleImages(id), getPublicOptionDefs(),
+      ])
+      if (!vehicle || vehicle.id !== id || !vehicle.isPublic || vehicle.isComingSoon) {
+        throw new Error('Xe không còn hiển thị công khai. Vui lòng kiểm tra lại.')
+      }
+      if (!images.length || images.some(img => img.vehicleId !== id || !img.url)) {
+        throw new Error('Không có ảnh website hợp lệ. Vui lòng kiểm tra ảnh xe.')
+      }
+      const site = primarySite || await fetchPrimaryVtAutoFallbackSite(PUBLIC_WEB_URL)
+      const branding = site.branding
+      const publicText = (key: string) => typeof branding?.[key] === 'string' ? branding[key] as string : undefined
+      const origin = new URL(site.origin || 'https://vtautocustomer.vercel.app')
+      const publicOrigin = ['localhost', '127.0.0.1', '::1'].includes(origin.hostname) || origin.protocol !== 'https:'
+        || origin.origin === window.location.origin
+        ? 'https://vtautocustomer.vercel.app' : origin.origin
+      const selected = new Set(vehicle.options || [])
+      const options = defs.filter(def => selected.has(def.key) && typeof def.label === 'string')
+        .map(def => String(def.label))
+      const content = buildFacebookPost(vehicle, {
+        price: formatPublicVehiclePrice(vehicle),
+        fuel: fuelLabel(vehicle.fuelType),
+        mileage: mileageLabel(vehicle.mileage),
+        options,
+        siteName: publicText('siteName') || site.name || 'VT AUTO',
+        phone: publicText('phoneDisplay') || publicText('phoneRaw'),
+        address1: publicText('address1'),
+        address2: publicText('address2'),
+        url: `${publicOrigin}/xe/${encodeURIComponent(id)}`,
+      })
+      const started = await facebookAssistantRequest('begin', { text: content, count: images.length })
+      if (!started.jobId) throw new Error('Tiện ích không tạo được bản nháp.')
+      jobId = started.jobId
+      const sorted = [...images].sort((a, b) => a.sortOrder - b.sortOrder)
+      let bytesTotal = 0
+      for (let i = 0; i < sorted.length; i++) {
+        const image = await fetchFacebookImage(sorted[i].url)
+        bytesTotal += image.bytes.length
+        if (bytesTotal > 250 * 1024 * 1024) throw new Error('Gói ảnh vượt quá 250 MB.')
+        if (image.bytes.byteLength > 20 * 1024 * 1024) throw new Error('Một ảnh vượt quá 20 MB.')
+        await facebookAssistantRequest('photo', { jobId, index: i, name: `${String(i + 1).padStart(2, '0')}.${image.extension}`, base64: encodeFacebookPhoto(image.bytes) })
+      }
+      // Kiểm tra lại trạng thái trước khi xuất, không tải bài nếu xe vừa bị ẩn/bán.
+      const current = useStore.getState().vehicles.find(v => v.id === id)
+      const published = await getPublicVehicle(id)
+      if (!current?.isPublic || current.status !== 'available' || current.isComingSoon
+        || !published?.isPublic || published.isComingSoon) throw new Error('Xe không còn hiển thị công khai.')
+      await facebookAssistantRequest('open', { jobId })
+      jobId = undefined
+      showToast('success', `Đã mở Facebook với bản nháp ${sorted.length} ảnh. Kiểm tra trước khi đăng.`)
+    } catch (error) {
+      if (jobId) void facebookAssistantRequest('cancel', { jobId }).catch(() => {})
+      showToast('error', error instanceof Error ? error.message : 'Không thể chuẩn bị bài Facebook. Vui lòng thử lại.')
+    } finally {
+      prepareLock.current = false
+      setPostPreparing(false)
+    }
+  }
 
   // Ảnh website gộp theo xe — 1 query khi mở trang
   useEffect(() => {
@@ -676,7 +767,7 @@ function PreWebVehicleManager({
                     </div>
                   )}
                   {visible.map((v) => (
-                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} />
+                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} postPreparing={postPreparing} />
                   ))}
                 </div>
               </SortableContext>
