@@ -35,6 +35,8 @@ export interface Vehicle {
   /** Thứ tự hiển thị riêng trên Public Web (NULL = cuối danh sách).
    *  Độc lập với created_at/updated_at/vị trí bãi. */
   publicSortOrder?: number | null
+  /** Internal manual confirmation of a published Facebook post. */
+  facebookPosted?: boolean
   /** Selected equipment — array of vehicle_option_defs.key. NULL/undefined
    *  for vehicles that have no options chosen (no fake data). */
   options?: string[]

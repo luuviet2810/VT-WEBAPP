@@ -56,6 +56,7 @@ function mapVehicleRow(
     isPublic: Boolean(v.is_public ?? v.isPublic ?? false),
     isComingSoon: Boolean(v.is_coming_soon ?? v.isComingSoon ?? false),
     publicSortOrder: (v.public_sort_order as number) ?? (v.publicSortOrder as number) ?? null,
+    facebookPosted: (v.facebook_posted ?? v.facebookPosted) === true,
     options: (v.options as string[]) ?? undefined,
     optionsChecked: isVehicleOptionsChecked({ options: v.options as string[] | undefined }),
   }
@@ -107,7 +108,11 @@ export async function createVehicle(
 
 export async function updateVehicle(id: string, patch: Partial<Vehicle>): Promise<Vehicle> {
   const data = await apiPut<VehicleRow>(`/api/vehicles/${id}`, patch)
-  return mapVehicleRow(data)
+  const mapped = mapVehicleRow(data)
+  if (patch.facebookPosted !== undefined && mapped.facebookPosted !== patch.facebookPosted) {
+    throw new Error('Trạng thái đăng Facebook chưa được lưu')
+  }
+  return mapped
 }
 
 // ====== DELETE ======
