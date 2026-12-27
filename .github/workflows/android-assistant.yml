@@ -1,0 +1,57 @@
+name: VT AUTO Assistant Android
+on:
+  pull_request:
+    paths:
+      - 'android-assistant/**'
+      - '.github/workflows/android-assistant.yml'
+      - 'src/utils/mobileFacebookShare.ts'
+      - 'src/pages/PreWeb.tsx'
+      - 'tests/mobile-facebook-share.spec.ts'
+  push:
+    branches: [main]
+    paths:
+      - 'android-assistant/**'
+      - '.github/workflows/android-assistant.yml'
+      - 'src/utils/mobileFacebookShare.ts'
+      - 'src/pages/PreWeb.tsx'
+      - 'tests/mobile-facebook-share.spec.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: gradle --no-daemon -p android-assistant :app:assembleDebug :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VT-AUTO-Assistant-test-apk
+          path: android-assistant/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright test --config=tests/mobile-facebook-share.config.ts
+      - run: npm run build
+      - run: npm run build:public
