@@ -16,7 +16,7 @@ import { getPublicVehicle, getPublicVehicles, getPublicVehicleImages, getPublicO
 import { PRIMARY_CUSTOMER_URL, isPrimaryCustomerOrigin } from '../public/primaryDomain'
 import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
-import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
+import { isAndroidShareDevice, isMobileShareDevice, androidAssistantUrl, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
 import type { Vehicle } from '../types'
 import {
   createSitePreviewUrl,
@@ -578,7 +578,7 @@ function PreWebVehicleManager({
     prepareLock.current = true
     setPostPreparing(true)
     let jobId: string | undefined
-    const mobile = isAndroidShareDevice(navigator)
+    const mobile = isMobileShareDevice(navigator)
     try {
       if (!mobile) await facebookAssistantRequest('ping', {}, 2000)
       const [vehicle, images, defs] = await Promise.all([
@@ -875,11 +875,13 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
   const shareLock = useRef(false)
   const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
     ? navigator.canShare.bind(navigator) : undefined
-  const compatibleFiles = mobileCompatibleShareFiles(draft.files)
+  const android = isAndroidShareDevice(navigator)
+  const compatibleFiles = android ? mobileCompatibleShareFiles(draft.files) : draft.files
   const payload = mobileSharePayload({ ...draft, files: compatibleFiles }, canShare)
   const fullPayload = compatibleFiles.length !== draft.files.length ? mobileSharePayload(draft, canShare) : null
   const singlePayload = mobileSharePayload({ ...draft, files: draft.files.slice(0, 1) }, canShare)
   const extraCount = draft.files.length - compatibleFiles.length
+  const iosFallback = !android && draft.files.length > 10 ? mobileSharePayload({ ...draft, files: mobileCompatibleShareFiles(draft.files) }, canShare) : null
 
   function isCurrent() {
     const vehicle = useStore.getState().vehicles.find(v => v.id === draft.vehicleId)
@@ -932,6 +934,17 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
     }
   }
 
+  function handleOpenAndroidAssistant() {
+    if (!isCurrent() || sharing) return
+    try {
+      const url = androidAssistantUrl(draft)
+      setStatus('Nếu ứng dụng không mở, hãy cài VT AUTO Assistant trước. Hoặc dùng chia sẻ của trình duyệt bên dưới.')
+      window.location.href = url
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Không mở được ứng dụng.')
+    }
+  }
+
   function handleDownload(file: File) {
     if (!isCurrent() || shareLock.current) return
     const url = URL.createObjectURL(file)
@@ -950,14 +963,21 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
         <p className="text-sm text-slate-600">
           {payload
             ? 'Sao chép nội dung trước, sau đó chia sẻ ảnh và chọn Facebook. Ảnh được gửi dưới dạng file thực; dán nội dung và kiểm tra đủ ảnh trước khi đăng.'
-            : 'Trình duyệt này không hỗ trợ chia sẻ bộ ảnh trực tiếp. Bạn có thể tải từng ảnh hoặc mở Admin bằng Chrome.'}
+            : 'Trình duyệt này không hỗ trợ chia sẻ bộ ảnh trực tiếp. Bạn có thể tải từng ảnh hoặc dùng trình duyệt khác.'}
         </p>
         <button type="button" disabled={sharing} onClick={handleCopy} className="btn-secondary w-full">{copied ? 'Đã sao chép nội dung · Sao chép lại' : 'Sao chép nội dung'}</button>
+        {android && <div className="space-y-2">
+          <button type="button" disabled={sharing} onClick={handleOpenAndroidAssistant} className="btn-primary w-full">
+            Mở VT AUTO Assistant · đủ {draft.files.length} ảnh
+          </button>
+          <p className="text-xs text-slate-500">Cần cài ứng dụng Android trước. Ứng dụng lấy ảnh website mới nhất, không qua giới hạn 10 ảnh của trình duyệt.</p>
+        </div>}
         <button type="button" disabled={!payload || sharing} onClick={() => void handleShare(payload)} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
           <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${compatibleFiles.length}${extraCount ? '/' + draft.files.length : ''} ảnh`}
         </button>
         {extraCount > 0 && <p className="text-xs text-slate-600">Để tương thích Android, mỗi lượt ưu tiên tối đa 10 ảnh / 50 MB. Còn {extraCount} ảnh chưa được gửi trong lượt này. Không xóa ảnh gốc.</p>}
         {fullPayload && <button type="button" disabled={sharing} onClick={() => void handleShare(fullPayload)} className="btn-secondary w-full">Thử chia sẻ đủ {draft.files.length} ảnh</button>}
+        {shareError && iosFallback && <button type="button" disabled={sharing} onClick={() => void handleShare(iosFallback)} className="btn-secondary w-full">Thử chia sẻ tối đa 10 ảnh</button>}
         {shareError && singlePayload && compatibleFiles.length > 1 && <button type="button" disabled={sharing} onClick={() => void handleShare(singlePayload)} className="btn-secondary w-full">Thử chia sẻ 1 ảnh</button>}
         {payload && <button type="button" disabled={sharing} onClick={() => setShowDownloads(value => !value)} className="btn-secondary w-full">
           {showDownloads ? 'Ẩn danh sách tải ảnh' : 'Tải từng ảnh (dự phòng)'}

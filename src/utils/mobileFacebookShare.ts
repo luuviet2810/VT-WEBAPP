@@ -1,6 +1,25 @@
-/** Android uses the native sharesheet. Never assume the receiving app accepts text + images. */
+/** Mobile browsers use the native sharesheet. Never assume the receiving app accepts text + images. */
 export function isAndroidShareDevice(info: { userAgent: string; userAgentData?: { platform?: string } }): boolean {
   return /android/i.test(info.userAgent) || /^android$/i.test(info.userAgentData?.platform || '')
+}
+
+export function isIOSShareDevice(info: { userAgent: string; platform?: string; maxTouchPoints?: number }): boolean {
+  return /iPhone|iPad|iPod/i.test(info.userAgent) ||
+    (info.platform === 'MacIntel' && (info.maxTouchPoints ?? 0) > 1)
+}
+
+export function isMobileShareDevice(info: { userAgent: string; userAgentData?: { platform?: string }; platform?: string; maxTouchPoints?: number }): boolean {
+  return isAndroidShareDevice(info) || isIOSShareDevice(info)
+}
+
+/** Android companion receives public caption and vehicle ID only; it fetches fresh public images itself. */
+export function androidAssistantUrl(draft: Pick<MobileFacebookDraft, 'vehicleId' | 'text' | 'files' | 'preparedAt'>): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draft.vehicleId)
+    || !draft.text.trim() || draft.text.length > 6000 || !draft.files.length || draft.files.length > 100) {
+    throw new Error('Bản nháp không hợp lệ cho VT AUTO Assistant.')
+  }
+  const params = new URLSearchParams({ id: draft.vehicleId, text: draft.text, count: String(draft.files.length), t: String(draft.preparedAt) })
+  return `intent://post?${params.toString()}#Intent;scheme=vtauto-assistant;package=kr.vtauto.assistant;end`
 }
 
 export interface MobileFacebookDraft {

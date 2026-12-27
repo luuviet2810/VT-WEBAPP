@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired } from '../src/utils/mobileFacebookShare'
+import { isAndroidShareDevice, isMobileShareDevice, androidAssistantUrl, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired } from '../src/utils/mobileFacebookShare'
 
 test('Android selects native sharing, desktop keeps extension', () => {
   expect(isAndroidShareDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 15)' })).toBe(true)
@@ -36,4 +36,23 @@ test('Android compatible payload preserves order, respects count and total byte 
   expect(mobileCompatibleShareFiles(files, 10, 12)).toEqual(files.slice(0, 3))
   expect(mobileCompatibleShareFiles(files, 10, 3)).toEqual([])
   expect(files).toHaveLength(15)
+})
+
+test('iPhone and iPad use mobile sharing, desktop retains extension', () => {
+  expect(isMobileShareDevice({ userAgent: 'iPhone' })).toBe(true)
+  expect(isMobileShareDevice({ userAgent: 'iPad' })).toBe(true)
+  expect(isMobileShareDevice({ userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: 5 })).toBe(true)
+  expect(isMobileShareDevice({ userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: 0 })).toBe(false)
+})
+
+test('Android companion intent carries only the public draft and count', () => {
+  const draft = { vehicleId: '57837f56-f9fc-4d26-a83a-fc47d6801a7f', text: 'Xe 🚘\nGiá & ảnh #1', files: Array.from({ length: 16 }, () => new File(['x'], 'x.jpg')), preparedAt: 1000 }
+  const url = androidAssistantUrl(draft)
+  expect(url.endsWith('#Intent;scheme=vtauto-assistant;package=kr.vtauto.assistant;end')).toBe(true)
+  const params = new URL(url.split('#')[0]).searchParams
+  expect(params.get('id')).toBe(draft.vehicleId)
+  expect(params.get('text')).toBe(draft.text)
+  expect(params.get('count')).toBe('16')
+  expect([...params.keys()]).toEqual(['id', 'text', 'count', 't'])
+  expect(() => androidAssistantUrl({ ...draft, vehicleId: '../private' })).toThrow()
 })
