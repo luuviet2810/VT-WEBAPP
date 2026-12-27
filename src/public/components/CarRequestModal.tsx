@@ -23,6 +23,7 @@ let pendingHistoryBackTimer: ReturnType<typeof setTimeout> | null = null
 
 interface Props {
   open: boolean
+  presentation?: 'modal' | 'page'
   form: CarRequestFormState
   onFormChange: (next: CarRequestFormState) => void
   onClose: () => void
@@ -38,11 +39,13 @@ interface Props {
  */
 export default function CarRequestModal({
   open,
+  presentation = 'modal',
   form,
   onFormChange,
   onClose,
   onResetForm,
 }: Props) {
+  const isPage = presentation === 'page'
   const { name: brandName, siteAttributionToken, isPreview } = useBranding()
   const [step, setStep] = useState<1 | 2 | 'success'>(1)
   const [submitting, setSubmitting] = useState(false)
@@ -82,18 +85,18 @@ export default function CarRequestModal({
 
   const requestClose = useCallback(() => {
     if (submittingLockRef.current) return
-    if (isDirtyRef.current) {
+    if (!isPage && isDirtyRef.current) {
       setShowExitConfirm(true)
       return
     }
     finishClose()
-  }, [finishClose])
+  }, [finishClose, isPage])
 
-  usePublicScrollLock(open)
+  usePublicScrollLock(open && !isPage)
 
   // Khóa cuộn nền, khôi phục focus & xử lý Back button Android khi mở modal
   useEffect(() => {
-    if (!open) return
+    if (!open || isPage) return
     const myToken = ++modalHistoryTokenSeq
     activeModalHistoryToken = myToken
     if (pendingHistoryBackTimer) {
@@ -179,11 +182,11 @@ export default function CarRequestModal({
       }, 40)
       previousFocusRef.current?.focus?.()
     }
-  }, [open, finishClose, requestClose])
+  }, [open, isPage, finishClose, requestClose])
 
   function goToStep(nextStep: 1 | 2) {
     if (bodyRef.current && (step === 1 || step === 2)) {
-      stepScrollRef.current[step] = bodyRef.current.scrollTop
+      stepScrollRef.current[step] = isPage ? window.scrollY : bodyRef.current.scrollTop
     }
     setSubmitError(null)
     setStep(nextStep)
@@ -191,6 +194,10 @@ export default function CarRequestModal({
       trackCarRequestFunnelEvent('form_step_1_complete')
     }
     requestAnimationFrame(() => {
+      if (isPage) {
+        window.scrollTo(0, nextStep === 2 ? 0 : stepScrollRef.current[1])
+        return
+      }
       if (!bodyRef.current) return
       if (nextStep === 2) {
         bodyRef.current.scrollTop = 0
@@ -230,7 +237,10 @@ export default function CarRequestModal({
       trackCarRequestFunnelEvent('form_submit_success')
       trackPublicEvent('request_submit', { isPreview, siteAttributionToken })
       setStep('success')
-      if (bodyRef.current) bodyRef.current.scrollTop = 0
+      if (isPage) {
+        onResetForm()
+        window.scrollTo(0, 0)
+      } else if (bodyRef.current) bodyRef.current.scrollTop = 0
     } catch (err: any) {
       if (err instanceof CarRequestSubmitError && err.errorCode === 'idempotency_conflict') {
         idempotencyKeyRef.current = createIdempotencyKey()
@@ -266,17 +276,19 @@ export default function CarRequestModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] sm:items-center sm:p-4 animate-fade-in"
-      role="dialog"
-      aria-modal="true"
+      data-testid={isPage ? 'car-request-page' : undefined}
+      className={isPage ? 'mx-auto w-full max-w-3xl px-3 py-4 sm:px-6 sm:py-8' : 'fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-[2px] sm:items-center sm:p-4 animate-fade-in'}
+      role={isPage ? undefined : 'dialog'}
+      aria-modal={isPage ? undefined : true}
       aria-labelledby="car-request-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget && step !== 'success') requestClose()
+        if (!isPage && e.target === e.currentTarget && step !== 'success') requestClose()
       }}
     >
-      <div className="animate-sheet-up relative flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[min(90dvh,860px)] sm:max-w-[620px] sm:rounded-[24px]">
+      {isPage && <h1 className="mb-4 text-center text-xl font-extrabold text-[var(--public-secondary,#14243e)] sm:text-2xl">Tìm xe theo yêu cầu</h1>}
+      <div className={isPage ? 'relative flex w-full flex-col rounded-2xl border border-slate-200 bg-white shadow-sm' : 'animate-sheet-up relative flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[min(90dvh,860px)] sm:max-w-[620px] sm:rounded-[24px]'}>
         {/* ===== STICKY HEADER ===== */}
-        <header className="shrink-0 border-b border-slate-200/80 bg-white px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] sm:px-6 sm:pt-4">
+        <header className={`shrink-0 border-b border-slate-200/80 bg-white px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] sm:px-6 sm:pt-4 ${isPage ? 'rounded-t-2xl' : ''}`}>
           <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2">
             {step === 2 ? (
               <button
@@ -290,7 +302,11 @@ export default function CarRequestModal({
                 <span>Quay lại</span>
               </button>
             ) : (
-              <PublicLogo className="h-7 w-auto" />
+              isPage ? (
+                <button type="button" onClick={step === 'success' ? handleFinishSuccess : requestClose} aria-label="Về danh sách xe" disabled={submitting} className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--public-primary,#0F2744)] hover:bg-slate-100">
+                  <ArrowLeft size={20} />
+                </button>
+              ) : <PublicLogo className="h-7 w-auto" />
             )}
 
             <div className="min-w-0 text-center">
@@ -309,7 +325,7 @@ export default function CarRequestModal({
               </h2>
             </div>
 
-            <button
+            {isPage ? <span className="w-11" aria-hidden="true" /> : <button
               ref={closeBtnRef}
               type="button"
               data-testid="car-request-close-btn"
@@ -318,7 +334,7 @@ export default function CarRequestModal({
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--public-accent,#2684DF)] active:scale-95"
             >
               <X size={20} />
-            </button>
+            </button>}
           </div>
 
           {/* Thanh tiến trình đơn giản */}
@@ -336,7 +352,7 @@ export default function CarRequestModal({
         <div
           ref={bodyRef}
           data-testid="car-request-body"
-          className="flex-1 overflow-y-auto overscroll-contain bg-white px-3 py-3.5 sm:px-5 sm:py-4"
+          className={isPage ? 'bg-white px-3 py-3.5 sm:px-5 sm:py-4' : 'flex-1 overflow-y-auto overscroll-contain bg-white px-3 py-3.5 sm:px-5 sm:py-4'}
         >
           {step === 1 && (
             <CarRequestStep1
@@ -397,7 +413,7 @@ export default function CarRequestModal({
 
         {/* ===== STICKY FOOTER ===== */}
         <footer
-          className="shrink-0 border-t border-slate-200/80 bg-white px-4 pt-3 sm:px-6"
+          className={`shrink-0 border-t border-slate-200/80 bg-white px-4 pt-3 sm:px-6 ${isPage ? 'rounded-b-2xl' : ''}`}
           style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
         >
           {step === 1 && (
@@ -450,7 +466,7 @@ export default function CarRequestModal({
         </footer>
 
         {/* ===== XÁC NHẬN THOÁT KHI ĐÃ CÓ THAY ĐỔI ===== */}
-        {showExitConfirm && (
+        {!isPage && showExitConfirm && (
           <div
             data-testid="exit-confirm-overlay"
             role="alertdialog"

@@ -18,21 +18,23 @@ export function buildFacebookPost(v: PublicVehicle, details: FacebookPostDetails
   const model = clean(v.model)
   const brand = clean(v.brand)
   const name = brand && !model.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${model}` : model
+  const fuel = clean(details.fuel)
+  const fuelText = /^(Xăng|Dầu|Ga)$/i.test(fuel) ? `Máy ${fuel.toLowerCase()}` : fuel
+  const specs = [fuelText, clean(details.mileage), v.color ? `Màu ${clean(v.color).toLowerCase()}` : ''].filter(Boolean)
   const lines = [
     `🚘 ${name.toUpperCase()}${v.year ? ` — ${v.year}` : ''}`,
-    '',
     `💰 Giá xe: ${details.price}`,
-    ...(details.fuel ? [`• Nhiên liệu: ${clean(details.fuel)}`] : []),
-    ...(details.mileage ? [`• Đã chạy: ${clean(details.mileage)}`] : []),
-    ...(v.color ? [`• Màu xe: ${clean(v.color)}`] : []),
+    ...(specs.length ? [`⛽ ${specs.join(' | ')}`] : []),
   ]
   const options = [...new Set(details.options.map(clean).filter(Boolean))]
-  if (options.length) lines.push('', '⭐ Tiện nghi nổi bật:', ...options.map(option => `• ${option}`))
-  lines.push('', 'Nhắn tin để được tư vấn và xem xe.', '', `📍 ${clean(details.siteName) || 'VT AUTO'}`)
-  if (clean(details.phone)) lines.push(`📞 Liên hệ: ${clean(details.phone)}`)
-  if (clean(details.address1)) lines.push(`• CS1: ${clean(details.address1)}`)
-  if (clean(details.address2)) lines.push(`• CS2: ${clean(details.address2)}`)
-  lines.push('', `🔗 Xem chi tiết và ảnh xe: ${details.url}`)
+  if (options.length) lines.push('', `⭐ Option: ${options.join(', ')}`)
+  lines.push('', '✅ Trả góp 100% cho cả D2, D10', '✅ Giao xe trong ngày', '✅ Sang tên vắng mặt')
+  const siteName = clean(details.siteName) || 'VT AUTO'
+  lines.push('', clean(details.phone) ? `📞 ${siteName}: ${clean(details.phone)}` : `📍 ${siteName}`)
+  const office = (value?: string) => clean(value).replace(/^(?:CS\s*[12]\s*:\s*)+/i, '')
+  if (office(details.address1)) lines.push(`📍 CS1: ${office(details.address1)}`)
+  if (office(details.address2)) lines.push(`📍 CS2: ${office(details.address2)}`)
+  lines.push('', '📸 Xem chi tiết và ảnh xe:', details.url)
   return lines.join('\r\n')
 }
 

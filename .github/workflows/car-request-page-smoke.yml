@@ -1,0 +1,41 @@
+name: Customer request page and Facebook copy
+on:
+  pull_request:
+    paths:
+      - 'src/public/**'
+      - 'src/utils/facebookPost.ts'
+      - 'tests/car-request-page*'
+      - 'tests/facebook-post-export.spec.ts'
+      - '.github/workflows/car-request-page-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_APP_MODE: public
+      VITE_API_URL: https://example.invalid
+      VITE_LEGACY_PUBLIC_ORIGIN: http://127.0.0.1:4173
+      VITE_ENABLE_CAR_REQUEST: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:public
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config=tests/car-request-page.config.ts
+      - name: Customer page smoke (mocked API only)
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/vt-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/car-request-page-smoke.mjs

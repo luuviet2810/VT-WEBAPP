@@ -59,6 +59,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
   const isV1 = uiVersion.family === 'v1'
   const showInstallmentNav = !isV1 && isInstallmentPageActive(branding)
   const showAboutNav = !isV1 && isAboutPageActive(branding)
+  const isOnCarRequest = pathname.replace(/\/+$/, '') === '/tim-xe'
   const isOnInstallment = pathname === '/tinh-tra-gop'
   const isOnAbout = pathname === '/about'
   const aboutLabel = about.menuLabel.trim() || `Về ${name}`
@@ -114,9 +115,15 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
           {/* V1 Mobile: logo ở giữa, thanh công cụ navy nguyên bản */}
           <div className="relative z-10 md:hidden">
             <div className="flex min-h-[58px] items-center justify-center px-4 py-2">
-              <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
-                <PublicLogo className="h-10 w-auto" style={logoStyle} />
-              </a>
+              {isOnCarRequest ? (
+                <Link data-wb-id="logo" style={logoStyle} to={homeTo} aria-label={`${name} — Trang chủ`}>
+                  <PublicLogo className="h-10 w-auto" style={logoStyle} />
+                </Link>
+              ) : (
+                <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} onClick={() => setMenuOpen(false)}>
+                  <PublicLogo className="h-10 w-auto" style={logoStyle} />
+                </a>
+              )}
             </div>
             <div className="public-theme-header-bar relative flex items-center gap-3 bg-[var(--public-secondary,#14243e)] px-3 py-2">
               <button
@@ -129,7 +136,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
               >
                 {menuOpen ? <X size={23} /> : <Menu size={23} />}
               </button>
-              <form
+              {!isOnCarRequest && <form
                 role="search"
                 className="flex h-11 min-w-0 flex-1 items-center rounded-full bg-white pl-4 pr-1"
                 onSubmit={(e) => {
@@ -162,16 +169,19 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                 >
                   <Search size={20} />
                 </button>
-              </form>
+              </form>}
+              {isOnCarRequest && <Link to={homeTo} className="flex min-h-11 flex-1 items-center text-white">Danh sách xe</Link>}
               {menuOpen && (
                 <nav
                   id="vt-mobile-menu"
                   aria-label="Menu mobile"
                   className="absolute inset-x-0 top-full z-50 divide-y divide-slate-100 border-b border-slate-200 bg-white px-4 text-sm font-semibold shadow-lg"
                 >
-                  <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">
-                    Danh sách xe
-                  </a>
+                  {isOnCarRequest ? (
+                    <Link to={homeTo} onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">Danh sách xe</Link>
+                  ) : (
+                    <a href="#available-vehicles" onClick={() => setMenuOpen(false)} className="flex min-h-12 items-center">Danh sách xe</a>
+                  )}
                   {onOpenCarRequest && (
                     <button
                       type="button"
@@ -179,6 +189,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                         setMenuOpen(false)
                         onOpenCarRequest()
                       }}
+                      aria-current={isOnCarRequest ? 'page' : undefined}
                       className="flex min-h-12 w-full items-center text-left"
                     >
                       Tìm xe
@@ -203,26 +214,39 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
           </div>
           {/* V1 Desktop giữ nguyên điều hướng */}
           <div className={`relative z-10 mx-auto hidden max-w-7xl items-center ${desktopJustify} px-6 py-3 md:flex`}>
-            <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
-              <PublicLogo className="h-14 w-auto" style={logoStyle} />
-            </a>
-            <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
-              <a
-                href="#available-vehicles"
-                style={{ color: navStyle.color || undefined }}
-                className={`public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 py-2 ${
-                  navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'
-                }`}
-              >
-                Danh sách xe
+            {isOnCarRequest ? (
+              <Link data-wb-id="logo" style={logoStyle} to={homeTo} aria-label={`${name} — Trang chủ`} className="shrink-0">
+                <PublicLogo className="h-14 w-auto" style={logoStyle} />
+              </Link>
+            ) : (
+              <a data-wb-id="logo" style={logoStyle} href="#top" aria-label={`${name} — Trang chủ`} className="shrink-0">
+                <PublicLogo className="h-14 w-auto" style={logoStyle} />
               </a>
+            )}
+            <nav data-wb-id="navigation" style={navStyle} aria-label="Điều hướng chính" className="flex min-w-0 items-center justify-center gap-8 text-sm font-semibold">
+              {isOnCarRequest ? (
+                <Link to={homeTo} style={{ color: navStyle.color || undefined }} className="flex min-h-11 items-center whitespace-nowrap py-2 text-slate-600">Danh sách xe</Link>
+              ) : (
+                <a
+                  href="#available-vehicles"
+                  style={{ color: navStyle.color || undefined }}
+                  className={`public-theme-nav-active flex min-h-11 items-center whitespace-nowrap border-b-2 py-2 ${
+                    navStyle.color ? 'border-current' : 'border-[var(--public-secondary,#14243e)]'
+                  }`}
+                >
+                  Danh sách xe
+                </a>
+              )}
               {onOpenCarRequest && (
                 <button
                   type="button"
                   onClick={onOpenCarRequest}
+                  aria-current={isOnCarRequest ? 'page' : undefined}
                   style={{ color: navStyle.color || undefined }}
                   className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
-                    navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+                    isOnCarRequest
+                      ? 'public-theme-nav-active border-b-2 border-[var(--public-secondary,#14243e)]'
+                      : navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
                   }`}
                 >
                   Tìm xe
@@ -319,6 +343,7 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                       setMenuOpen(false)
                       onOpenCarRequest()
                     }}
+                    aria-current={isOnCarRequest ? 'page' : undefined}
                     className="flex min-h-12 w-full items-center text-left"
                   >
                     Tìm xe
@@ -399,9 +424,12 @@ export default function PublicHeader({ searchInput = '', onSearchChange, onOpenC
                 <button
                   type="button"
                   onClick={onOpenCarRequest}
+                  aria-current={isOnCarRequest ? 'page' : undefined}
                   style={{ color: navStyle.color || undefined }}
                   className={`flex min-h-11 items-center whitespace-nowrap py-2 transition-colors ${
-                    navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
+                    isOnCarRequest
+                      ? 'public-theme-nav-active border-b-2 border-[var(--public-secondary,#14243e)]'
+                      : navStyle.color ? 'hover:opacity-80' : 'text-slate-600 hover:text-[var(--public-secondary,#14243e)]'
                   }`}
                 >
                   Tìm xe

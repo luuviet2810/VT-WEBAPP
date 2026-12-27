@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { createInitialCarRequestState } from './config/carCatalog'
 import {
   DEFAULT_WELCOME_POPUP_CONFIG,
@@ -19,6 +19,8 @@ import CarRequestTriggerButton from './components/CarRequestTriggerButton'
 import Home from './pages/Home'
 import VehicleDetailPage from './pages/VehicleDetailPage'
 import { isPublicVehiclePath } from './publicApi'
+import { withPublicPreviewSearch } from './aboutConfig'
+import PublicHeader from './components/PublicHeader'
 import AboutPage from './pages/AboutPage'
 import InstallmentCalculatorPage from './pages/InstallmentCalculatorPage'
 
@@ -65,7 +67,9 @@ export default function PublicApp() {
 }
 
 function PublicAppShell() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  const isRequestPage = pathname.replace(/\/+$/, '') === '/tim-xe'
   const { carRequestEnabled } = useSiteSettings()
   const branding = useBranding()
   const { name, tagline, slogan, faviconUrl, primaryColor, theme, siteCode, uiVersion, about, socialTitle, socialDescription, socialImageUrl, siteAttributionToken, isPreview } = branding
@@ -108,7 +112,7 @@ function PublicAppShell() {
       ? about.seoTitle.trim() || [about.menuLabel.trim() || `Về ${name}`, name].filter(Boolean).join(' — ')
       : isInstallmentSeo
         ? `Tính trả góp — ${name}`
-        : defaultTitle
+        : isRequestPage ? `Tìm xe theo yêu cầu — ${name}` : defaultTitle
     const effectiveDescription = isAboutSeo
       ? about.seoDescription.trim() || defaultDescription
       : defaultDescription
@@ -150,7 +154,7 @@ function PublicAppShell() {
       nodes.push(style)
     }
     return () => nodes.forEach(node => node.remove())
-  }, [name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, pathname, about, branding])
+  }, [name, tagline, slogan, faviconUrl, primaryColor, theme, socialTitle, socialDescription, socialImageUrl, pathname, about, branding, isRequestPage])
 
   useEffect(() => {
     if (!carRequestFeatureOn) {
@@ -175,6 +179,12 @@ function PublicAppShell() {
     const prevPath = prevPathRef.current
     prevPathRef.current = pathname
 
+    if (isRequestPage) {
+      sessionHandledRef.current = true
+      setWelcomeOpen(false)
+      setRequestModalOpen(false)
+      return
+    }
     if (!carRequestFeatureOn) return
 
     const isHome = pathname === '/' || pathname === ''
@@ -201,7 +211,7 @@ function PublicAppShell() {
     return () => {
       clearTimeout(timer)
     }
-  }, [pathname, carRequestFeatureOn, isPreview])
+  }, [pathname, carRequestFeatureOn, isPreview, isRequestPage])
 
   const handleBrowseFromWelcome = useCallback(() => {
     sessionHandledRef.current = true
@@ -227,13 +237,19 @@ function PublicAppShell() {
   }, [isPreview, siteAttributionToken])
 
   const handleOpenManualRequest = useCallback(() => {
+    if (isRequestPage) return
     sessionHandledRef.current = true
     markWelcomePopupDismissed(DEFAULT_WELCOME_POPUP_CONFIG)
     trackCarRequestFunnelEvent('form_open')
     trackPublicEvent('request_form_open', { isPreview, siteAttributionToken })
     setWelcomeOpen(false)
-    setRequestModalOpen(true)
-  }, [isPreview, siteAttributionToken])
+    setRequestModalOpen(false)
+    navigate(withPublicPreviewSearch('/tim-xe', search))
+  }, [isPreview, siteAttributionToken, isRequestPage, navigate, search])
+
+  const handleCloseRequestPage = useCallback(() => {
+    navigate(withPublicPreviewSearch('/', search))
+  }, [navigate, search])
 
   const handleResetForm = useCallback(() => {
     setFormState(createInitialCarRequestState())
@@ -335,6 +351,26 @@ function PublicAppShell() {
           path="/"
           element={<Home onOpenCarRequest={carRequestFeatureOn ? handleOpenManualRequest : undefined} />}
         />
+        <Route
+          path="/tim-xe"
+          element={carRequestFeatureOn ? (
+            <>
+              <PublicHeader onOpenCarRequest={handleOpenManualRequest} />
+              <main className="public-theme-main flex-1 bg-[var(--public-page-bg,#f5f7f9)]">
+                <Suspense fallback={<p role="status" className="p-8 text-center">Đang tải…</p>}>
+                  <CarRequestModal
+                    open
+                    presentation="page"
+                    form={formState}
+                    onFormChange={setFormState}
+                    onClose={handleCloseRequestPage}
+                    onResetForm={handleResetForm}
+                  />
+                </Suspense>
+              </main>
+            </>
+          ) : <Navigate to={withPublicPreviewSearch('/', search)} replace />}
+        />
         <Route path="/xe/:id" element={<VehicleDetailPage />} />
         <Route
           path="/about"
@@ -349,23 +385,23 @@ function PublicAppShell() {
       </Routes>
       <PublicFooter />
       </div>
-      <ContactBubble />
+      {!isRequestPage && <ContactBubble />}
 
       {/* Nút mở lại thủ công ở góc dưới trái, ẩn khi popup/form đang mở hoặc kill-switch tắt */}
       <CarRequestTriggerButton
-        visible={carRequestFeatureOn && !welcomeOpen && !requestModalOpen}
+        visible={carRequestFeatureOn && !isRequestPage && !welcomeOpen && !requestModalOpen}
         onClick={handleOpenManualRequest}
       />
 
       <WelcomePopup
-        open={carRequestFeatureOn && welcomeOpen}
+        open={carRequestFeatureOn && !isRequestPage && welcomeOpen}
         onChooseBrowse={handleBrowseFromWelcome}
         onChooseRequestCar={handleChooseRequestFromWelcome}
         onDismiss={handleDismissWelcome}
       />
 
       <Suspense fallback={null}>
-        {carRequestFeatureOn && requestModalOpen && (
+        {carRequestFeatureOn && !isRequestPage && requestModalOpen && (
           <CarRequestModal
             open={requestModalOpen}
             form={formState}
