@@ -20,7 +20,7 @@ test('Facebook post uses public facts and avoids inventing trim or options', () 
   expect(text).toContain('15 vạn km')
   expect(text).toContain('Camera lùi')
   expect(text).not.toContain('Bảo hành')
-  expect(buildFacebookPost(vehicle, { ...details, options: [], price: 'Liên hệ' })).not.toContain('Tiện nghi')
+  expect(buildFacebookPost(vehicle, { ...details, options: [], price: 'Liên hệ' })).not.toContain('⭐ Option:')
   expect(() => buildFacebookPost({ ...vehicle, isPublic: false }, details)).toThrow()
   expect(() => buildFacebookPost({ ...vehicle, isComingSoon: true }, details)).toThrow()
 })
@@ -41,4 +41,30 @@ test('photo fetching does not require AbortSignal.timeout and preserves supporte
     expect(photo.bytes).toEqual(bytes)
   }
   await expect(fetchFacebookImage('data:text/plain,not-an-image')).rejects.toThrow()
+})
+
+
+test('compact VT AUTO content keeps service lines and clean office addresses', () => {
+  const text = buildFacebookPost({ ...vehicle, year: 2014, color: 'Bạc' }, {
+    ...details, fuel: 'Dầu', mileage: '17 vạn km', price: '4.500.000 ₩',
+    options: ['Smart Key', 'Camera lùi', 'Camera lùi'],
+    address1: 'CS1: CS1: 대전광역시 유성구 유성대로 510, 339호',
+    address2: 'CS2: 경기 수원시 권선구 세화로 49, 8호',
+    url: 'https://dxehan.click/Avante.1029',
+  })
+  expect(text.split('\r\n')).toEqual([
+    '🚘 HYUNDAI AVANTE — 2014',
+    '💰 Giá xe: 4.500.000 ₩',
+    '⛽ Máy dầu | 17 vạn km | Màu bạc',
+    '',
+    '⭐ Option: Smart Key, Camera lùi',
+    '',
+    '✅ Trả góp 100% cho cả D2, D10', '✅ Giao xe trong ngày', '✅ Sang tên vắng mặt',
+    '',
+    '📞 VT AUTO: 010-1234-5678',
+    '📍 CS1: 대전광역시 유성구 유성대로 510, 339호',
+    '📍 CS2: 경기 수원시 권선구 세화로 49, 8호',
+    '',
+    '📸 Xem chi tiết và ảnh xe:', 'https://dxehan.click/Avante.1029',
+  ])
 })
