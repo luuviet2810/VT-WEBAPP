@@ -373,6 +373,7 @@ public class MainActivity extends Activity {
                 URL page = DautomallImport.validate(link);
                 String html = new String(read(page.toString(), 4 * 1024 * 1024, false), StandardCharsets.UTF_8);
                 ArrayList<String> urls = DautomallImport.album(html);
+                final String draft = externalDraftText(html);
                 job = new File(new File(getCacheDir(), "posts"), UUID.randomUUID().toString());
                 if (!job.mkdirs()) throw new Exception("Không tạo được thư mục ảnh.");
                 ArrayList<Uri> uris = new ArrayList<>();
@@ -393,7 +394,7 @@ public class MainActivity extends Activity {
                     preparedAt = System.currentTimeMillis();
                     ready = uris;
                     working = false;
-                    postText = "🚘 [Tên xe — đời xe]\\n\\n💰 Giá xe: [Nhập giá] ₩\\n• Đã chạy: [km]\\n\\nMọi người cần tìm xe gì hãy điền vào link này nhé!\\nhttps://dxehan.click";
+                    postText = draft;
                     externalCaption.setText(postText);
                     externalCaption.setVisibility(View.VISIBLE);
                     caption.setText("");
@@ -401,13 +402,26 @@ public class MainActivity extends Activity {
                     share.setText("Chia sẻ "+ready.size()+" ảnh gốc");
                     share.setEnabled(true);
                     share.setVisibility(View.VISIBLE);
-                    status.setText("Đã tải "+ready.size()+" ảnh gốc. Chưa xử lý logo; nhập thông tin và giá trước khi chia sẻ.");
+                    status.setText("Đã tải "+ready.size()+" ảnh gốc. Chưa xử lý logo; kiểm tra thông tin và nhập giá bán trước khi chia sẻ.");
                 });
             } catch (Exception ex) {
                 if(job!=null) deleteTree(job);
                 ui(() -> { working=false; status.setText("Không nhập được album. "+safeMessage(ex.getMessage())); });
             }
         });
+    }
+
+    private String externalDraftText(String html) {
+        String plain = android.text.Html.fromHtml(html.replaceAll("(?is)<(script|style)\\b[^>]*>.*?</\\1>", ""), 0).toString().replaceAll("\\s+", " ");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{4})년\\s*(\\d{1,2})월\\s*(?:\\((\\d{4})년식\\))?\\s*([\\d,]+)\\s*km\\s*(오토|수동)").matcher(plain);
+        String details = "• Đời xe, số km: [Kiểm tra]";
+        if (m.find()) {
+            details = "• Đăng ký: "+m.group(2)+"/"+m.group(1)+"\n"
+                + (m.group(3)==null?"":"• Model: "+m.group(3)+"\n")
+                + "• Đã chạy: "+m.group(4)+" km\n• Hộp số: "+("오토".equals(m.group(5))?"Tự động":"Số sàn");
+        }
+        return "🚘 [Tên xe — kiểm tra]\n\n💰 Giá xe: [Nhập giá bán] ₩\n"+details+
+            "\n\nMọi người cần tìm xe gì hãy điền vào link này nhé!\nhttps://dxehan.click";
     }
 
     private String safeMessage(String message) {
