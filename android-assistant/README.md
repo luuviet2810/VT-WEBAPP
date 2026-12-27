@@ -20,3 +20,8 @@ gradle -p android-assistant :app:assembleDebug :app:lintDebug
 APK: app/build/outputs/apk/debug/app-debug.apk (under android-assistant/).
 
 The Android public data URL is bound to the known production Supabase Edge Function. The app downloads HTTPS R2/Supabase images only, rejects redirects, verifies counts and file types, limits 100 files total (up to 99 vehicle photos plus the optional guide) / 20 MiB each / 250 MiB total, and refuses stale drafts. JPEG/PNG bytes are preserved; WebP is converted to JPEG at 95 quality. The app requires the user to initiate sharing and cannot confirm that Facebook received every file. The standard browser share and manual download remain available.
+
+
+## Dautomall experiment (0.2.0-test)
+
+**Branch only.** Application ID `kr.vtauto.assistant.dautomalltest`, deep link scheme `vtauto-assistant-test`; the original Assistant keeps its package and old scheme. Open the app and select Đăng xe từ link Dautomall. Enter the sale price, review flagged images, then share all images to the Android chooser. No production writes or external OCR calls. Original images and lossless edits stay in private cache for 24 hours. Exact OCR matches on smooth top-of-image wall regions only; uncertain regions are left unchanged. The guide is bundled from the existing shared asset. Facebook may discard images on receipt; the app does not claim delivery or post automatically. The experiment workflow builds the separately installable APK and runs fixture, live-source and native tests independently. Real Samsung/Facebook behavior requires a device test.

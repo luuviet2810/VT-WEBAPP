@@ -11,7 +11,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -53,8 +52,6 @@ public class MainActivity extends Activity {
     private long preparedAt;
     private ArrayList<Uri> ready = new ArrayList<>();
     private boolean working;
-    private boolean externalDraft;
-    private EditText externalUrl, externalCaption;
     private volatile boolean destroyed;
 
     @Override public void onCreate(Bundle state) {
@@ -63,11 +60,11 @@ public class MainActivity extends Activity {
         cleanupOldCache(new File(getCacheDir(), "posts"));
         Uri data = getIntent().getData();
         if (data == null) {
-            status.setText("Dán link Dautomall hoặc mở bản nháp từ Admin.");
+            status.setText("Chọn Đăng xe từ link để nhập xe Dautomall. Đây là bản thử nghiệm cài riêng.");
             return;
         }
         try {
-            if (!"vtauto-assistant".equals(data.getScheme()) || !"post".equals(data.getHost())) throw new Exception();
+            if (!"vtauto-assistant-test".equals(data.getScheme()) || !"post".equals(data.getHost())) throw new Exception();
             vehicleId = data.getQueryParameter("id");
             postText = data.getQueryParameter("text");
             expected = Integer.parseInt(data.getQueryParameter("count"));
@@ -109,15 +106,7 @@ public class MainActivity extends Activity {
         layout.addView(title);
         status = label("Đang mở bản nháp…", 16);
         layout.addView(status);
-        externalUrl = new EditText(this);
-        externalUrl.setHint("Link xe Dautomall");
-        externalUrl.setSingleLine(true);
-        layout.addView(externalUrl);
-        layout.addView(button("Nhập xe từ link (thử nghiệm)", this::importExternal));
-        externalCaption = new EditText(this);
-        externalCaption.setHint("Nội dung và giá bán — kiểm tra trước khi chia sẻ");
-        externalCaption.setVisibility(View.GONE);
-        layout.addView(externalCaption);
+        layout.addView(button("Đăng xe từ link Dautomall", () -> startActivity(new Intent(this, ExternalImportActivity.class))));
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setVisibility(View.GONE);
         layout.addView(progress);
@@ -267,15 +256,15 @@ public class MainActivity extends Activity {
         URL url = new URL(address);
         String host = url.getHost().toLowerCase(Locale.ROOT);
         boolean allowed = image
-            ? host.endsWith(".r2.cloudflarestorage.com") || host.endsWith(".supabase.co") || host.equals("image.dautomall.com")
-            : host.equals("yagemqvxkgowmjemzxzo.supabase.co") || host.equals("dautomall.com");
+            ? host.endsWith(".r2.cloudflarestorage.com") || host.endsWith(".supabase.co")
+            : host.equals("yagemqvxkgowmjemzxzo.supabase.co");
         if (!"https".equals(url.getProtocol()) || !allowed || url.getUserInfo() != null || (url.getPort() != -1 && url.getPort() != 443))
             throw new Exception("Nguồn ảnh không được hỗ trợ.");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
-        if (!image && !host.equals("dautomall.com")) connection.setRequestProperty("Origin", "https://dxehan.click");
+        if (!image) connection.setRequestProperty("Origin", "https://dxehan.click");
         try {
             if (connection.getResponseCode() != 200) throw new Exception("Máy chủ chưa trả dữ liệu hợp lệ.");
             if (connection.getContentLengthLong() > limit) throw new Exception("Tệp quá lớn.");
@@ -318,7 +307,6 @@ public class MainActivity extends Activity {
     }
 
     private void copyCaption() {
-        if (externalDraft) postText = externalCaption.getText().toString();
         if (postText == null || !fresh()) { status.setText("Bản nháp hết hạn. Vui lòng chọn lại xe."); return; }
         ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText("VT AUTO", postText));
@@ -332,8 +320,8 @@ public class MainActivity extends Activity {
         status.setText("Đang kiểm tra trạng thái xe…");
         worker.execute(() -> {
             try {
-                if (!externalDraft && (!publicVehicle().optString("updatedAt","").equals(updatedAt) ||
-                    envelope(API + vehicleId + "/images").getJSONArray("data").length() != expected || !fresh()))
+                if (!publicVehicle().optString("updatedAt","").equals(updatedAt) ||
+                    envelope(API + vehicleId + "/images").getJSONArray("data").length() != expected || !fresh())
                     throw new Exception("Thông tin xe hoặc số ảnh đã thay đổi.");
                 ui(() -> {
                     working = false;
@@ -355,73 +343,6 @@ public class MainActivity extends Activity {
                 ui(() -> { working = false; share.setEnabled(true); status.setText("Không thể chia sẻ. " + safeMessage(e.getMessage())); });
             }
         });
-    }
-
-    private void importExternal() {
-        if (working) return;
-        final String link = externalUrl.getText().toString();
-        working = true;
-        ready.clear();
-        share.setVisibility(View.GONE);
-        copy.setVisibility(View.GONE);
-        retry.setVisibility(View.GONE);
-        externalCaption.setVisibility(View.GONE);
-        status.setText("Đang đọc album Dautomall…");
-        worker.execute(() -> {
-            File job = null;
-            try {
-                URL page = DautomallImport.validate(link);
-                String html = new String(read(page.toString(), 4 * 1024 * 1024, false), StandardCharsets.UTF_8);
-                ArrayList<String> urls = DautomallImport.album(html);
-                final String draft = externalDraftText(html);
-                job = new File(new File(getCacheDir(), "posts"), UUID.randomUUID().toString());
-                if (!job.mkdirs()) throw new Exception("Không tạo được thư mục ảnh.");
-                ArrayList<Uri> uris = new ArrayList<>();
-                long total = 0;
-                for (String address : urls) {
-                    File photo = writeImage(job, uris.size(), read(address, MAX_PHOTO, true));
-                    total += photo.length();
-                    if (total > MAX_TOTAL) throw new Exception("Bộ ảnh quá lớn.");
-                    uris.add(FileProvider.getUriForFile(this, getPackageName()+".share", photo));
-                    final int done = uris.size();
-                    ui(() -> status.setText("Đã tải "+done+"/"+urls.size()+" ảnh"));
-                }
-                ui(() -> {
-                    externalDraft = true;
-                    vehicleId = null;
-                    expected = uris.size();
-                    includeGuide = false;
-                    preparedAt = System.currentTimeMillis();
-                    ready = uris;
-                    working = false;
-                    postText = draft;
-                    externalCaption.setText(postText);
-                    externalCaption.setVisibility(View.VISIBLE);
-                    caption.setText("");
-                    copy.setVisibility(View.VISIBLE);
-                    share.setText("Chia sẻ "+ready.size()+" ảnh gốc");
-                    share.setEnabled(true);
-                    share.setVisibility(View.VISIBLE);
-                    status.setText("Đã tải "+ready.size()+" ảnh gốc. Chưa xử lý logo; kiểm tra thông tin và nhập giá bán trước khi chia sẻ.");
-                });
-            } catch (Exception ex) {
-                if(job!=null) deleteTree(job);
-                ui(() -> { working=false; status.setText("Không nhập được album. "+safeMessage(ex.getMessage())); });
-            }
-        });
-    }
-
-    private String externalDraftText(String html) {
-        String plain = android.text.Html.fromHtml(html.replaceAll("(?is)<(script|style)\\b[^>]*>.*?</\\1>", ""), 0).toString().replaceAll("\\s+", " ");
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{4})년\\s*(\\d{1,2})월\\s*(?:\\((\\d{4})년식\\))?\\s*([\\d,]+)\\s*km\\s*(오토|수동)").matcher(plain);
-        String details = "• Đời xe, số km: [Kiểm tra]";
-        if (m.find()) {
-            details = "• Đăng ký: "+m.group(2)+"/"+m.group(1)+"\n"
-                + (m.group(3)==null?"":"• Model: "+m.group(3)+"\n")
-                + "• Đã chạy: "+m.group(4)+" km\n• Hộp số: "+("오토".equals(m.group(5))?"Tự động":"Số sàn");
-        }
-        return "🚘 [Tên xe — kiểm tra]\n\n💰 Giá xe: [Nhập giá bán] ₩\n"+details+
-            "\n\nMọi người cần tìm xe gì hãy điền vào link này nhé!\nhttps://dxehan.click";
     }
 
     private String safeMessage(String message) {

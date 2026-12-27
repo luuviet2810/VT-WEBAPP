@@ -1,0 +1,99 @@
+name: Dautomall Assistant experiment
+on:
+  push:
+    branches: ['experiment/dautomall-import']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: gradle --no-daemon -p android-assistant :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+      - name: Verify exact bundled guide and independent application ID
+        run: |
+          unzip -p android-assistant/app/build/outputs/apk/debug/app-debug.apk assets/request-guide.webp | cmp - public/facebook-post-assets/request-guide.webp
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android-assistant/app/build/outputs/apk/debug/app-debug.apk | grep "^package: name=.*kr.vtauto.assistant.dautomalltest"
+          cp android-assistant/app/build/outputs/apk/debug/app-debug.apk VT-AUTO-Dautomall-0.2.0-test.apk
+          sha256sum VT-AUTO-Dautomall-0.2.0-test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VT-AUTO-Dautomall-0.2.0-test
+          path: VT-AUTO-Dautomall-0.2.0-test.apk
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dautomall-unit-tests
+          path: android-assistant/app/build/test-results/testDebugUnitTest
+          retention-days: 30
+  live-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Validate live HTML and download real sample album
+        env:
+          DAUTOMALL_LIVE: 'true'
+        run: gradle --no-daemon -p android-assistant :app:testDebugUnitTest --tests '*DautomallLiveTest'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dautomall-live-source-results
+          path: android-assistant/app/build/test-results/testDebugUnitTest
+          retention-days: 30
+  native-device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Enable KVM permissions on CI runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: gradle --no-daemon -p android-assistant :app:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Dautomall-native-tests
+          path: android-assistant/app/build/outputs/androidTest-results
+          retention-days: 30

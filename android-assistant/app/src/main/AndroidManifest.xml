@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:label="VT AUTO Assistant" android:icon="@drawable/ic_car"
+    <application android:label="VT AUTO Dautomall Test" android:icon="@drawable/ic_car"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
@@ -12,9 +12,10 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="vtauto-assistant" android:host="post"/>
+                <data android:scheme="vtauto-assistant-test" android:host="post"/>
             </intent-filter>
         </activity>
+        <activity android:name=".ExternalImportActivity" android:exported="false"/>
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.share" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths"/>

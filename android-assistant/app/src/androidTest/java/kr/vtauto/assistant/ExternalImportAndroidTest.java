@@ -1,0 +1,61 @@
+package kr.vtauto.assistant;
+
+import android.content.Intent;
+import android.content.ClipboardManager;
+import android.content.ClipData;
+import android.content.Context;
+import android.graphics.*;
+import android.net.Uri;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.core.content.FileProvider;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.*;
+import java.util.*;
+import static org.junit.Assert.*;
+@RunWith(AndroidJUnit4.class)
+public class ExternalImportAndroidTest {
+    @Test public void nativeShareAllAndClipboard() throws Exception {
+        try(ActivityScenario<ExternalImportActivity> scenario=ActivityScenario.launch(ExternalImportActivity.class)){
+            scenario.onActivity(activity->{
+                try {
+                    File job=new File(activity.getCacheDir(),"posts/android-test");job.mkdirs();
+                    ArrayList<Uri> uris=new ArrayList<>();
+                    for(int i=0;i<21;i++){
+                        File file=new File(job,i+".jpg");try(FileOutputStream out=new FileOutputStream(file)){out.write(new byte[]{1,2,3});}
+                        uris.add(FileProvider.getUriForFile(activity,activity.getPackageName()+".share",file));
+                    }
+                    Intent intent=activity.shareIntent(uris);
+                    assertEquals(Intent.ACTION_SEND_MULTIPLE,intent.getAction());
+                    assertEquals(21,intent.getClipData().getItemCount());
+                    assertEquals(uris,intent.<Uri>getParcelableArrayListExtra(Intent.EXTRA_STREAM));
+                    assertTrue((intent.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0);
+                    try(InputStream in=activity.getContentResolver().openInputStream(uris.get(20))){assertEquals(1,in.read());}
+                    ClipboardManager cm=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("VT AUTO","Bài viết kiểm thử"));
+                    assertEquals("Bài viết kiểm thử",cm.getPrimaryClip().getItemAt(0).getText().toString());
+                }catch(Exception e){throw new AssertionError(e);}
+            });
+        }
+    }
+    @Test public void onDeviceOcrAndConservativeWallEdit()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File original=new File(c.getCacheDir(),"synthetic-wall.png"),out=new File(c.getCacheDir(),"synthetic-edit.png"),plain=new File(c.getCacheDir(),"synthetic-plain.png"),plainOut=new File(c.getCacheDir(),"plain-edit.png");
+        Bitmap photo=Bitmap.createBitmap(900,700,Bitmap.Config.ARGB_8888);photo.eraseColor(0xff51656d);
+        try(FileOutputStream f=new FileOutputStream(plain)){photo.compress(Bitmap.CompressFormat.PNG,100,f);}
+        Canvas canvas=new Canvas(photo);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.WHITE);paint.setTextSize(36);paint.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));canvas.drawText("D-AUTO MALL",110,110,paint);
+        try(FileOutputStream f=new FileOutputStream(original)){photo.compress(Bitmap.CompressFormat.PNG,100,f);}
+        try(BrandPhotoProcessor processor=new BrandPhotoProcessor()){
+            BrandPhotoProcessor.Result gone=processor.process(original,out,0);
+            assertEquals("OCR should find exact brand on smooth test wall",out,gone.file);
+            Bitmap changed=BitmapFactory.decodeFile(out.getAbsolutePath());assertNotNull(changed);
+            int differences=0;
+            for(int y=0;y<700;y++)for(int x=0;x<900;x++)if(photo.getPixel(x,y)!=changed.getPixel(x,y)){differences++;assertTrue(y<225);assertTrue(x>50&&x<500);}
+            assertTrue(differences>0);changed.recycle();
+            BrandPhotoProcessor.Result no=processor.process(plain,plainOut,5);
+            assertEquals(plain,no.file);assertFalse(plainOut.exists());assertEquals(BrandPhotoProcessor.Kind.UNCHANGED,no.kind);
+        }finally{photo.recycle();}
+    }
+}
