@@ -17,4 +17,17 @@ public class DautomallLiveTest {
         assertTrue(total<DautomallImport.MAX_TOTAL);
         System.out.println("LIVE PASS: Avante 20 JPEG files, "+total+" bytes; Casper 20 distinct URLs; verified options and prices.");
     }
+    @Test public void fetchUserMobileListing()throws Exception {
+        Assume.assumeTrue("true".equals(System.getenv("DAUTOMALL_LIVE")));
+        DautomallImport.Vehicle v=DautomallImport.fetch(DautomallImportTest.MOBILE);
+        assertFalse(v.title.isEmpty());assertTrue(v.km>=0);assertTrue(v.sourcePrice>0);
+        assertFalse(v.images.isEmpty());
+        long total=0;
+        for(String url:v.images){
+            byte[] bytes=DautomallImport.read(new URL(url),DautomallImport.MAX_PHOTO,true);
+            assertTrue(bytes.length>1024);total+=bytes.length;
+        }
+        assertTrue(total<DautomallImport.MAX_TOTAL);
+        System.out.println("MOBILE LIVE PASS: "+v.title+"; album "+v.albumId+"; "+v.images.size()+" images; "+total+" bytes.");
+    }
 }

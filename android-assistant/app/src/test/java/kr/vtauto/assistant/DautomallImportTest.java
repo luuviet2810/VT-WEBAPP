@@ -7,6 +7,17 @@ import java.util.*;
 public class DautomallImportTest {
     static final String AVANTE="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=95GAF52gRqfsC/Txf8liTA==";
     static final String CASPER="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=x/dmDx0xPmz4NUBMqBV31A==";
+    static final String MOBILE="https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G+Zaiw==&sLogReadRegDate=20261227184756";
+    @Test public void mobileLinkCanonicalization()throws Exception{
+        String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G%2BZaiw==";
+        assertEquals(expected,DautomallImport.validate(MOBILE).toString());
+        assertEquals(expected,DautomallImport.validate(expected).toString());
+        assertEquals(expected,DautomallImport.validate(MOBILE.replace("+","%2B")).toString());
+        assertEquals(expected,DautomallImport.validate("https://www.dautomall.com/sub_buycar/buycarView.aspx?sLogReadRegDate=20261227184756&sCarProductCode=QGV6T%2F28AeAqFtw7G%2BZaiw%3D%3D").toString());
+        for(String bad:new String[]{MOBILE+"&sCarProductCode=12345678",MOBILE+"&sLogReadRegDate=20261227184756",MOBILE.replace("m.dautomall.com","m.dautomall.com.evil.com"),MOBILE.replace("G+Z","G%26Z"),MOBILE.replace("20261227184756","invalid")}) {
+            try{DautomallImport.validate(bad);fail("Unexpected accepted URL");}catch(java.io.IOException expectedFailure){}
+        }
+    }
     private static String fixture(String model,String grade,String date,String km,String price,String album,String[] names,String[] selected){
         StringBuilder h=new StringBuilder("<html><div class='product_slider_top'><div class='swiper-wrapper'>");
         h.append("<div class='swiper-slide swiper-slide-duplicate' style='background-image:url(https://image.dautomall.com/image_product/A999/duplicate.jpg)'></div>");

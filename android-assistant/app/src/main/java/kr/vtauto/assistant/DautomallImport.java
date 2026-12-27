@@ -16,14 +16,36 @@ final class DautomallImport {
     private static final Pattern IMAGE = Pattern.compile("https://image\\.dautomall\\.com/image_product/(A[0-9]+)/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)", Pattern.CASE_INSENSITIVE);
     static URL validate(String input) throws Exception {
         URL u = new URL(input.trim());
-        if (!"https".equals(u.getProtocol()) || !"dautomall.com".equalsIgnoreCase(u.getHost()) ||
+        String host = u.getHost().toLowerCase(Locale.ROOT);
+        if (!"https".equals(u.getProtocol()) ||
+                !Arrays.asList("dautomall.com", "m.dautomall.com", "www.dautomall.com").contains(host) ||
                 u.getUserInfo()!=null || (u.getPort()!=-1 && u.getPort()!=443) || u.getRef()!=null ||
                 !"/sub_buycar/buycarView.aspx".equalsIgnoreCase(u.getPath()) ||
-                u.getQuery()==null || !u.getQuery().matches("sCarProductCode=[A-Za-z0-9+/=_-]{8,200}|sCarProductCode=(?:[A-Za-z0-9+/=_-]|%[0-9A-Fa-f]{2}){8,260}"))
+                u.getQuery()==null || u.getQuery().length()>1024)
             throw new IOException("Link Dautomall không hợp lệ.");
-        String encoded = u.getQuery().substring("sCarProductCode=".length());
-        // Preserve literal '+' in the listing identifier; ASP.NET otherwise treats it as a space.
-        return new URL("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode="+encoded.replace("+","%2B"));
+
+        String code = null;
+        boolean hasReadDate = false;
+        for (String param:u.getQuery().split("&",-1)) {
+            int eq = param.indexOf('=');
+            if(eq<1) throw new IOException("Link Dautomall không hợp lệ.");
+            String key=param.substring(0,eq), value=param.substring(eq+1);
+            if("sCarProductCode".equals(key) && code==null) {
+                // Literal '+' is part of the listing identifier, not a form-encoded space.
+                if(!value.matches("(?:[A-Za-z0-9+/=_-]|%[0-9A-Fa-f]{2}){8,260}"))
+                    throw new IOException("Mã xe Dautomall không hợp lệ.");
+                code=URLDecoder.decode(value.replace("+","%2B"),"UTF-8");
+                if(!code.matches("[A-Za-z0-9+/=_-]{8,200}"))
+                    throw new IOException("Mã xe Dautomall không hợp lệ.");
+            } else if("sLogReadRegDate".equals(key) && !hasReadDate && value.matches("[0-9]{14}")) {
+                hasReadDate=true; // View timestamp is not needed to locate the listing.
+            } else {
+                throw new IOException("Link Dautomall không hợp lệ.");
+            }
+        }
+        if(code==null) throw new IOException("Link Dautomall thiếu mã xe.");
+        // All supported URLs fetch the existing desktop listing parser.
+        return new URL("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode="+code.replace("+","%2B"));
     }
 
     static final class Vehicle {
