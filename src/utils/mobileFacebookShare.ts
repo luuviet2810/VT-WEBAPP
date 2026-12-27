@@ -13,10 +13,10 @@ export interface MobileFacebookDraft {
 
 export function mobileSharePayload(draft: Pick<MobileFacebookDraft, 'text' | 'files'>, canShare?: (data: ShareData) => boolean): ShareData | null {
   if (!canShare || !draft.files.length) return null
-  const full: ShareData = { text: draft.text, files: draft.files }
+  // Share actual images only. Mixing a caption into the payload can lead the
+  // Android receiver to treat it as text/link sharing and omit the attachments.
+  const imagesOnly: ShareData = { files: draft.files }
   try {
-    if (canShare(full)) return full
-    const imagesOnly: ShareData = { files: draft.files }
     if (canShare(imagesOnly)) return imagesOnly
   } catch {
     // Unsupported browser or invalid payload. Do not silently send only text.
@@ -34,3 +34,4 @@ export function mobileFacebookFile(image: { bytes: Uint8Array; extension: string
 export function mobileDraftExpired(draft: Pick<MobileFacebookDraft, 'preparedAt'>, now = Date.now()): boolean {
   return now - draft.preparedAt > 5 * 60_000
 }
+

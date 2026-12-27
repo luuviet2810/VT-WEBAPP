@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { buildFacebookPost } from '../src/utils/facebookPost'
+import { buildFacebookPost, fetchFacebookImage } from '../src/utils/facebookPost'
 import { encodeFacebookPhoto } from '../src/utils/facebookAssistant'
 import type { PublicVehicle } from '../src/public/publicApi'
 
@@ -28,4 +28,17 @@ test('Facebook post uses public facts and avoids inventing trim or options', () 
 test('image transport preserves binary data exactly', () => {
   const source = Uint8Array.from({ length: 25000 }, (_, i) => i % 256)
   expect(Uint8Array.from(atob(encodeFacebookPhoto(source)), c => c.charCodeAt(0))).toEqual(source)
+})
+
+
+test('photo fetching does not require AbortSignal.timeout and preserves supported files', async () => {
+  const jpg = Uint8Array.from([255, 216, 255, 217])
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])
+  for (const [bytes, extension] of [[jpg, 'jpg'], [png, 'png']] as const) {
+    const url = 'data:application/octet-stream;base64,' + btoa(String.fromCharCode(...bytes))
+    const photo = await fetchFacebookImage(url)
+    expect(photo.extension).toBe(extension)
+    expect(photo.bytes).toEqual(bytes)
+  }
+  await expect(fetchFacebookImage('data:text/plain,not-an-image')).rejects.toThrow()
 })

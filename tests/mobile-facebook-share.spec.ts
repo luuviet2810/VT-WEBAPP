@@ -8,12 +8,14 @@ test('Android selects native sharing, desktop keeps extension', () => {
   expect(isAndroidShareDevice({ userAgent: 'iPhone' })).toBe(false)
 })
 
-test('share sends ordered image files and text, or files only if mixed sharing unsupported', () => {
+test('share sends ordered real image files only, without mixed caption payload', () => {
   const bytes = Uint8Array.from([255, 216, 255, 217])
   const files = [mobileFacebookFile({ bytes, extension: 'jpg' }, 0), mobileFacebookFile({ bytes, extension: 'png' }, 1)]
   expect(files.map(f => [f.name, f.type])).toEqual([['01.jpg', 'image/jpeg'], ['02.png', 'image/png']])
   const draft = { text: 'Bài đăng tiếng Việt', files }
-  expect(mobileSharePayload(draft, () => true)).toEqual(draft)
+  expect(mobileSharePayload(draft, () => true)).toEqual({ files })
+  expect(mobileSharePayload(draft, data => !data.text && Boolean(data.files?.length))).toEqual({ files })
+  expect(mobileSharePayload(draft, data => Boolean(data.text))).toBeNull()
   expect(mobileSharePayload(draft, data => !data.text)).toEqual({ files })
   expect(mobileSharePayload(draft, () => false)).toBeNull()
   expect(mobileSharePayload(draft)).toBeNull()
@@ -26,3 +28,4 @@ test('prepared mobile draft expires after five minutes', () => {
   expect(mobileDraftExpired({ preparedAt: 1000 }, 301000)).toBe(false)
   expect(mobileDraftExpired({ preparedAt: 1000 }, 301001)).toBe(true)
 })
+
