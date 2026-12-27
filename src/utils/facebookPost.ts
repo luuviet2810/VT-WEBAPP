@@ -1,4 +1,13 @@
-import type { PublicVehicle } from '../public/publicApi'
+import type { PublicVehicle, PublicVehicleImage } from '../public/publicApi'
+
+export const FACEBOOK_REQUEST_GUIDE_PATH = '/facebook-post-assets/request-guide.webp'
+
+/** The guide belongs to the post only, never the vehicle's website gallery. */
+export function facebookPostPhotoUrls(images: Pick<PublicVehicleImage, 'url' | 'sortOrder'>[]): string[] {
+  if (images.length < 1) throw new Error('Không có ảnh xe để đăng.')
+  if (images.length >= 100) throw new Error('Tối đa 99 ảnh xe và 1 ảnh hướng dẫn tìm xe trong một bài đăng.')
+  return [...images].sort((a, b) => a.sortOrder - b.sortOrder).map(image => image.url).concat(FACEBOOK_REQUEST_GUIDE_PATH)
+}
 
 export interface FacebookPostDetails {
   price: string

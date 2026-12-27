@@ -46,13 +46,28 @@ test('iPhone and iPad use mobile sharing, desktop retains extension', () => {
 })
 
 test('Android companion intent carries only the public draft and count', () => {
-  const draft = { vehicleId: '57837f56-f9fc-4d26-a83a-fc47d6801a7f', text: 'Xe 🚘\nGiá & ảnh #1', files: Array.from({ length: 16 }, () => new File(['x'], 'x.jpg')), preparedAt: 1000 }
+  const draft = { vehicleId: '57837f56-f9fc-4d26-a83a-fc47d6801a7f', text: 'Xe 🚘\nGiá & ảnh #1', files: Array.from({ length: 17 }, () => new File(['x'], 'x.jpg')), vehiclePhotoCount: 16, preparedAt: 1000 }
   const url = androidAssistantUrl(draft)
   expect(url.endsWith('#Intent;scheme=vtauto-assistant;package=kr.vtauto.assistant;end')).toBe(true)
   const params = new URL(url.split('#')[0]).searchParams
   expect(params.get('id')).toBe(draft.vehicleId)
   expect(params.get('text')).toBe(draft.text)
   expect(params.get('count')).toBe('16')
-  expect([...params.keys()]).toEqual(['id', 'text', 'count', 't'])
+  expect(params.get('guide')).toBe('1')
+  expect([...params.keys()]).toEqual(['id', 'text', 'count', 't', 'guide'])
+  expect(() => androidAssistantUrl({ ...draft, vehiclePhotoCount: 17 })).toThrow()
   expect(() => androidAssistantUrl({ ...draft, vehicleId: '../private' })).toThrow()
+})
+
+
+test('limited mobile sharing reserves the final guide without reordering the selected vehicle photos', () => {
+  const photos = Array.from({ length: 16 }, (_, i) => new File(['1234'], `${i + 1}.jpg`))
+  const guide = new File(['1234'], '17.jpg')
+  const files = [...photos, guide]
+  expect(mobileCompatibleShareFiles(files, 10, 50 * 1024 * 1024, true)).toEqual([...photos.slice(0, 9), guide])
+  expect(mobileCompatibleShareFiles(files, 20, 12, true)).toEqual([...photos.slice(0, 2), guide])
+  expect(mobileCompatibleShareFiles(files, 1, 12, true)).toEqual([])
+  expect(mobileCompatibleShareFiles(files, 10, 4, true)).toEqual([])
+  expect(mobileCompatibleShareFiles(files, 20, 100, true)).toEqual(files)
+  expect(files).toHaveLength(17)
 })

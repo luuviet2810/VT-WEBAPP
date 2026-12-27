@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'android-assistant/**'
+      - 'public/facebook-post-assets/**'
       - '.github/workflows/android-assistant.yml'
       - 'src/utils/mobileFacebookShare.ts'
       - 'src/pages/PreWeb.tsx'
@@ -11,6 +12,7 @@ on:
     branches: [main]
     paths:
       - 'android-assistant/**'
+      - 'public/facebook-post-assets/**'
       - '.github/workflows/android-assistant.yml'
       - 'src/utils/mobileFacebookShare.ts'
       - 'src/pages/PreWeb.tsx'
@@ -36,6 +38,8 @@ jobs:
           packages: 'platform-tools'
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - run: gradle --no-daemon -p android-assistant :app:assembleDebug :app:lintDebug
+      - name: Verify the exact shared guide is bundled in the APK
+        run: unzip -p android-assistant/app/build/outputs/apk/debug/app-debug.apk assets/request-guide.webp | cmp - public/facebook-post-assets/request-guide.webp
       - uses: actions/upload-artifact@v4
         with:
           name: VT-AUTO-Assistant-test-apk

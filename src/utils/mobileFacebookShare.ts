@@ -13,12 +13,14 @@ export function isMobileShareDevice(info: { userAgent: string; userAgentData?: {
 }
 
 /** Android companion receives public caption and vehicle ID only; it fetches fresh public images itself. */
-export function androidAssistantUrl(draft: Pick<MobileFacebookDraft, 'vehicleId' | 'text' | 'files' | 'preparedAt'>): string {
+export function androidAssistantUrl(draft: Pick<MobileFacebookDraft, 'vehicleId' | 'text' | 'files' | 'vehiclePhotoCount' | 'preparedAt'>): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draft.vehicleId)
-    || !draft.text.trim() || draft.text.length > 6000 || !draft.files.length || draft.files.length > 100) {
+    || !draft.text.trim() || draft.text.length > 6000 || !Number.isInteger(draft.vehiclePhotoCount)
+    || draft.vehiclePhotoCount < 1 || draft.files.length !== draft.vehiclePhotoCount + 1 || draft.files.length > 100) {
     throw new Error('Bản nháp không hợp lệ cho VT AUTO Assistant.')
   }
-  const params = new URLSearchParams({ id: draft.vehicleId, text: draft.text, count: String(draft.files.length), t: String(draft.preparedAt) })
+  // Keep count as the actual vehicle image count so the older APK can still share the car photos.
+  const params = new URLSearchParams({ id: draft.vehicleId, text: draft.text, count: String(draft.vehiclePhotoCount), t: String(draft.preparedAt), guide: '1' })
   return `intent://post?${params.toString()}#Intent;scheme=vtauto-assistant;package=kr.vtauto.assistant;end`
 }
 
@@ -27,6 +29,7 @@ export interface MobileFacebookDraft {
   name: string
   text: string
   files: File[]
+  vehiclePhotoCount: number
   preparedAt: number
 }
 
@@ -45,15 +48,20 @@ export function mobileSharePayload(draft: Pick<MobileFacebookDraft, 'text' | 'fi
 
 // Chromium Android's Web Share implementation rejects more than 10 files
 // or more than 50 MiB in one request. Never silently discard the other files.
-export function mobileCompatibleShareFiles(files: File[], maxCount = 10, maxBytes = 50 * 1024 * 1024): File[] {
+export function mobileCompatibleShareFiles(files: File[], maxCount = 10, maxBytes = 50 * 1024 * 1024, preserveGuide = false): File[] {
+  // When a browser limits a draft, reserve one slot and its bytes for the final guide.
+  // Keep at least one vehicle photo; the guide alone is not a vehicle post.
+  const guide = preserveGuide && files.length > 1 ? files[files.length - 1] : undefined
+  if (preserveGuide && (!guide || maxCount < 2 || guide.size > maxBytes)) return []
+  const candidates = guide ? files.slice(0, -1) : files
   const result: File[] = []
-  let total = 0
-  for (const file of files) {
-    if (result.length >= maxCount || total + file.size > maxBytes) break
+  let total = guide?.size ?? 0
+  for (const file of candidates) {
+    if (result.length >= maxCount - (guide ? 1 : 0) || total + file.size > maxBytes) break
     result.push(file)
     total += file.size
   }
-  return result
+  return guide && result.length ? [...result, guide] : result
 }
 
 export function mobileFacebookFile(image: { bytes: Uint8Array; extension: string }, index: number): File {
