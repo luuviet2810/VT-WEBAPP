@@ -18,6 +18,13 @@ public class WallInpaintTest {
             else assertEquals(old[y*W+x],f.get(x,y));
         }
     }
+    @Test public void darkAndColoredTextOnBrightWall(){
+        Frame f=new Frame();Arrays.fill(f.pixels,0xffeeeeee);
+        for(int y=45;y<60;y++)for(int x=40;x<240;x++)if(x%7<3)f.set(x,y,0xff083b73);
+        assertTrue(WallInpaint.safe(f,W,H,36,41,244,65));
+        WallInpaint.fill(f,36,41,244,65);
+        for(int pixel:f.pixels)assertEquals(0xffeeeeee,pixel);
+    }
     @Test public void rejectsVehicleEdgeAndLowerPhoto(){
         Frame f=new Frame();for(int y=25;y<36;y++)for(int x=40;x<90;x++)if(x%5<2)f.set(x,y,WHITE);
         f.set(35,40,WHITE);assertFalse(WallInpaint.safe(f,W,H,36,21,94,40));

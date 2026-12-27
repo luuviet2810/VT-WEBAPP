@@ -52,17 +52,39 @@ public class ExternalImportAndroidTest {
             assertEquals("OCR should find exact brand on smooth test wall",out,gone.file);
             Bitmap changed=BitmapFactory.decodeFile(out.getAbsolutePath());assertNotNull(changed);
             int differences=0;
-            for(int y=0;y<700;y++)for(int x=0;x<900;x++)if(photo.getPixel(x,y)!=changed.getPixel(x,y)){differences++;assertTrue(y<225);assertTrue(x>50&&x<500);}
+            for(int y=0;y<700;y++)for(int x=0;x<900;x++)if(photo.getPixel(x,y)!=changed.getPixel(x,y)){differences++;assertTrue(y<336);assertTrue(x>50&&x<500);}
             assertTrue(differences>0);changed.recycle();
             BrandPhotoProcessor.Result no=processor.process(plain,plainOut,5);
             assertEquals(plain,no.file);assertFalse(plainOut.exists());assertEquals(BrandPhotoProcessor.Kind.UNCHANGED,no.kind);
         }finally{photo.recycle();}
     }
+    @Test public void splitBrandOnLightWall()throws Exception{
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File original=new File(c.getCacheDir(),"split-brand.png"),out=new File(c.getCacheDir(),"split-brand-edit.png");
+        Bitmap b=Bitmap.createBitmap(1000,700,Bitmap.Config.ARGB_8888);b.eraseColor(0xffeeeeee);
+        Canvas canvas=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0xff164981);p.setTextSize(38);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+        canvas.drawText("D-AUTO",90,85,p);canvas.drawText("MALL",90,135,p);
+        try(FileOutputStream stream=new FileOutputStream(original)){b.compress(Bitmap.CompressFormat.PNG,100,stream);}
+        try(BrandPhotoProcessor processor=new BrandPhotoProcessor()){
+            BrandPhotoProcessor.Result r=processor.process(original,out,0);
+            assertEquals(out,r.file);Bitmap after=BitmapFactory.decodeFile(out.getAbsolutePath());assertNotNull(after);
+            int remaining=0;
+            for(int y=40;y<145;y++)for(int x=70;x<300;x++)if(after.getPixel(x,y)!=0xffeeeeee)remaining++;
+            assertTrue("Brand lettering remaining: "+remaining,remaining<60);after.recycle();
+        }finally{b.recycle();}
+    }
     @Test public void realAlbumOcrPreservesOriginals() throws Exception {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        DautomallImport.Vehicle v=DautomallImport.fetch("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=95GAF52gRqfsC/Txf8liTA==");
+        testAlbum("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=95GAF52gRqfsC/Txf8liTA==");
+    }
+    @Test public void userSeltosAlbumOcr() throws Exception {
+        testAlbum("https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G+Zaiw==&sLogReadRegDate=20261227184756");
+    }
+    private void testAlbum(String address) throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        DautomallImport.Vehicle v=DautomallImport.fetch(address);
         assertEquals(20,v.images.size());
-        File dir=new File(c.getCacheDir(),"real-ocr-test");assertTrue(dir.mkdirs()||dir.isDirectory());
+        File dir=new File(c.getCacheDir(),"real-ocr-"+v.albumId);assertTrue(dir.mkdirs()||dir.isDirectory());
         int edited=0,unchanged=0,review=0;
         try(BrandPhotoProcessor processor=new BrandPhotoProcessor()){
             for(int i=0;i<v.images.size();i++){
@@ -78,7 +100,7 @@ public class ExternalImportAndroidTest {
                     Bitmap before=BitmapFactory.decodeFile(original.getAbsolutePath()),after=BitmapFactory.decodeFile(r.file.getAbsolutePath());
                     assertNotNull(before);assertNotNull(after);assertEquals(before.getWidth(),after.getWidth());assertEquals(before.getHeight(),after.getHeight());
                     int[] rowA=new int[before.getWidth()],rowB=new int[after.getWidth()];
-                    for(int y=(int)Math.ceil(before.getHeight()*.32);y<before.getHeight();y++){
+                    for(int y=(int)Math.ceil(before.getHeight()*.48);y<before.getHeight();y++){
                         before.getPixels(rowA,0,rowA.length,0,y,rowA.length,1);
                         after.getPixels(rowB,0,rowB.length,0,y,rowB.length,1);
                         assertArrayEquals("Vehicle region must remain unchanged",rowA,rowB);
@@ -88,7 +110,7 @@ public class ExternalImportAndroidTest {
                 android.util.Log.i("VT_AUTO_OCR","Photo "+(i+1)+": "+r.kind+" "+r.reason);
             }
         }
-        android.util.Log.i("VT_AUTO_OCR","REAL ALBUM: edited="+edited+", unchanged="+unchanged+", review="+review);
+        android.util.Log.i("VT_AUTO_OCR","REAL ALBUM "+v.albumId+": edited="+edited+", unchanged="+unchanged+", review="+review);
         assertEquals(20,edited+unchanged);
     }
 }

@@ -1,44 +1,45 @@
 package kr.vtauto.assistant;
 
-/** Conservative flat-wall interpolation. It changes only the supplied rectangle.
- * Refuses edges, texture, abrupt gradients and non-white foreground. */
+/** Flat-wall interpolation for light, dark and colored lettering.
+ * Refuses abrupt background edges and changes only confirmed text rectangles. */
 final class WallInpaint {
     interface Pixels { int get(int x,int y); void set(int x,int y,int value); }
     static boolean safe(Pixels p,int w,int h,int left,int top,int right,int bottom) {
         int rw=right-left,rh=bottom-top;
-        if(left<3||top<3||right>w-3||bottom>h-3||rw<8||rh<4||rw>w*.38||rh>h*.085||bottom>h*.32)return false;
+        if(left<3||top<3||right>w-3||bottom>h-3||rw<8||rh<4||rw>w*.83||rh>h*.19||bottom>h*.48)return false;
+        // Each edge must follow a smooth local color gradient; corners may differ in brightness.
+        int tl=p.get(left-1,top-1),tr=p.get(right,top-1),bl=p.get(left-1,bottom),br=p.get(right,bottom);
         long sum=0;int count=0,max=0;
-        int[] samples={p.get(left-1,top-1),p.get(right,top-1),p.get(left-1,bottom),p.get(right,bottom)};
-        int center=average(samples);
-        // A smooth, dark to medium-light wall is the only supported automatic case.
-        if(luma(center)>205)return false;
-        for(int x=left-1;x<=right;x+=Math.max(1,rw/24)){
-            int a=distance(p.get(x,top-1),center),b=distance(p.get(x,bottom),center);
+        for(int x=left-1;x<=right;x+=Math.max(1,rw/48)){
+            double fx=(x-left+1.0)/(rw+1.0);
+            int a=distance(p.get(x,top-1),mix(tl,tr,fx)),b=distance(p.get(x,bottom),mix(bl,br,fx));
             sum+=a+b;count+=2;max=Math.max(max,Math.max(a,b));
         }
-        for(int y=top-1;y<=bottom;y+=Math.max(1,rh/10)){
-            int a=distance(p.get(left-1,y),center),b=distance(p.get(right,y),center);
+        for(int y=top-1;y<=bottom;y+=Math.max(1,rh/24)){
+            double fy=(y-top+1.0)/(rh+1.0);
+            int a=distance(p.get(left-1,y),mix(tl,bl,fy)),b=distance(p.get(right,y),mix(tr,br,fy));
             sum+=a+b;count+=2;max=Math.max(max,Math.max(a,b));
         }
-        if(max>45 || sum>16L*count)return false;
-        int lights=0, inspected=0;
-        for(int y=top;y<bottom;y+=Math.max(1,rh/20))for(int x=left;x<right;x+=Math.max(1,rw/60)){
-            int px=p.get(x,y);inspected++;
-            int r=(px>>16)&255,g=(px>>8)&255,b=px&255;
-            if(luma(px)>luma(center)+27 && Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<48)lights++;
+        if(max>50||sum>22L*count)return false;
+        int ink=0,inspected=0;
+        for(int y=top;y<bottom;y+=Math.max(1,rh/25))for(int x=left;x<right;x+=Math.max(1,rw/100)){
+            double fy=(y-top+1.0)/(rh+1.0),fx=(x-left+1.0)/(rw+1.0);
+            int bg=mix(mix(tl,tr,fx),mix(bl,br,fx),fy);
+            if(distance(p.get(x,y),bg)>23)ink++;
+            inspected++;
         }
-        return lights>=Math.max(3,inspected*.025)&&lights<inspected*.78;
+        return ink>=Math.max(3,inspected*.012)&&ink<inspected*.80;
     }
-    static void fill(Pixels p,int left,int top,int right,int bottom){
-        // Read only untouched border pixels. Vertical and horizontal interpolation avoid an artificial flat rectangle.
+    static void fill(Pixels p,int left,int top,int right,int bottom){fillFrom(p,p,left,top,right,bottom);}
+    static void fillFrom(Pixels source,Pixels dst,int left,int top,int right,int bottom){
         for(int y=top;y<bottom;y++){
             double fy=(y-top+1.0)/(bottom-top+1.0);
-            int l=p.get(left-1,y),r=p.get(right,y);
+            int l=source.get(left-1,y),r=source.get(right,y);
             for(int x=left;x<right;x++){
                 double fx=(x-left+1.0)/(right-left+1.0);
-                int a=mix(p.get(x,top-1),p.get(x,bottom),fy);
+                int a=mix(source.get(x,top-1),source.get(x,bottom),fy);
                 int b=mix(l,r,fx);
-                p.set(x,y,mix(a,b,0.35));
+                dst.set(x,y,mix(a,b,0.35));
             }
         }
     }
