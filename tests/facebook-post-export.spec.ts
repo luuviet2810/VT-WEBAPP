@@ -10,7 +10,7 @@ const vehicle: PublicVehicle = {
 const details = {
   price: '5.990.000 ₩', fuel: 'Xăng', mileage: '15 vạn km',
   options: ['Camera lùi', 'Bluetooth'], siteName: 'VT AUTO',
-  phone: '010-1234-5678', url: 'https://example.com/xe/test',
+  phone: '010-1234-5678', url: 'https://example.com/xe/test', requestUrl: 'https://example.com/tim-xe',
 }
 
 test('Facebook post uses public facts and avoids inventing trim or options', () => {
@@ -44,20 +44,21 @@ test('photo fetching does not require AbortSignal.timeout and preserves supporte
 })
 
 
-test('compact VT AUTO content keeps service lines and clean office addresses', () => {
+test('VT AUTO content lists options individually, omits color and links to the request page', () => {
   const text = buildFacebookPost({ ...vehicle, year: 2014, color: 'Bạc' }, {
     ...details, fuel: 'Dầu', mileage: '17 vạn km', price: '4.500.000 ₩',
     options: ['Smart Key', 'Camera lùi', 'Camera lùi'],
     address1: 'CS1: CS1: 대전광역시 유성구 유성대로 510, 339호',
     address2: 'CS2: 경기 수원시 권선구 세화로 49, 8호',
     url: 'https://dxehan.click/Avante.1029',
+    requestUrl: 'https://dxehan.click/tim-xe',
   })
   expect(text.split('\r\n')).toEqual([
     '🚘 HYUNDAI AVANTE — 2014',
     '💰 Giá xe: 4.500.000 ₩',
-    '⛽ Máy dầu | 17 vạn km | Màu bạc',
+    '⛽ Máy dầu | 17 vạn km',
     '',
-    '⭐ Option: Smart Key, Camera lùi',
+    '⭐ Option:', '• Smart Key', '• Camera lùi',
     '',
     '✅ Trả góp 100% cho cả D2, D10', '✅ Giao xe trong ngày', '✅ Sang tên vắng mặt',
     '',
@@ -66,5 +67,7 @@ test('compact VT AUTO content keeps service lines and clean office addresses', (
     '📍 CS2: 경기 수원시 권선구 세화로 49, 8호',
     '',
     '📸 Xem chi tiết và ảnh xe:', 'https://dxehan.click/Avante.1029',
+    '',
+    'Mọi người cần tìm xe gì hãy điền vào link này nhé!', 'https://dxehan.click/tim-xe',
   ])
 })

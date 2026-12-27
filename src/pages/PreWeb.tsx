@@ -610,6 +610,7 @@ function PreWebVehicleManager({
         address1: publicText('address1'),
         address2: publicText('address2'),
         url: `${publicOrigin}${publicVehiclePath(vehicle)}`,
+        requestUrl: `${publicOrigin}/tim-xe`,
       })
       if (images.length > 100) throw new Error('Một bài đăng chỉ hỗ trợ tối đa 100 ảnh.')
       const files: File[] = []

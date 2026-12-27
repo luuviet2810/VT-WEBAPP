@@ -10,6 +10,7 @@ export interface FacebookPostDetails {
   address1?: string
   address2?: string
   url: string
+  requestUrl: string
 }
 
 export function buildFacebookPost(v: PublicVehicle, details: FacebookPostDetails): string {
@@ -20,14 +21,14 @@ export function buildFacebookPost(v: PublicVehicle, details: FacebookPostDetails
   const name = brand && !model.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${model}` : model
   const fuel = clean(details.fuel)
   const fuelText = /^(Xăng|Dầu|Ga)$/i.test(fuel) ? `Máy ${fuel.toLowerCase()}` : fuel
-  const specs = [fuelText, clean(details.mileage), v.color ? `Màu ${clean(v.color).toLowerCase()}` : ''].filter(Boolean)
+  const specs = [fuelText, clean(details.mileage)].filter(Boolean)
   const lines = [
     `🚘 ${name.toUpperCase()}${v.year ? ` — ${v.year}` : ''}`,
     `💰 Giá xe: ${details.price}`,
     ...(specs.length ? [`⛽ ${specs.join(' | ')}`] : []),
   ]
   const options = [...new Set(details.options.map(clean).filter(Boolean))]
-  if (options.length) lines.push('', `⭐ Option: ${options.join(', ')}`)
+  if (options.length) lines.push('', '⭐ Option:', ...options.map(option => `• ${option}`))
   lines.push('', '✅ Trả góp 100% cho cả D2, D10', '✅ Giao xe trong ngày', '✅ Sang tên vắng mặt')
   const siteName = clean(details.siteName) || 'VT AUTO'
   lines.push('', clean(details.phone) ? `📞 ${siteName}: ${clean(details.phone)}` : `📍 ${siteName}`)
@@ -35,6 +36,7 @@ export function buildFacebookPost(v: PublicVehicle, details: FacebookPostDetails
   if (office(details.address1)) lines.push(`📍 CS1: ${office(details.address1)}`)
   if (office(details.address2)) lines.push(`📍 CS2: ${office(details.address2)}`)
   lines.push('', '📸 Xem chi tiết và ảnh xe:', details.url)
+  lines.push('', 'Mọi người cần tìm xe gì hãy điền vào link này nhé!', details.requestUrl)
   return lines.join('\r\n')
 }
 
