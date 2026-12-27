@@ -24,6 +24,19 @@ export function mobileSharePayload(draft: Pick<MobileFacebookDraft, 'text' | 'fi
   return null
 }
 
+// Chromium Android's Web Share implementation rejects more than 10 files
+// or more than 50 MiB in one request. Never silently discard the other files.
+export function mobileCompatibleShareFiles(files: File[], maxCount = 10, maxBytes = 50 * 1024 * 1024): File[] {
+  const result: File[] = []
+  let total = 0
+  for (const file of files) {
+    if (result.length >= maxCount || total + file.size > maxBytes) break
+    result.push(file)
+    total += file.size
+  }
+  return result
+}
+
 export function mobileFacebookFile(image: { bytes: Uint8Array; extension: string }, index: number): File {
   const mime = image.extension === 'png' ? 'image/png' : image.extension === 'jpg' ? 'image/jpeg' : ''
   if (!mime) throw new Error('Định dạng ảnh không hỗ trợ chia sẻ.')
