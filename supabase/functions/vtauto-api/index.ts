@@ -3311,6 +3311,7 @@ function mapVehicleRow(v, images = [], documents = [], thumbnails = {}) {
     isComingSoon: v.is_coming_soon ?? false,
     is_coming_soon: v.is_coming_soon ?? false,
     publicSortOrder: v.public_sort_order ?? null,
+    facebookPosted: v.facebook_posted === true,
     options: v.options ?? void 0,
     optionsChecked: isOptionsChecked(v.options)
   };
@@ -3680,6 +3681,9 @@ async function updateVehicle(req, res) {
   try {
     const { id } = req.params;
     const patch = req.body;
+    if (patch.facebookPosted !== void 0 && typeof patch.facebookPosted !== "boolean") {
+      return res.status(400).json({ ok: false, error: "bad_request", message: "Trạng thái đăng Facebook phải là true hoặc false." });
+    }
     const rawIdemHeader = req.headers["idempotency-key"];
     const headerSuffix = typeof rawIdemHeader === "string" ? rawIdemHeader.trim().replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 60) : "";
     const fields = [];
@@ -3718,6 +3722,7 @@ async function updateVehicle(req, res) {
       is_coming_soon: "is_coming_soon",
       publicSortOrder: "public_sort_order",
       public_sort_order: "public_sort_order",
+      facebookPosted: "facebook_posted",
       imagesDeletedAt: "images_deleted_at",
       images_deleted_at: "images_deleted_at"
     };

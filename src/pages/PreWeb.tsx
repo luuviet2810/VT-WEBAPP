@@ -30,7 +30,7 @@ import {
  *  ① Preview: Public Web THẬT qua iframe (Mobile/Desktop, Làm mới, Mở website)
  *  ② Quản lý xe trên website: bật/tắt is_public, kéo-thả public_sort_order,
  *     xem/đổi ảnh đại diện nhóm 'website'. Lưu ngay vào DB, toast xác nhận.
- * Mutation giới hạn: vehicles.is_public, vehicles.public_sort_order
+ * Mutation giới hạn: vehicles.is_public, vehicles.public_sort_order, vehicles.facebook_posted
  * (qua store.updateVehicle) và vehicle_images.sort_order (publicWeb.service).
  */
 const PUBLIC_WEB_URL = (() => {
@@ -103,6 +103,7 @@ function SortableVehicleRow({
   onStatusChange,
   onOpenCover,
   onPreparePost,
+  onTogglePosted,
   postPreparing,
 }: {
   vehicle: Vehicle
@@ -111,6 +112,7 @@ function SortableVehicleRow({
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
   onPreparePost?: (id: string) => void
+  onTogglePosted?: (id: string, posted: boolean) => Promise<void>
   postPreparing?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: v.id })
@@ -122,6 +124,7 @@ function SortableVehicleRow({
       onStatusChange={onStatusChange}
       onOpenCover={onOpenCover}
       onPreparePost={onPreparePost}
+      onTogglePosted={onTogglePosted}
       postPreparing={postPreparing}
       dragProps={{ attributes, listeners, setNodeRef, transform, transition, isDragging }}
     />
@@ -135,6 +138,7 @@ function VehicleRowInner({
   onStatusChange,
   onOpenCover,
   onPreparePost,
+  onTogglePosted,
   postPreparing,
   dragProps,
 }: {
@@ -144,6 +148,7 @@ function VehicleRowInner({
   onStatusChange: (id: string, status: WebStatus) => void
   onOpenCover: (id: string) => void
   onPreparePost?: (id: string) => void
+  onTogglePosted?: (id: string, posted: boolean) => Promise<void>
   postPreparing?: boolean
   dragProps?: {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -156,6 +161,21 @@ function VehicleRowInner({
     isDragging: boolean
   }
 }) {
+  const [savingPosted, setSavingPosted] = useState(false)
+  const postedLock = useRef(false)
+
+  async function togglePosted(posted: boolean) {
+    if (!onTogglePosted || postedLock.current) return
+    postedLock.current = true
+    setSavingPosted(true)
+    try {
+      await onTogglePosted(v.id, posted)
+    } finally {
+      postedLock.current = false
+      setSavingPosted(false)
+    }
+  }
+
   const style = dragProps?.transform
     ? { transform: CSS.Translate.toString(dragProps.transform), transition: dragProps.transition }
     : undefined
@@ -190,6 +210,19 @@ function VehicleRowInner({
           <div className="flex items-baseline gap-1.5">
             <span className="truncate text-[13px] font-bold leading-tight text-slate-900">{v.model}</span>
             {v.year != null && <span className="shrink-0 text-[11px] font-medium text-slate-500">{v.year}</span>}
+            {onTogglePosted && (
+              <label className="ml-auto flex min-h-6 shrink-0 cursor-pointer items-center justify-center px-1" title={v.facebookPosted ? 'Đã đăng Facebook' : 'Chưa đánh dấu đã đăng Facebook'}>
+                <input
+                  type="checkbox"
+                  checked={v.facebookPosted === true}
+                  disabled={savingPosted}
+                  aria-label={`Đã đăng Facebook: ${v.model} ${v.plate || ''}`}
+                  data-testid={`preweb-facebook-posted-${v.id}`}
+                  onChange={(e) => void togglePosted(e.target.checked)}
+                  className="h-5 w-5 cursor-pointer accent-emerald-600 disabled:cursor-wait"
+                />
+              </label>
+            )}
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] leading-tight">
             <span className="truncate font-semibold text-brand-600">{v.plate || 'Chưa có biển số'}</span>
@@ -573,6 +606,18 @@ function PreWebVehicleManager({
   const [mobileDraft, setMobileDraft] = useState<MobileFacebookDraft | null>(null)
   const prepareLock = useRef(false)
 
+  async function handleTogglePosted(id: string, posted: boolean) {
+    const vehicle = useStore.getState().vehicles.find(v => v.id === id)
+    if (!vehicle?.isPublic || vehicle.status !== 'available') return
+    try {
+      const saved = await updateVehicle(id, { facebookPosted: posted })
+      if (!saved) throw new Error('Không lưu được trạng thái')
+      showToast('success', posted ? 'Đã đánh dấu đã đăng Facebook' : 'Đã bỏ đánh dấu đăng Facebook')
+    } catch {
+      showToast('error', 'Không thể lưu trạng thái đăng Facebook. Vui lòng thử lại.')
+    }
+  }
+
   async function handlePreparePost(id: string) {
     if (prepareLock.current || mobileDraft) return
     prepareLock.current = true
@@ -790,6 +835,10 @@ function PreWebVehicleManager({
           </div>
 
           {tab === 'visible' && (
+            <p className="mb-2 text-xs text-slate-500"><span className="font-semibold text-emerald-700">✓ Đã đăng Facebook</span> · Ô trống: chưa đánh dấu</p>
+          )}
+
+          {tab === 'visible' && (
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
               <SortableContext items={visible.map((v) => v.id)} strategy={rectSortingStrategy}>
                 <div className="preweb-vehicles-grid" data-testid="preweb-vehicles-grid-visible">
@@ -799,7 +848,7 @@ function PreWebVehicleManager({
                     </div>
                   )}
                   {visible.map((v) => (
-                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} publicPath={publicPaths[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} postPreparing={postPreparing} />
+                    <SortableVehicleRow key={v.id} vehicle={v} images={covers[v.id]} publicPath={publicPaths[v.id]} onStatusChange={handleStatusChange} onOpenCover={setCoverVehicleId} onPreparePost={handlePreparePost} onTogglePosted={handleTogglePosted} postPreparing={postPreparing} />
                   ))}
                 </div>
               </SortableContext>
