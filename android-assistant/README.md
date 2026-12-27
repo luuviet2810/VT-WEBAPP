@@ -1,6 +1,6 @@
 # VT AUTO Assistant — Android beta
 
-This is a small companion, not a replacement for Admin. It accepts only the public vehicle UUID, caption, image count and draft timestamp from the Admin browser. No login token, signed image URL or Facebook credential is passed. It retrieves only the existing read-only public endpoints, checks that the vehicle is public and not upcoming, then sends all prepared files using Android ACTION_SEND_MULTIPLE / FileProvider. The receiving app can still refuse or truncate images. No automatic publication.
+This is a small companion, not a replacement for Admin. It accepts only the public vehicle UUID, caption, image count and draft timestamp from the Admin browser. A `guide=1` flag asks version 0.1.1+ to append the bundled request-page screenshot as the final image, while `count` remains the actual vehicle-photo count (older APKs still share vehicle photos only). No login token, signed image URL or Facebook credential is passed. It retrieves only the existing read-only public endpoints, checks that the vehicle is public and not upcoming, then sends all prepared files using Android ACTION_SEND_MULTIPLE / FileProvider. The receiving app can still refuse or truncate images. No automatic publication.
 
 ## Install the test APK
 
@@ -19,4 +19,4 @@ gradle -p android-assistant :app:assembleDebug :app:lintDebug
 ```
 APK: app/build/outputs/apk/debug/app-debug.apk (under android-assistant/).
 
-The Android public data URL is bound to the known production Supabase Edge Function. The app downloads HTTPS R2/Supabase images only, rejects redirects, verifies counts and file types, limits 100 files / 20 MiB each / 250 MiB total, and refuses stale drafts. JPEG/PNG bytes are preserved; WebP is converted to JPEG at 95 quality. The app requires the user to initiate sharing and cannot confirm that Facebook received every file. The standard browser share and manual download remain available.
+The Android public data URL is bound to the known production Supabase Edge Function. The app downloads HTTPS R2/Supabase images only, rejects redirects, verifies counts and file types, limits 100 files total (up to 99 vehicle photos plus the optional guide) / 20 MiB each / 250 MiB total, and refuses stale drafts. JPEG/PNG bytes are preserved; WebP is converted to JPEG at 95 quality. The app requires the user to initiate sharing and cannot confirm that Facebook received every file. The standard browser share and manual download remain available.

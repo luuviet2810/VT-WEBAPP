@@ -14,7 +14,7 @@ import type { VehicleImageRow } from '../services/vehicleMedia.service'
 import { formatKRW, mileageLabel, fuelLabel, formatPublicVehiclePrice } from '../public/format'
 import { getPublicVehicle, getPublicVehicles, getPublicVehicleImages, getPublicOptionDefs, publicVehiclePath } from '../public/publicApi'
 import { PRIMARY_CUSTOMER_URL, isPrimaryCustomerOrigin } from '../public/primaryDomain'
-import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
+import { buildFacebookPost, fetchFacebookImage, facebookPostPhotoUrls } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
 import { isAndroidShareDevice, isMobileShareDevice, androidAssistantUrl, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
 import type { Vehicle } from '../types'
@@ -657,17 +657,16 @@ function PreWebVehicleManager({
         url: `${publicOrigin}${publicVehiclePath(vehicle)}`,
         requestUrl: `${publicOrigin}/tim-xe`,
       })
-      if (images.length > 100) throw new Error('Một bài đăng chỉ hỗ trợ tối đa 100 ảnh.')
+      const photoUrls = facebookPostPhotoUrls(images)
       const files: File[] = []
       if (!mobile) {
-        const started = await facebookAssistantRequest('begin', { text: content, count: images.length })
+        const started = await facebookAssistantRequest('begin', { text: content, count: photoUrls.length })
         if (!started.jobId) throw new Error('Tiện ích không tạo được bản nháp.')
         jobId = started.jobId
       }
-      const sorted = [...images].sort((a, b) => a.sortOrder - b.sortOrder)
       let bytesTotal = 0
-      for (let i = 0; i < sorted.length; i++) {
-        const image = await fetchFacebookImage(sorted[i].url)
+      for (let i = 0; i < photoUrls.length; i++) {
+        const image = await fetchFacebookImage(photoUrls[i])
         bytesTotal += image.bytes.length
         if (bytesTotal > 250 * 1024 * 1024) throw new Error('Gói ảnh vượt quá 250 MB.')
         if (image.bytes.byteLength > 20 * 1024 * 1024) throw new Error('Một ảnh vượt quá 20 MB.')
@@ -680,12 +679,12 @@ function PreWebVehicleManager({
       if (!current?.isPublic || current.status !== 'available' || current.isComingSoon
         || !published?.isPublic || published.isComingSoon) throw new Error('Xe không còn hiển thị công khai.')
       if (mobile) {
-        setMobileDraft({ vehicleId: id, name: vehicle.model, text: content, files, preparedAt: Date.now() })
+        setMobileDraft({ vehicleId: id, name: vehicle.model, text: content, files, vehiclePhotoCount: images.length, preparedAt: Date.now() })
         return
       }
       await facebookAssistantRequest('open', { jobId })
       jobId = undefined
-      showToast('success', `Đã mở Facebook với bản nháp ${sorted.length} ảnh. Kiểm tra trước khi đăng.`)
+      showToast('success', `Đã mở Facebook với bản nháp ${photoUrls.length} ảnh (ảnh cuối là hướng dẫn tìm xe). Kiểm tra trước khi đăng.`)
     } catch (error) {
       if (jobId) void facebookAssistantRequest('cancel', { jobId }).catch(() => {})
       showToast('error', error instanceof Error ? error.message : 'Không thể chuẩn bị bài Facebook. Vui lòng thử lại.')
@@ -926,12 +925,12 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
   const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
     ? navigator.canShare.bind(navigator) : undefined
   const android = isAndroidShareDevice(navigator)
-  const compatibleFiles = android ? mobileCompatibleShareFiles(draft.files) : draft.files
+  const compatibleFiles = android ? mobileCompatibleShareFiles(draft.files, 10, 50 * 1024 * 1024, true) : draft.files
   const payload = mobileSharePayload({ ...draft, files: compatibleFiles }, canShare)
   const fullPayload = compatibleFiles.length !== draft.files.length ? mobileSharePayload(draft, canShare) : null
   const singlePayload = mobileSharePayload({ ...draft, files: draft.files.slice(0, 1) }, canShare)
   const extraCount = draft.files.length - compatibleFiles.length
-  const iosFallback = !android && draft.files.length > 10 ? mobileSharePayload({ ...draft, files: mobileCompatibleShareFiles(draft.files) }, canShare) : null
+  const iosFallback = !android && draft.files.length > 10 ? mobileSharePayload({ ...draft, files: mobileCompatibleShareFiles(draft.files, 10, 50 * 1024 * 1024, true) }, canShare) : null
 
   function isCurrent() {
     const vehicle = useStore.getState().vehicles.find(v => v.id === draft.vehicleId)
@@ -969,7 +968,7 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
       }
       await result
       const sentCount = payload.files?.length ?? 0
-      setStatus(`Đã gửi yêu cầu chia sẻ ${sentCount}/${draft.files.length} ảnh. Kiểm tra trong Facebook và dán nội dung.${sentCount < draft.files.length ? ' Các ảnh còn lại chưa được gửi; có thể tải về và thêm vào cùng bài.' : ''}`)
+      setStatus(`Đã gửi yêu cầu chia sẻ ${sentCount}/${draft.files.length} ảnh. Kiểm tra trong Facebook và dán nội dung.${sentCount < draft.files.length ? ' Các ảnh còn lại chưa được gửi; tải thêm nếu cần và đặt ảnh tìm xe ở cuối.' : ''}`)
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError' && /cancel|dismiss/i.test(error.message)) {
         setStatus('Bạn đã đóng bảng chia sẻ. Có thể thử lại.')
@@ -1008,7 +1007,7 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
   }
 
   return (
-    <Modal open onClose={onClose} title="Đăng bài" subtitle={<span className="text-sm text-slate-500">{draft.name} · {draft.files.length} ảnh website</span>} width="max-w-md">
+    <Modal open onClose={onClose} title="Đăng bài" subtitle={<span className="text-sm text-slate-500">{draft.name} · {draft.vehiclePhotoCount} ảnh xe + 1 ảnh tìm xe</span>} width="max-w-md">
       <div className="space-y-4 py-3">
         <p className="text-sm text-slate-600">
           {payload
@@ -1020,12 +1019,12 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
           <button type="button" disabled={sharing} onClick={handleOpenAndroidAssistant} className="btn-primary w-full">
             Mở VT AUTO Assistant · đủ {draft.files.length} ảnh
           </button>
-          <p className="text-xs text-slate-500">Cần cài ứng dụng Android trước. Ứng dụng lấy ảnh website mới nhất, không qua giới hạn 10 ảnh của trình duyệt.</p>
+          <p className="text-xs text-slate-500">Dùng VT AUTO Assistant 0.1.1 trở lên để nhận toàn bộ ảnh xe và ảnh tìm xe cuối cùng.</p>
         </div>}
         <button type="button" disabled={!payload || sharing} onClick={() => void handleShare(payload)} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
           <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${compatibleFiles.length}${extraCount ? '/' + draft.files.length : ''} ảnh`}
         </button>
-        {extraCount > 0 && <p className="text-xs text-slate-600">Để tương thích Android, mỗi lượt ưu tiên tối đa 10 ảnh / 50 MB. Còn {extraCount} ảnh chưa được gửi trong lượt này. Không xóa ảnh gốc.</p>}
+        {extraCount > 0 && <p className="text-xs text-slate-600">Để tương thích Android, mỗi lượt ưu tiên tối đa 10 ảnh / 50 MB. Còn {extraCount} ảnh chưa được gửi trong lượt này. Ảnh hướng dẫn ở cuối bộ chia sẻ; dùng Assistant để gửi đủ.</p>}
         {fullPayload && <button type="button" disabled={sharing} onClick={() => void handleShare(fullPayload)} className="btn-secondary w-full">Thử chia sẻ đủ {draft.files.length} ảnh</button>}
         {shareError && iosFallback && <button type="button" disabled={sharing} onClick={() => void handleShare(iosFallback)} className="btn-secondary w-full">Thử chia sẻ tối đa 10 ảnh</button>}
         {shareError && singlePayload && compatibleFiles.length > 1 && <button type="button" disabled={sharing} onClick={() => void handleShare(singlePayload)} className="btn-secondary w-full">Thử chia sẻ 1 ảnh</button>}
@@ -1033,7 +1032,7 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
           {showDownloads ? 'Ẩn danh sách tải ảnh' : 'Tải từng ảnh (dự phòng)'}
         </button>}
         {(showDownloads || !payload) && <div className="grid grid-cols-3 gap-2">
-          {draft.files.map((file, index) => <button key={file.name} type="button" disabled={sharing} onClick={() => handleDownload(file)} className="btn-secondary text-xs">Ảnh {index + 1}</button>)}
+          {draft.files.map((file, index) => <button key={file.name} type="button" disabled={sharing} onClick={() => handleDownload(file)} className="btn-secondary text-xs">{index === draft.files.length - 1 ? 'Ảnh tìm xe (cuối)' : `Ảnh ${index + 1}`}</button>)}
         </div>}
         {shareError && <p className="break-words text-xs text-slate-500">Lỗi chia sẻ: {shareError}</p>}
         {status && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{status}</p>}

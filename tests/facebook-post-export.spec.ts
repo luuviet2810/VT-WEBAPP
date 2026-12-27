@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { buildFacebookPost, fetchFacebookImage } from '../src/utils/facebookPost'
+import { buildFacebookPost, fetchFacebookImage, facebookPostPhotoUrls, FACEBOOK_REQUEST_GUIDE_PATH } from '../src/utils/facebookPost'
 import { encodeFacebookPhoto } from '../src/utils/facebookAssistant'
 import type { PublicVehicle } from '../src/public/publicApi'
 
@@ -70,4 +70,14 @@ test('VT AUTO content lists options individually, omits color and links to the r
     '',
     'Mọi người cần tìm xe gì hãy điền vào link này nhé!', 'https://dxehan.click/tim-xe',
   ])
+})
+
+
+test('photo export retains sorted vehicle photos and appends exactly one request guide', () => {
+  const photos = [{ url: 'b.jpg', sortOrder: 2 }, { url: 'a.jpg', sortOrder: 1 }, { url: 'c.jpg', sortOrder: 3 }]
+  expect(facebookPostPhotoUrls(photos)).toEqual(['a.jpg', 'b.jpg', 'c.jpg', FACEBOOK_REQUEST_GUIDE_PATH])
+  expect(photos.map(p => p.url)).toEqual(['b.jpg', 'a.jpg', 'c.jpg'])
+  expect(facebookPostPhotoUrls(Array.from({ length: 99 }, (_, sortOrder) => ({ url: String(sortOrder), sortOrder })))).toHaveLength(100)
+  expect(() => facebookPostPhotoUrls([])).toThrow()
+  expect(() => facebookPostPhotoUrls(Array.from({ length: 100 }, (_, sortOrder) => ({ url: String(sortOrder), sortOrder })))).toThrow()
 })

@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private String vehicleId, postText, updatedAt;
     private int expected;
+    private boolean includeGuide;
     private long preparedAt;
     private ArrayList<Uri> ready = new ArrayList<>();
     private boolean working;
@@ -67,10 +68,11 @@ public class MainActivity extends Activity {
             vehicleId = data.getQueryParameter("id");
             postText = data.getQueryParameter("text");
             expected = Integer.parseInt(data.getQueryParameter("count"));
+            includeGuide = "1".equals(data.getQueryParameter("guide"));
             preparedAt = Long.parseLong(data.getQueryParameter("t"));
             if (vehicleId == null || !vehicleId.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") ||
                 postText == null || postText.trim().isEmpty() || postText.length() > 6000 ||
-                expected < 1 || expected > 100 || !fresh()) throw new Exception();
+                expected < 1 || expected > 100 || expectedTotal() > 100 || !fresh()) throw new Exception();
             caption.setText(postText);
             copy.setVisibility(View.VISIBLE);
             prepare();
@@ -78,6 +80,8 @@ public class MainActivity extends Activity {
             status.setText("Bản nháp không hợp lệ hoặc đã hết hạn. Mở Admin và chọn lại xe.");
         }
     }
+
+    private int expectedTotal() { return expected + (includeGuide ? 1 : 0); }
 
     private boolean fresh() {
         long now = System.currentTimeMillis();
@@ -153,7 +157,7 @@ public class MainActivity extends Activity {
         ready.clear();
         share.setVisibility(View.GONE);
         retry.setVisibility(View.GONE);
-        progress.setMax(expected);
+        progress.setMax(expectedTotal());
         progress.setProgress(0);
         progress.setVisibility(View.VISIBLE);
         status.setText("Đang kiểm tra xe và tải ảnh…");
@@ -186,7 +190,27 @@ public class MainActivity extends Activity {
                     if (photo.length() > MAX_PHOTO || total > MAX_TOTAL) throw new Exception("Bộ ảnh vượt giới hạn dung lượng của ứng dụng.");
                     uris.add(FileProvider.getUriForFile(this, getPackageName() + ".share", photo));
                     final int done = i + 1;
-                    ui(() -> { progress.setProgress(done); status.setText("Đang tải " + done + "/" + expected + " ảnh…"); });
+                    ui(() -> { progress.setProgress(done); status.setText("Đang tải " + done + "/" + expectedTotal() + " ảnh…"); });
+                }
+                if (includeGuide) {
+                    // One bundled shared asset, independent of the vehicle image API.
+                    byte[] guide;
+                    try (InputStream in = getAssets().open("request-guide.webp");
+                         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[16384];
+                        int length;
+                        while ((length = in.read(buffer)) != -1) {
+                            if ((long)out.size() + length > MAX_PHOTO) throw new Exception("Ảnh hướng dẫn quá lớn.");
+                            out.write(buffer, 0, length);
+                        }
+                        guide = out.toByteArray();
+                    }
+                    File photo = writeImage(job, ordered.size(), guide);
+                    total += photo.length();
+                    if (photo.length() > MAX_PHOTO || total > MAX_TOTAL)
+                        throw new Exception("Bộ ảnh vượt giới hạn dung lượng của ứng dụng.");
+                    uris.add(FileProvider.getUriForFile(this, getPackageName() + ".share", photo));
+                    ui(() -> progress.setProgress(expectedTotal()));
                 }
                 JSONObject current = publicVehicle();
                 if (!version.equals(current.optString("updatedAt", "")) || !fresh())
@@ -196,7 +220,7 @@ public class MainActivity extends Activity {
                     ready = uris;
                     working = false;
                     progress.setVisibility(View.GONE);
-                    status.setText("Đã chuẩn bị đủ " + ready.size() + "/" + expected + " ảnh. Chọn Facebook và kiểm tra số ảnh trong bài viết.");
+                    status.setText("Đã chuẩn bị đủ " + ready.size() + "/" + expectedTotal() + " ảnh." + (includeGuide ? " Ảnh tìm xe được đặt cuối." : "") + " Chọn Facebook và kiểm tra số ảnh trong bài viết.");
                     share.setText("Chia sẻ " + ready.size() + " ảnh");
                     share.setVisibility(View.VISIBLE);
                     share.setEnabled(true);
@@ -289,7 +313,7 @@ public class MainActivity extends Activity {
     }
 
     private void verifyAndShare() {
-        if (working || ready.size() != expected || !fresh()) { status.setText("Bản nháp chưa sẵn sàng hoặc đã hết hạn."); return; }
+        if (working || ready.size() != expectedTotal() || !fresh()) { status.setText("Bản nháp chưa sẵn sàng hoặc đã hết hạn."); return; }
         working = true;
         share.setEnabled(false);
         status.setText("Đang kiểm tra trạng thái xe…");
