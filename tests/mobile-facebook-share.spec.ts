@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileDraftExpired } from '../src/utils/mobileFacebookShare'
+import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired } from '../src/utils/mobileFacebookShare'
 
 test('Android selects native sharing, desktop keeps extension', () => {
   expect(isAndroidShareDevice({ userAgent: 'Mozilla/5.0 (Linux; Android 15)' })).toBe(true)
@@ -29,3 +29,11 @@ test('prepared mobile draft expires after five minutes', () => {
   expect(mobileDraftExpired({ preparedAt: 1000 }, 301001)).toBe(true)
 })
 
+
+test('Android compatible payload preserves order, respects count and total byte limits', () => {
+  const files = Array.from({ length: 15 }, (_, i) => new File(['1234'], `${i + 1}.jpg`, { type: 'image/jpeg' }))
+  expect(mobileCompatibleShareFiles(files)).toEqual(files.slice(0, 10))
+  expect(mobileCompatibleShareFiles(files, 10, 12)).toEqual(files.slice(0, 3))
+  expect(mobileCompatibleShareFiles(files, 10, 3)).toEqual([])
+  expect(files).toHaveLength(15)
+})

@@ -16,7 +16,7 @@ import { getPublicVehicle, getPublicVehicles, getPublicVehicleImages, getPublicO
 import { PRIMARY_CUSTOMER_URL, isPrimaryCustomerOrigin } from '../public/primaryDomain'
 import { buildFacebookPost, fetchFacebookImage } from '../utils/facebookPost'
 import { facebookAssistantRequest, encodeFacebookPhoto } from '../utils/facebookAssistant'
-import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
+import { isAndroidShareDevice, mobileFacebookFile, mobileSharePayload, mobileCompatibleShareFiles, mobileDraftExpired, type MobileFacebookDraft } from '../utils/mobileFacebookShare'
 import type { Vehicle } from '../types'
 import {
   createSitePreviewUrl,
@@ -871,10 +871,15 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
   const [sharing, setSharing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [showDownloads, setShowDownloads] = useState(false)
+  const [shareError, setShareError] = useState('')
   const shareLock = useRef(false)
-  const payload = typeof navigator.share === 'function'
-    ? mobileSharePayload(draft, typeof navigator.canShare === 'function' ? navigator.canShare.bind(navigator) : undefined)
-    : null
+  const canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
+    ? navigator.canShare.bind(navigator) : undefined
+  const compatibleFiles = mobileCompatibleShareFiles(draft.files)
+  const payload = mobileSharePayload({ ...draft, files: compatibleFiles }, canShare)
+  const fullPayload = compatibleFiles.length !== draft.files.length ? mobileSharePayload(draft, canShare) : null
+  const singlePayload = mobileSharePayload({ ...draft, files: draft.files.slice(0, 1) }, canShare)
+  const extraCount = draft.files.length - compatibleFiles.length
 
   function isCurrent() {
     const vehicle = useStore.getState().vehicles.find(v => v.id === draft.vehicleId)
@@ -896,11 +901,12 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
     }
   }
 
-  async function handleShare() {
+  async function handleShare(payload: ShareData | null) {
     if (shareLock.current || !isCurrent() || !payload) return
     shareLock.current = true
     setSharing(true)
     setStatus('')
+    setShareError('')
     try {
       // Open the native sharesheet first, directly in the click handler.
       // Clipboard is a separate action; it must never block the file share.
@@ -910,13 +916,15 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
         try { void navigator.clipboard?.writeText(draft.text).then(() => setCopied(true), () => {}) } catch { /* clipboard is optional */ }
       }
       await result
-      setStatus('Đã gửi yêu cầu chia sẻ ảnh. Kiểm tra đủ ảnh trong Facebook, dán nội dung nếu cần, rồi tự bấm Đăng.')
+      const sentCount = payload.files?.length ?? 0
+      setStatus(`Đã gửi yêu cầu chia sẻ ${sentCount}/${draft.files.length} ảnh. Kiểm tra trong Facebook và dán nội dung.${sentCount < draft.files.length ? ' Các ảnh còn lại chưa được gửi; có thể tải về và thêm vào cùng bài.' : ''}`)
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
+      if (error instanceof Error && error.name === 'AbortError' && /cancel|dismiss/i.test(error.message)) {
         setStatus('Bạn đã đóng bảng chia sẻ. Có thể thử lại.')
       } else {
+        setShareError(error instanceof Error ? `${error.name}: ${error.message}` : 'Không rõ lỗi')
         setShowDownloads(true)
-        setStatus('Trình duyệt chưa chuyển được ảnh. Thử lại hoặc tải từng ảnh bên dưới. Có thể mở Admin bằng Chrome.')
+        setStatus('Trình duyệt chưa chuyển được ảnh. Thử chia sẻ 1 ảnh để kiểm tra hoặc tải từng ảnh bên dưới.')
       }
     } finally {
       shareLock.current = false
@@ -945,15 +953,19 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
             : 'Trình duyệt này không hỗ trợ chia sẻ bộ ảnh trực tiếp. Bạn có thể tải từng ảnh hoặc mở Admin bằng Chrome.'}
         </p>
         <button type="button" disabled={sharing} onClick={handleCopy} className="btn-secondary w-full">{copied ? 'Đã sao chép nội dung · Sao chép lại' : 'Sao chép nội dung'}</button>
-        <button type="button" disabled={!payload || sharing} onClick={handleShare} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
-          <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${draft.files.length} ảnh`}
+        <button type="button" disabled={!payload || sharing} onClick={() => void handleShare(payload)} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
+          <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${compatibleFiles.length}${extraCount ? '/' + draft.files.length : ''} ảnh`}
         </button>
+        {extraCount > 0 && <p className="text-xs text-slate-600">Để tương thích Android, mỗi lượt ưu tiên tối đa 10 ảnh / 50 MB. Còn {extraCount} ảnh chưa được gửi trong lượt này. Không xóa ảnh gốc.</p>}
+        {fullPayload && <button type="button" disabled={sharing} onClick={() => void handleShare(fullPayload)} className="btn-secondary w-full">Thử chia sẻ đủ {draft.files.length} ảnh</button>}
+        {shareError && singlePayload && compatibleFiles.length > 1 && <button type="button" disabled={sharing} onClick={() => void handleShare(singlePayload)} className="btn-secondary w-full">Thử chia sẻ 1 ảnh</button>}
         {payload && <button type="button" disabled={sharing} onClick={() => setShowDownloads(value => !value)} className="btn-secondary w-full">
           {showDownloads ? 'Ẩn danh sách tải ảnh' : 'Tải từng ảnh (dự phòng)'}
         </button>}
         {(showDownloads || !payload) && <div className="grid grid-cols-3 gap-2">
           {draft.files.map((file, index) => <button key={file.name} type="button" disabled={sharing} onClick={() => handleDownload(file)} className="btn-secondary text-xs">Ảnh {index + 1}</button>)}
         </div>}
+        {shareError && <p className="break-words text-xs text-slate-500">Lỗi chia sẻ: {shareError}</p>}
         {status && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{status}</p>}
         <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 font-sans text-sm leading-relaxed text-slate-800">{draft.text}</pre>
       </div>
