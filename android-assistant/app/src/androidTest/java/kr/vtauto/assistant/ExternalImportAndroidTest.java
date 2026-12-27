@@ -58,4 +58,37 @@ public class ExternalImportAndroidTest {
             assertEquals(plain,no.file);assertFalse(plainOut.exists());assertEquals(BrandPhotoProcessor.Kind.UNCHANGED,no.kind);
         }finally{photo.recycle();}
     }
+    @Test public void realAlbumOcrPreservesOriginals() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        DautomallImport.Vehicle v=DautomallImport.fetch("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=95GAF52gRqfsC/Txf8liTA==");
+        assertEquals(20,v.images.size());
+        File dir=new File(c.getCacheDir(),"real-ocr-test");assertTrue(dir.mkdirs()||dir.isDirectory());
+        int edited=0,unchanged=0,review=0;
+        try(BrandPhotoProcessor processor=new BrandPhotoProcessor()){
+            for(int i=0;i<v.images.size();i++){
+                byte[] originalBytes=DautomallImport.read(new java.net.URL(v.images.get(i)),DautomallImport.MAX_PHOTO,true);
+                File original=new File(dir,"original-"+i+".jpg"),out=new File(dir,"processed-"+i+".png");
+                try(FileOutputStream stream=new FileOutputStream(original)){stream.write(originalBytes);}
+                BrandPhotoProcessor.Result r=processor.process(original,out,i);
+                assertArrayEquals(originalBytes,java.nio.file.Files.readAllBytes(original.toPath()));
+                if(r.kind==BrandPhotoProcessor.Kind.REVIEW)review++;
+                if(r.file.equals(original))unchanged++;
+                else {
+                    edited++;
+                    Bitmap before=BitmapFactory.decodeFile(original.getAbsolutePath()),after=BitmapFactory.decodeFile(r.file.getAbsolutePath());
+                    assertNotNull(before);assertNotNull(after);assertEquals(before.getWidth(),after.getWidth());assertEquals(before.getHeight(),after.getHeight());
+                    int[] rowA=new int[before.getWidth()],rowB=new int[after.getWidth()];
+                    for(int y=(int)Math.ceil(before.getHeight()*.32);y<before.getHeight();y++){
+                        before.getPixels(rowA,0,rowA.length,0,y,rowA.length,1);
+                        after.getPixels(rowB,0,rowB.length,0,y,rowB.length,1);
+                        assertArrayEquals("Vehicle region must remain unchanged",rowA,rowB);
+                    }
+                    before.recycle();after.recycle();
+                }
+                android.util.Log.i("VT_AUTO_OCR","Photo "+(i+1)+": "+r.kind+" "+r.reason);
+            }
+        }
+        android.util.Log.i("VT_AUTO_OCR","REAL ALBUM: edited="+edited+", unchanged="+unchanged+", review="+review);
+        assertEquals(20,edited+unchanged);
+    }
 }
