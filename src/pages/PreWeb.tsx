@@ -869,6 +869,8 @@ function PreWebVehicleManager({
 function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDraft; onClose: () => void }) {
   const [status, setStatus] = useState('')
   const [sharing, setSharing] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [showDownloads, setShowDownloads] = useState(false)
   const shareLock = useRef(false)
   const payload = typeof navigator.share === 'function'
     ? mobileSharePayload(draft, typeof navigator.canShare === 'function' ? navigator.canShare.bind(navigator) : undefined)
@@ -887,6 +889,7 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
     if (!isCurrent()) return
     try {
       await navigator.clipboard.writeText(draft.text)
+      setCopied(true)
       setStatus('Đã sao chép nội dung. Bạn có thể dán vào Facebook hoặc ứng dụng khác.')
     } catch {
       setStatus('Không sao chép tự động được. Nhấn giữ nội dung bên dưới để sao chép thủ công.')
@@ -898,26 +901,22 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
     shareLock.current = true
     setSharing(true)
     setStatus('')
-    // Call share within the click, with no awaited network or clipboard operation before it.
-    // Some apps discard shared captions, so attempt clipboard copy independently.
-    let copyAttempt: Promise<boolean>
     try {
-      copyAttempt = navigator.clipboard?.writeText(draft.text).then(() => true, () => false) ?? Promise.resolve(false)
-    } catch {
-      copyAttempt = Promise.resolve(false)
-    }
-    try {
-      await navigator.share(payload)
-      const copied = await copyAttempt
-      setStatus(copied
-        ? 'Đã chuyển ảnh sang ứng dụng bạn chọn. Nếu thiếu nội dung, hãy dán từ bộ nhớ tạm. Kiểm tra trước khi đăng.'
-        : 'Đã chuyển dữ liệu sang ứng dụng bạn chọn. Nếu thiếu nội dung, quay lại và sao chép chữ. Kiểm tra trước khi đăng.')
+      // Open the native sharesheet first, directly in the click handler.
+      // Clipboard is a separate action; it must never block the file share.
+      const result = navigator.share(payload)
+      if (!copied) {
+        // Best-effort only; some browsers block clipboard while sharing.
+        try { void navigator.clipboard?.writeText(draft.text).then(() => setCopied(true), () => {}) } catch { /* clipboard is optional */ }
+      }
+      await result
+      setStatus('Đã gửi yêu cầu chia sẻ ảnh. Kiểm tra đủ ảnh trong Facebook, dán nội dung nếu cần, rồi tự bấm Đăng.')
     } catch (error) {
-      const copied = await copyAttempt
       if (error instanceof Error && error.name === 'AbortError') {
-        setStatus(copied ? 'Đã sao chép chữ. Bạn có thể bấm Chia sẻ lại.' : 'Bạn đã đóng bảng chia sẻ. Có thể thử lại.')
+        setStatus('Bạn đã đóng bảng chia sẻ. Có thể thử lại.')
       } else {
-        setStatus('Không mở được bảng chia sẻ ảnh. Thử Chrome trên Android hoặc chia sẻ lại.')
+        setShowDownloads(true)
+        setStatus('Trình duyệt chưa chuyển được ảnh. Thử lại hoặc tải từng ảnh bên dưới. Có thể mở Admin bằng Chrome.')
       }
     } finally {
       shareLock.current = false
@@ -925,18 +924,36 @@ function MobileFacebookShareModal({ draft, onClose }: { draft: MobileFacebookDra
     }
   }
 
+  function handleDownload(file: File) {
+    if (!isCurrent() || shareLock.current) return
+    const url = URL.createObjectURL(file)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = file.name
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
+
   return (
     <Modal open onClose={onClose} title="Đăng bài" subtitle={<span className="text-sm text-slate-500">{draft.name} · {draft.files.length} ảnh website</span>} width="max-w-md">
       <div className="space-y-4 py-3">
         <p className="text-sm text-slate-600">
           {payload
-            ? 'Chọn Facebook, Messenger hoặc ứng dụng bạn muốn trong bảng chia sẻ. Nếu ứng dụng bỏ qua chữ, dán nội dung rồi kiểm tra đủ ảnh.'
-            : 'Trình duyệt này không hỗ trợ chia sẻ nhiều ảnh trực tiếp. Thử mở Admin bằng Chrome trên Android.'}
+            ? 'Sao chép nội dung trước, sau đó chia sẻ ảnh và chọn Facebook. Ảnh được gửi dưới dạng file thực; dán nội dung và kiểm tra đủ ảnh trước khi đăng.'
+            : 'Trình duyệt này không hỗ trợ chia sẻ bộ ảnh trực tiếp. Bạn có thể tải từng ảnh hoặc mở Admin bằng Chrome.'}
         </p>
+        <button type="button" disabled={sharing} onClick={handleCopy} className="btn-secondary w-full">{copied ? 'Đã sao chép nội dung · Sao chép lại' : 'Sao chép nội dung'}</button>
         <button type="button" disabled={!payload || sharing} onClick={handleShare} className="btn-primary flex w-full items-center justify-center gap-2 disabled:opacity-50">
           <Share2 size={18} /> {sharing ? 'Đang chia sẻ…' : `Chia sẻ ${draft.files.length} ảnh`}
         </button>
-        <button type="button" disabled={sharing} onClick={handleCopy} className="btn-secondary w-full">Sao chép nội dung</button>
+        {payload && <button type="button" disabled={sharing} onClick={() => setShowDownloads(value => !value)} className="btn-secondary w-full">
+          {showDownloads ? 'Ẩn danh sách tải ảnh' : 'Tải từng ảnh (dự phòng)'}
+        </button>}
+        {(showDownloads || !payload) && <div className="grid grid-cols-3 gap-2">
+          {draft.files.map((file, index) => <button key={file.name} type="button" disabled={sharing} onClick={() => handleDownload(file)} className="btn-secondary text-xs">Ảnh {index + 1}</button>)}
+        </div>}
         {status && <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{status}</p>}
         <pre className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-3 font-sans text-sm leading-relaxed text-slate-800">{draft.text}</pre>
       </div>
@@ -1058,5 +1075,6 @@ function PreWebQuickPreview({
     </div>
   )
 }
+
 
 
