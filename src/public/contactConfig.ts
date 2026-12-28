@@ -9,10 +9,10 @@
  *                        từ DB (Admin sửa trong Pre-Web).
  */
 export const SITE_CONFIG = {
-  name: 'VT AUTO',
+  name: 'DXEHAN',
   tagline: 'XE CŨ TẠI HÀN QUỐC',
   slogan: 'Kiểm tra kỹ – Bán xe chất lượng',
-  copyright: '© 2026 VT AUTO',
+  copyright: '© 2026 DXEHAN',
 }
 
 // Chỉ bật sau khi luồng kiểm tra trả góp đã hoàn thiện và được duyệt.

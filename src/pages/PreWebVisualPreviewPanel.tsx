@@ -62,7 +62,7 @@ export default function PreWebVisualPreviewPanel({
       selectedSite
         ? extractBrandStateFromSite(selectedSite.raw)
         : {
-            name: 'VT AUTO',
+            name: 'DXEHAN',
             tagline: '',
             logoUrl: '',
             logoHeight: 44,
@@ -174,7 +174,7 @@ export default function PreWebVisualPreviewPanel({
             {primarySite ? (
               <option value={primarySite.id}>{primarySite.name} (Web chính)</option>
             ) : (
-              <option value={VTAUTO_PRIMARY_SENTINEL}>VT AUTO (Web chính)</option>
+              <option value={VTAUTO_PRIMARY_SENTINEL}>DXEHAN (Web chính)</option>
             )}
             {partnerSites.map((s) => (
               <option key={s.id} value={s.id}>
@@ -296,7 +296,7 @@ export default function PreWebVisualPreviewPanel({
         <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
           <Info size={14} className="shrink-0 text-blue-600" />
           <span>
-            Đang xem trước <strong>VT AUTO (Web chính)</strong> trực tiếp từ cấu hình gốc. Không ảnh hưởng đến website đối tác.
+            Đang xem trước <strong>DXEHAN (Web chính)</strong> trực tiếp từ cấu hình gốc. Không ảnh hưởng đến website đối tác.
           </span>
         </div>
       )}
@@ -360,12 +360,12 @@ export default function PreWebVisualPreviewPanel({
           {legacyDevice === 'mobile' ? (
             <div className="max-w-full rounded-[2.2rem] border-[6px] border-slate-800 bg-slate-800 shadow-2xl">
               <div className="overflow-hidden rounded-[1.8rem] bg-white" style={{ width: 390, height: 760, maxWidth: 'calc(100vw - 60px)' }}>
-                <iframe key={legacyPreviewKey} src={defaultSiteUrl} title="Preview VT AUTO (mobile)" className="h-full w-full border-0" />
+                <iframe key={legacyPreviewKey} src={defaultSiteUrl} title="Preview DXEHAN (mobile)" className="h-full w-full border-0" />
               </div>
             </div>
           ) : (
             <div className="w-full max-w-[1200px] overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xl" style={{ height: 760 }}>
-              <iframe key={legacyPreviewKey} src={defaultSiteUrl} title="Preview VT AUTO (desktop)" className="h-full w-full border-0" />
+              <iframe key={legacyPreviewKey} src={defaultSiteUrl} title="Preview DXEHAN (desktop)" className="h-full w-full border-0" />
             </div>
           )}
         </div>

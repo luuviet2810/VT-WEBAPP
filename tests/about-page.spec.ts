@@ -148,7 +148,7 @@ async function setupRoutes(context: BrowserContext, state: MockAboutState) {
         ui_version: 'vtauto-v2',
         previous_ui_version: 'vtauto-v1',
         auto_update_ui: false,
-        site_name: 'VT AUTO',
+        site_name: 'DXEHAN',
         slogan: 'XE CŨ TẠI HÀN QUỐC',
         logo_url: `${LOCAL_PUBLIC}/api/branding-assets/draft/22222222-2222-4222-8222-222222222222.png`,
         logo_height: 44,
@@ -252,7 +252,7 @@ async function setupRoutes(context: BrowserContext, state: MockAboutState) {
             ui_version: 'vtauto-v2',
             previous_ui_version: 'vtauto-v1',
             auto_update_ui: false,
-            site_name: 'VT AUTO',
+            site_name: 'DXEHAN',
             slogan: 'XE CŨ TẠI HÀN QUỐC',
             logo_url: `${LOCAL_PUBLIC}/api/branding-assets/draft/22222222-2222-4222-8222-222222222222.png`,
             logo_height: 44,
@@ -313,7 +313,7 @@ async function setupRoutes(context: BrowserContext, state: MockAboutState) {
   })
 }
 
-test('VT AUTO /about renders all A-G sections, hides empty album/policies, works on direct load + reload + navigation + analytics', async ({ page, context }, testInfo) => {
+test('DXEHAN /about renders all A-G sections, hides empty album/policies, works on direct load + reload + navigation + analytics', async ({ page, context }, testInfo) => {
   const isMobile = testInfo.project.name.startsWith('mobile-')
   const state: MockAboutState = {
     aboutConfig: { enabled: true },
@@ -335,27 +335,27 @@ test('VT AUTO /about renders all A-G sections, hides empty album/policies, works
 
   if (isMobile) {
     await page.getByRole('button', { name: 'Mở menu' }).click()
-    const mobileAbout = page.locator('#vt-mobile-menu').getByRole('link', { name: 'Về VT AUTO' })
+    const mobileAbout = page.locator('#vt-mobile-menu').getByRole('link', { name: 'Về DXEHAN' })
     await expect(mobileAbout).toBeVisible()
     await mobileAbout.click()
   } else {
-    const aboutLink = page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Về VT AUTO' })
+    const aboutLink = page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Về DXEHAN' })
     await expect(aboutLink).toBeVisible()
     await aboutLink.click()
   }
 
   await expect(page).toHaveURL(/\/about/)
-  await expect(page.getByRole('heading', { level: 1, name: 'VT AUTO – Đồng hành cùng bạn trên mọi hành trình.' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'DXEHAN – Đồng hành cùng bạn trên mọi hành trình.' })).toBeVisible()
 
   // Empty album & draft policies must be completely hidden (no empty placeholder)
-  await expect(page.getByRole('heading', { name: 'Hình ảnh thực tế tại VT AUTO' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Hình ảnh thực tế tại DXEHAN' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Chính sách mua bán và bảo hành' })).toHaveCount(0)
 
   // 6 Why cards + 5 Process steps + 2 Offices + Bottom CTA
-  await expect(page.getByRole('heading', { name: 'Tại sao lựa chọn VT AUTO?' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tại sao lựa chọn DXEHAN?' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Quy trình mua xe' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'VT AUTO – Daejeon' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'VT AUTO – Suwon' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'DXEHAN – Daejeon' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'DXEHAN – Suwon' })).toBeVisible()
   await expect(page.getByText('대전광역시 유성구 유성대로 510, 339호').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Bạn đang tìm một chiếc xe phù hợp tại Hàn Quốc?' })).toBeVisible()
 
@@ -437,14 +437,14 @@ test('Album lightbox, published policies, and T-AUTO V1 isolation work cleanly',
     aboutConfig: {
       enabled: true,
       heroEnabled: true,
-      heroTitle: 'VT AUTO – Đồng hành cùng bạn trên mọi hành trình.',
+      heroTitle: 'DXEHAN – Đồng hành cùng bạn trên mọi hành trình.',
       heroBody: 'Giới thiệu thử nghiệm.',
       heroImageUrl: `${LOCAL_PUBLIC}/api/branding-assets/draft/33333333-3333-4333-8333-333333333333.png`,
       albumEnabled: true,
-      albumTitle: 'Hình ảnh thực tế tại VT AUTO',
+      albumTitle: 'Hình ảnh thực tế tại DXEHAN',
       albumPhotos: [
         { id: 'img-1', url: `${LOCAL_PUBLIC}/api/branding-assets/draft/44444444-4444-4444-8444-444444444444.png`, caption: 'Văn phòng Daejeon', category: 'office' },
-        { id: 'img-2', url: `${LOCAL_PUBLIC}/api/branding-assets/draft/55555555-5555-4555-8555-555555555555.png`, caption: 'Bãi xe VT AUTO', category: 'lot' },
+        { id: 'img-2', url: `${LOCAL_PUBLIC}/api/branding-assets/draft/55555555-5555-4555-8555-555555555555.png`, caption: 'Bãi xe DXEHAN', category: 'lot' },
       ],
       policiesEnabled: true,
       policiesTitle: 'Chính sách mua bán và bảo hành',
@@ -461,7 +461,7 @@ test('Album lightbox, published policies, and T-AUTO V1 isolation work cleanly',
   await setupRoutes(context, state)
 
   await page.goto(`${LOCAL_PUBLIC}/about?mode=public&primary=1`)
-  await expect(page.getByRole('heading', { name: 'Hình ảnh thực tế tại VT AUTO' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Hình ảnh thực tế tại DXEHAN' })).toBeVisible()
   await page.getByRole('button', { name: 'Văn phòng Daejeon' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -474,15 +474,15 @@ test('Album lightbox, published policies, and T-AUTO V1 isolation work cleanly',
   await page.getByRole('button', { name: 'Chính sách đặt cọc' }).click()
   await expect(page.getByText('Hoàn cọc theo thỏa thuận hợp đồng.')).toBeVisible()
 
-  // Switch to T-AUTO (tauto-v1): no Về VT AUTO nav, /about safely redirects to /
+  // Switch to T-AUTO (tauto-v1): no Về DXEHAN nav, /about safely redirects to /
   state.siteMode = 'tauto'
   await page.goto(`${LOCAL_PUBLIC}/`)
   await expect(page.locator('[data-ui-family="v1"][data-site-code="t_auto"]')).toBeVisible()
   if (isMobile) {
     await page.getByRole('button', { name: 'Mở menu' }).click()
-    await expect(page.getByRole('link', { name: 'Về VT AUTO' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Về DXEHAN' })).toHaveCount(0)
   } else {
-    await expect(page.getByRole('link', { name: 'Về VT AUTO' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Về DXEHAN' })).toHaveCount(0)
   }
   await page.goto(`${LOCAL_PUBLIC}/about`)
   await expect(page).not.toHaveURL(/\/about/)
@@ -506,7 +506,7 @@ test('Pre-Web Admin Giới thiệu tab saves config & uploads photo via R2 (Desk
 
   await page.goto(`${LOCAL_ADMIN}/pre-web?tab=main`)
   await page.getByRole('button', { name: 'Giới thiệu' }).click()
-  await expect(page.getByText('Trang giới thiệu “Về VT AUTO” (/about)')).toBeVisible()
+  await expect(page.getByText('Trang giới thiệu “Về DXEHAN” (/about)')).toBeVisible()
 
   // Upload hero photo via file input (.nth(1) — .first() is OG image upload)
   const heroUpload = page.locator('input[type="file"][accept*="image/png"]').nth(1)
@@ -519,7 +519,7 @@ test('Pre-Web Admin Giới thiệu tab saves config & uploads photo via R2 (Desk
 
   // Save configuration
   await page.getByRole('button', { name: 'Lưu trang giới thiệu' }).click()
-  await expect(page.getByText('Đã lưu & cập nhật trang Giới thiệu VT AUTO.')).toBeVisible()
+  await expect(page.getByText('Đã lưu & cập nhật trang Giới thiệu cho DXEHAN.')).toBeVisible()
   expect(state.lastAboutPutPayload).toBeTruthy()
   expect(String(state.lastAboutPutPayload?.heroImageUrl || '')).toContain('/api/branding-assets/draft/')
 })

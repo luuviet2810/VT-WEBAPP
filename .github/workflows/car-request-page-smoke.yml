@@ -28,6 +28,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: node --experimental-strip-types --test tests/dxehan-branding.test.mjs
       - run: npm run build:public
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --config=tests/car-request-page.config.ts

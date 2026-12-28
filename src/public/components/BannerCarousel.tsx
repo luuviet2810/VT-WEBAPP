@@ -293,7 +293,7 @@ export default function BannerCarousel({ images, siteName }: BannerCarouselProps
 
   if (count === 0) return null
 
-  const altPrefix = siteName?.trim() || 'VT AUTO'
+  const altPrefix = siteName?.trim() || 'Xe'
 
   // Single static image (no loop, no arrows, no dots)
   if (count === 1) {

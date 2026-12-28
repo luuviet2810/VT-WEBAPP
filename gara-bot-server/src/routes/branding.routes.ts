@@ -156,7 +156,7 @@ router.post('/ui-clone/resolve', async (req, res, next) => {
     let sourceSiteName = resolved.sourceSiteCode || 'Hệ thống';
     if (resolved.sourceSiteCode === 'vtauto') {
       const vtRes = await query<{ site_name?: string | null }>('SELECT site_name FROM website_settings WHERE id = 1 LIMIT 1');
-      sourceSiteName = (vtRes.rows[0]?.site_name || '').trim() || 'VT AUTO';
+      sourceSiteName = (vtRes.rows[0]?.site_name || '').trim() || 'DXEHAN';
     } else if (resolved.sourceSiteCode) {
       const srcRes = await query<{ name: string }>(
         'SELECT name FROM white_label_sites WHERE lower(brand_key) = $1 LIMIT 1',
@@ -347,7 +347,7 @@ router.post('/sites', async (req, res, next) => {
     return res.status(409).json({
       ok: false,
       error: 'brand_key_exists',
-      message: 'Mã website vtauto thuộc hệ thống VT AUTO chính.',
+      message: 'Mã website vtauto thuộc website chính.',
     });
   }
 
@@ -367,7 +367,7 @@ router.post('/sites', async (req, res, next) => {
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
-        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền của website chính.' });
       }
       const conflict = await findConflictingSiteByOrigin(origin);
       if (conflict) {
@@ -416,7 +416,7 @@ router.put('/sites/:id', async (req, res, next) => {
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
-        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+        return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền của website chính.' });
       }
       const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
       if (conflict) {
@@ -572,7 +572,7 @@ router.post('/sites/:id/invitations', async (req, res, next) => {
       return res.status(403).json({
         ok: false,
         error: 'primary_site_forbidden',
-        message: 'Không mở đăng ký hoặc cấp OTP Partner cho Web chính VT AUTO.',
+        message: 'Không mở đăng ký hoặc cấp OTP Partner cho website chính.',
       });
     }
 
@@ -1171,7 +1171,7 @@ router.post('/sites/:id/verify-domain', async (req, res, next) => {
     return res.status(400).json({ ok: false, error: 'invalid_origin', message: 'Tên miền không hợp lệ (ví dụ: https://tauto.fun).' });
   }
   if (isReservedPrimaryOrigin(origin)) {
-    return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền chính của VT AUTO.' });
+    return res.status(409).json({ ok: false, error: 'origin_reserved', message: 'Không thể sử dụng tên miền của website chính.' });
   }
   try {
     const conflict = await findConflictingSiteByOrigin(origin, req.params.id);

@@ -217,7 +217,7 @@ export function createWebsiteSettingsHandlers(dbQuery: typeof query = query) {
       return res.status(500).json({
         ok: false,
         error: 'internal_error',
-        message: 'Không thể cập nhật phiên bản giao diện VT AUTO',
+        message: 'Không thể cập nhật phiên bản giao diện web chính',
       });
     }
   }

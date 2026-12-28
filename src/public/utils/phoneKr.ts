@@ -157,7 +157,7 @@ export function parseAndValidateKoreanPhone(rawInput: string): KoreanPhoneParseR
       valid: false,
       normalized: digits,
       formatted,
-      errorMessage: 'Vui lòng nhập số điện thoại thực tế để VT AUTO có thể liên hệ lại.',
+      errorMessage: 'Vui lòng nhập số điện thoại thực tế để chúng tôi có thể liên hệ lại.',
     }
   }
 

@@ -3,7 +3,7 @@ import { getApiBaseUrl } from '../services/api.client'
 import { DEFAULT_SITE_SETTINGS, SITE_CONFIG, type SiteSettings } from './contactConfig'
 import { deriveThemeFromBranding, type PublicTheme } from './themeUtils'
 import { isVtAutoV2Template, normalizeSiteCode, resolveSiteUiVersion, type UiVersionDefinition } from './uiVersionRegistry'
-import { buildPartnerDefaultAboutConfig, DEFAULT_VT_ABOUT_CONFIG, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
+import { buildPartnerDefaultAboutConfig, buildPrimaryDefaultAboutConfig, normalizeAboutConfig, type AboutPageConfig } from './aboutConfig'
 import { isPrimaryCustomerOrigin } from './primaryDomain'
 import legacyLogo from '../assets/logo-vtauto.png'
 
@@ -43,7 +43,7 @@ function brandingFromPayload(
       ? normalizeAboutConfig(rawAbout, webUrl, buildPartnerDefaultAboutConfig(resolvedName))
       : isVtAutoV2Template(resolvedUiVersion)
         ? buildPartnerDefaultAboutConfig(resolvedName)
-        : { ...DEFAULT_VT_ABOUT_CONFIG, enabled: false }
+        : { ...buildPartnerDefaultAboutConfig(resolvedName), enabled: false }
   return {
     name: resolvedName,
     tagline: text(b.tagline),
@@ -152,7 +152,7 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             siteCode: primarySiteCode,
             uiVersion: primaryUiVersion,
             autoUpdateUi: primaryAutoUpdate,
-            about: normalizeAboutConfig(row.about_config ?? row.aboutConfig, webUrl),
+            about: normalizeAboutConfig(row.about_config ?? row.aboutConfig, webUrl, buildPrimaryDefaultAboutConfig(siteName)),
             socialTitle: resolvedTitle,
             socialDescription: resolvedDesc,
             socialImageUrl: resolvedSocialImage,

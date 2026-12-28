@@ -93,7 +93,7 @@ export default function CarRequestStep2({
   onInputFocusIntoView,
 }: Props) {
   const { name: brandName } = useBranding()
-  const displayBrand = brandName || 'VT AUTO'
+  const displayBrand = brandName || 'showroom'
   const { step2 } = form
   const [nameTouched, setNameTouched] = useState(false)
   const [phoneTouched, setPhoneTouched] = useState(false)

@@ -154,7 +154,7 @@ export function sanitizePublicAboutConfig(raw: unknown): Record<string, unknown>
   }
   const src = raw as Record<string, unknown>;
   if (src.enabled === false) {
-    return { enabled: false, menuLabel: typeof src.menuLabel === 'string' ? src.menuLabel : 'Về VT AUTO' };
+    return { enabled: false, menuLabel: typeof src.menuLabel === 'string' ? src.menuLabel : 'Giới thiệu' };
   }
 
   const parsed = aboutPageConfigSchema.safeParse(src);

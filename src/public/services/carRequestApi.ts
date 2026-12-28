@@ -99,7 +99,7 @@ export async function submitCarRequest(
       )
     }
     throw new CarRequestSubmitError(
-      'Không thể kết nối máy chủ VT AUTO. Vui lòng kiểm tra mạng và bấm Thử lại.',
+      'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và bấm Thử lại.',
       0,
       'network_error',
     )

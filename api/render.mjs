@@ -98,7 +98,7 @@ export async function resolveSiteMetadata(host, origin, requestPath) {
   if (isPrimaryPublicHost(host)) {
     const json = await fetchJsonWithTimeout(`${apiBase}/api/public/settings`)
     const row = json?.ok && json?.data ? json.data : {}
-    const siteName = String(row.site_name || 'VT AUTO').trim() || 'VT AUTO'
+    const siteName = String(row.site_name || 'DXEHAN').trim() || 'DXEHAN'
     const title = String(row.social_title || '').trim() || `${siteName} — Xe cũ tại Hàn Quốc`
     const description = String(row.social_description || '').trim() || DEFAULT_DESCRIPTION
     const image =
