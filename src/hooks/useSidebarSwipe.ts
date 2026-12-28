@@ -5,7 +5,7 @@ const DIRECTION_SLOP = 12
 const SNAP_DISTANCE = 85
 const MOBILE = '(max-width: 767px)'
 const EDITOR = 'input, textarea, select, [contenteditable], [role="slider"], [data-no-sidebar-swipe]'
-const INTERACTIVE = 'button, a, img, video, canvas, [role="button"], [draggable="true"]'
+const INTERACTIVE = 'img, video, canvas, [draggable="true"]'
 
 function blockedTarget(target: Element, boundary: Element, opening: boolean) {
   if (target.closest(EDITOR) || (opening && target.closest(INTERACTIVE))) return true
@@ -57,7 +57,7 @@ export function useSidebarSwipe(root: RefObject<HTMLDivElement>, isOpen: boolean
         if (distance < -DIRECTION_SLOP) { cancel(); return }
         if (distance < DIRECTION_SLOP || distance < Math.abs(dy) * 1.5) return
         // Browser/OS has already claimed this touch (e.g. system Back).
-        if (!event.cancelable) { cancel(); return }
+        if (!event.cancelable && Math.abs(dy) > DIRECTION_SLOP) { cancel(); return }
         gesture.active = true
       }
       if (event.cancelable) event.preventDefault()

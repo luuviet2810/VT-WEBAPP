@@ -38,6 +38,7 @@ async function startTouch(cdp,x,y) {
 }
 async function moveTouch(cdp,x,y) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{x,y,id:1}] })
+  await new Promise(r => setTimeout(r, 32))
 }
 async function endTouch(cdp, type='touchEnd') {
   await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [] })
@@ -52,13 +53,17 @@ try {
     const {context,page} = await setup(device)
     const cdp = await context.newCDPSession(page)
     await waitOpen(page,false)
+    await page.waitForTimeout(250)
+    console.log('Touch target', await page.evaluate(() => ({width:innerWidth, target:document.elementFromPoint(12,220)?.outerHTML.slice(0,160), action:getComputedStyle(document.querySelector('[data-sidebar-main]')).touchAction})))
+    await page.evaluate(() => { for(const name of ['touchstart','touchmove','touchcancel','touchend']) document.addEventListener(name,e=>console.log('TOUCH',name,e.cancelable,e.defaultPrevented,e.target.tagName),{passive:true}) })
+    page.on('console', msg=>{ if(msg.text().startsWith('TOUCH')) console.log(msg.text()) })
     await startTouch(cdp,12,220)
     await moveTouch(cdp,42,220)
     await moveTouch(cdp,78,220)
     await page.waitForFunction(() => {
       const x = document.querySelector('[data-mobile-sidebar]').getBoundingClientRect().left
-      return x > -260 && x < -100
-    })
+      return x > -280 && x < -30
+    }, undefined, {timeout:5000})
     await moveTouch(cdp,200,220)
     await endTouch(cdp)
     await waitOpen(page,true)

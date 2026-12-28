@@ -58,7 +58,7 @@ function MainLayout({ children }: { children: React.ReactNode }) {
     <div ref={layoutRef} className="flex h-screen w-screen overflow-hidden bg-[#f5f8fc]">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} swipeProgress={sidebarProgress} />
 
-      <main data-sidebar-main className="flex-1 overflow-y-auto overflow-x-hidden">
+      <main data-sidebar-main className="flex-1 overflow-y-auto overflow-x-hidden max-md:[touch-action:pan-y_pinch-zoom]">
         <div className="px-4 py-4 pb-24 md:px-6 md:py-6">
           <div className="mb-4 flex items-center justify-between md:hidden">
             <button onClick={() => setSidebarOpen(true)} className="btn-icon" aria-label="Mở menu" aria-expanded={sidebarOpen} aria-controls="mobile-admin-sidebar">
