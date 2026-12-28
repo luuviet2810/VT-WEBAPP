@@ -130,7 +130,7 @@ function DrawerContent({ onClose }: { onClose: () => void }) {
       {/* Logo */}
       <div className="border-b border-slate-100 px-4 py-4">
         <div className="flex items-center justify-center">
-          <VTLogo size="sidebar" priority className="max-w-[248px]" />
+          <VTLogo brand="vtauto" size="sidebar" priority className="max-w-[248px]" />
         </div>
       </div>
 
@@ -307,7 +307,7 @@ function DesktopSidebarContent() {
       {/* Logo */}
       <div className="px-3.5 py-4">
         <div className="flex items-center justify-center">
-          <VTLogo size="sidebar" priority className="max-w-[228px]" />
+          <VTLogo brand="vtauto" size="sidebar" priority className="max-w-[228px]" />
         </div>
       </div>
 

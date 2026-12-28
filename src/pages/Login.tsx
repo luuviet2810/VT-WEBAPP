@@ -57,7 +57,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-brand-50 to-slate-100 p-4">
       <div className="w-full max-w-md">
         <div className="mb-8 text-center">
-          <VTLogo size="xl" priority alt="DXEHAN" className="mb-3 max-w-[240px]" />
+          <VTLogo brand="vtauto" size="xl" priority alt="VT AUTO" className="mb-3 max-w-[240px]" />
           <p className="mt-1 text-sm text-slate-500">Đăng nhập để tiếp tục</p>
         </div>
 
