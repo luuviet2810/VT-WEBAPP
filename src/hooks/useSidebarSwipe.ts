@@ -1,6 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
 
-const EDGE_WIDTH = 48
 const DIRECTION_SLOP = 12
 const SNAP_DISTANCE = 85
 const MOBILE = '(max-width: 767px)'
@@ -38,8 +37,7 @@ export function useSidebarSwipe(root: RefObject<HTMLDivElement>, isOpen: boolean
       const touch = event.touches[0]
       const boundary = event.target.closest(isOpen ? '[data-mobile-sidebar], [data-sidebar-overlay]' : '[data-sidebar-main]')
       if (!boundary || !element.contains(boundary) || blockedTarget(event.target, boundary, !isOpen)) return
-      // Reserve a narrow strip; the rest of the page keeps normal scrolling and gestures.
-      if (!isOpen && touch.clientX > EDGE_WIDTH) return
+      // Start anywhere on ordinary page content; specialized controls are excluded above.
       const drawer = element.querySelector<HTMLElement>('[data-mobile-sidebar]')
       if (!drawer || drawer.offsetWidth === 0) return
       gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, time: performance.now(), width: drawer.offsetWidth, active: false, distance: 0 }

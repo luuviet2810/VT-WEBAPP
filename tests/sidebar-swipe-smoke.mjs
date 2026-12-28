@@ -72,8 +72,39 @@ try {
     await waitOpen(page,false)
     await swipe(cdp,12,220,20,460)
     await waitOpen(page,false)
-    await swipe(cdp,150,220,300,220)
+    // A right swipe beginning at the center is now intentionally supported.
+    const center = Math.floor(device.viewport.width / 2)
+    await startTouch(cdp,center,220)
+    await moveTouch(cdp,center+24,220)
+    await moveTouch(cdp,center+55,220)
+    await page.waitForFunction(() => {
+      const x = document.querySelector('[data-mobile-sidebar]').getBoundingClientRect().left
+      return x > -280 && x < -30
+    }, undefined, {timeout:5000})
+    await moveTouch(cdp,center+140,220)
+    await endTouch(cdp)
+    await waitOpen(page,true)
+    await swipe(cdp,230,120,50,120)
     await waitOpen(page,false)
+    await swipe(cdp,center,220,center-120,220)
+    await waitOpen(page,false)
+    await swipe(cdp,center,220,center+12,450)
+    await waitOpen(page,false)
+    // Prove the gesture does not steal input, image, drag-handle or horizontal-scroll interactions.
+    await page.evaluate(() => {
+      const main = document.querySelector('[data-sidebar-main]')
+      const controls = document.createElement('div')
+      controls.id = 'gesture-regression-fixture'
+      controls.style.cssText = 'position:absolute;left:80px;right:12px;top:180px;display:grid;gap:8px;z-index:2;background:white'
+      controls.innerHTML = '<input aria-label="Test editor" style="height:40px"/><div data-no-sidebar-swipe style="height:40px;background:#ddd">Protected area</div><div style="height:40px;overflow-x:auto"><div style="width:800px;height:40px;background:#ddd">Horizontal list</div></div><div style="height:40px;touch-action:none;background:#ddd">Drag handle</div><img alt="Test image" style="height:40px;width:100%;background:#ddd" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"/>'
+      main.append(controls)
+    })
+    for (const y of [200,248,296,344,392]) {
+      await swipe(cdp,center,y,center+140,y)
+      await page.waitForTimeout(350)
+      await waitOpen(page,false)
+    }
+    await page.locator('#gesture-regression-fixture').evaluate(el=>el.remove())
     await startTouch(cdp,12,220)
     await moveTouch(cdp,85,220)
     await endTouch(cdp,'touchCancel')

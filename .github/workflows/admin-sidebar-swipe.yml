@@ -1,7 +1,7 @@
 name: Admin sidebar swipe (isolated)
 on:
   push:
-    branches: ['feature/admin-sidebar-swipe']
+    branches: ['feature/admin-sidebar-swipe', 'fix/admin-sidebar-center-swipe']
   workflow_dispatch:
 permissions:
   contents: read
