@@ -650,7 +650,7 @@ function PreWebVehicleManager({
         fuel: fuelLabel(vehicle.fuelType),
         mileage: mileageLabel(vehicle.mileage),
         options,
-        siteName: publicText('siteName') || site.name || 'VT AUTO',
+        siteName: publicText('siteName') || site.name || 'DXEHAN',
         phone: publicText('phoneDisplay') || publicText('phoneRaw'),
         address1: publicText('address1'),
         address2: publicText('address2'),
@@ -1086,7 +1086,7 @@ function PreWebQuickPreview({
           aria-label="Chọn website xem trước"
           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
         >
-          <option value="primary">VT AUTO (Web chính)</option>
+          <option value="primary">{sites.find(s => s.isPrimaryVtAuto)?.name || 'DXEHAN'} (Web chính)</option>
           {sites
             .filter((s) => !s.isPrimaryVtAuto)
             .map((s) => (

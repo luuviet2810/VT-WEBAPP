@@ -64,7 +64,7 @@ const DEFAULT_SOCIAL_DESCRIPTION =
   'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.'
 
 function defaultSocialFromBrand(siteName: string, _slogan: string, logoUrl: string): SocialShareFormState {
-  const cleanName = (siteName || 'VT AUTO').trim() || 'VT AUTO'
+  const cleanName = (siteName || 'DXEHAN').trim() || 'DXEHAN'
   return {
     socialTitle: `${cleanName} — Xe cũ tại Hàn Quốc`,
     socialDescription: DEFAULT_SOCIAL_DESCRIPTION,
@@ -76,7 +76,7 @@ function defaultSocialFromBrand(siteName: string, _slogan: string, logoUrl: stri
 function socialShareFromSite(site: WhiteLabelSite): SocialShareFormState {
   const b = (site.branding || {}) as Record<string, unknown>
   const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string).trim() : '')
-  const siteName = str('siteName') || site.name || 'VT AUTO'
+  const siteName = str('siteName') || site.name || 'DXEHAN'
   return {
     socialTitle: str('socialTitle') || `${siteName} — Xe cũ tại Hàn Quốc`,
     socialDescription: str('socialDescription') || DEFAULT_SOCIAL_DESCRIPTION,
@@ -907,7 +907,7 @@ export default function SiteManagementWorkspace({
           ) : (
             <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
               <h2 className="text-base font-bold text-slate-900">
-                {isPrimaryVtAuto ? 'Tài khoản quản trị VT AUTO' : 'Thông tin tài khoản quản trị'}
+                {isPrimaryVtAuto ? `Tài khoản quản trị ${site.name}` : 'Thông tin tài khoản quản trị'}
               </h2>
               <dl className="divide-y divide-slate-100 text-xs">
                 <div className="flex justify-between py-2.5">
@@ -929,7 +929,7 @@ export default function SiteManagementWorkspace({
               </dl>
               {isPrimaryVtAuto && (
                 <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
-                  Web chính VT AUTO sử dụng hệ thống tài khoản Admin hiện tại, không tạo tài khoản đối tác riêng.
+                  Web chính {site.name} sử dụng hệ thống tài khoản Admin hiện tại, không tạo tài khoản đối tác riêng.
                 </p>
               )}
               {!embedded && onLogout && (

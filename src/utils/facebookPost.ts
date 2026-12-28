@@ -39,7 +39,7 @@ export function buildFacebookPost(v: PublicVehicle, details: FacebookPostDetails
   const options = [...new Set(details.options.map(clean).filter(Boolean))]
   if (options.length) lines.push('', '⭐ Option:', ...options.map(option => `• ${option}`))
   lines.push('', '✅ Trả góp 100% cho cả D2, D10', '✅ Giao xe trong ngày', '✅ Sang tên vắng mặt')
-  const siteName = clean(details.siteName) || 'VT AUTO'
+  const siteName = clean(details.siteName) || 'DXEHAN'
   lines.push('', clean(details.phone) ? `📞 ${siteName}: ${clean(details.phone)}` : `📍 ${siteName}`)
   const office = (value?: string) => clean(value).replace(/^(?:CS\s*[12]\s*:\s*)+/i, '')
   if (office(details.address1)) lines.push(`📍 CS1: ${office(details.address1)}`)

@@ -35,7 +35,7 @@ import {
   ABOUT_ALBUM_CATEGORY_LABELS,
   MAX_ABOUT_ALBUM_PHOTOS,
   buildPartnerDefaultAboutConfig,
-  DEFAULT_VT_ABOUT_CONFIG,
+  buildPrimaryDefaultAboutConfig,
   normalizeAboutConfig,
   type AboutAlbumCategory,
   type AboutAlbumPhoto,
@@ -202,7 +202,7 @@ function buildPublicAboutHref(baseUrl: string): string {
 
 function getInitialAboutForm(site: ManagedSiteSummary, isPrimaryVtAuto: boolean): AboutPageConfig {
   const defaultTemplate = isPrimaryVtAuto
-    ? DEFAULT_VT_ABOUT_CONFIG
+    ? buildPrimaryDefaultAboutConfig(site.name || 'DXEHAN')
     : buildPartnerDefaultAboutConfig(site.name || 'Showroom')
   const raw =
     site.about_config ??
@@ -434,7 +434,7 @@ export default function SiteAboutManagerPanel({
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">1. Trạng thái trang, Menu & SEO</h3>
-            <p className="text-xs text-slate-500">Bật/tắt mục menu “Về VT AUTO” trên điều hướng Desktop & Mobile.</p>
+            <p className="text-xs text-slate-500">Bật/tắt mục menu “{form.menuLabel || `Về ${site.name}`}” trên điều hướng Desktop & Mobile.</p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
             <input
@@ -594,7 +594,7 @@ export default function SiteAboutManagerPanel({
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-3">
-            <h3 className="text-sm font-bold text-slate-900">B. Tại sao lựa chọn VT AUTO?</h3>
+            <h3 className="text-sm font-bold text-slate-900">B. Tại sao lựa chọn {site.name}?</h3>
             <button
               type="button"
               disabled={form.whyItems.length >= 12}
@@ -733,7 +733,7 @@ export default function SiteAboutManagerPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              C. Hình ảnh thực tế tại VT AUTO ({form.albumPhotos.length}/{MAX_ABOUT_ALBUM_PHOTOS} ảnh)
+              C. Hình ảnh thực tế tại {site.name} ({form.albumPhotos.length}/{MAX_ABOUT_ALBUM_PHOTOS} ảnh)
             </h3>
             <p className="text-xs text-slate-500">Không dùng ảnh mẫu hay ảnh AI; nếu chưa có ảnh khu vực này sẽ tự ẩn.</p>
           </div>

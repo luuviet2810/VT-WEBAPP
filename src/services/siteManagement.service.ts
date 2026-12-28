@@ -5,6 +5,7 @@ import { normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegi
 import {
   buildPartnerDefaultAboutConfig,
   DEFAULT_VT_ABOUT_CONFIG,
+  buildPrimaryDefaultAboutConfig,
   normalizeAboutConfig,
   type AboutPageConfig,
 } from '../public/aboutConfig'
@@ -185,7 +186,7 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
   const s = row || {}
   const str = (key: string, fallback = '') => (typeof s[key] === 'string' && (s[key] as string).trim() ? (s[key] as string) : fallback)
   const rawHeight = typeof s.logo_height === 'number' && Number.isFinite(s.logo_height) ? s.logo_height : 48
-  const resolvedName = str('site_name', 'VT AUTO')
+  const resolvedName = str('site_name', 'DXEHAN')
   const siteCode = normalizeSiteCode(typeof s.site_code === 'string' ? s.site_code : 'vtauto', true)
   const resolvedUi = resolveSiteUiVersion(s.ui_version, siteCode, true, Boolean(s.auto_update_ui))
   return {
@@ -198,7 +199,7 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
     ui_version: resolvedUi.id,
     previous_ui_version: typeof s.previous_ui_version === 'string' ? s.previous_ui_version : 'vtauto-v1',
     auto_update_ui: Boolean(s.auto_update_ui),
-    about_config: normalizeAboutConfig(s.about_config, resolveAssetUrl),
+    about_config: normalizeAboutConfig(s.about_config, resolveAssetUrl, buildPrimaryDefaultAboutConfig(resolvedName)),
     branding: {
       isPrimaryVtAuto: true,
       siteName: resolvedName,
@@ -295,7 +296,7 @@ export async function saveSiteBrandingFields(
     const rawHeight = Number(mergedBranding.logoHeight)
     const logoHeight = Number.isFinite(rawHeight) ? Math.min(96, Math.max(24, Math.round(rawHeight))) : 48
     const saved = await apiPut<Record<string, unknown>>('/api/website-settings', {
-      site_name: String(mergedBranding.siteName || resolvedName || 'VT AUTO'),
+      site_name: String(mergedBranding.siteName || resolvedName || 'DXEHAN'),
       slogan: String(mergedBranding.slogan ?? ''),
       logo_url: String(mergedBranding.logoUrl ?? ''),
       logo_height: logoHeight,

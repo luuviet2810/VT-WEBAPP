@@ -65,7 +65,7 @@ function validateAndNormalizeDomainPayload(
     throw new ServiceHttpError(
       400,
       'consent_required',
-      'Vui lòng xác nhận đồng ý cung cấp thông tin để VT AUTO liên hệ tư vấn.',
+      'Vui lòng xác nhận đồng ý cung cấp thông tin để chúng tôi liên hệ tư vấn.',
     );
   }
 

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { SITE_CONFIG } from '../src/public/contactConfig.ts'
+import { normalizeAboutConfig, buildPrimaryDefaultAboutConfig, buildPartnerDefaultAboutConfig } from '../src/public/aboutConfig.ts'
+import { buildFacebookPost } from '../src/utils/facebookPost.ts'
+
+test('DXEHAN is the primary brand and the default About page retains its office identities', () => {
+  assert.equal(SITE_CONFIG.name, 'DXEHAN')
+  assert.match(SITE_CONFIG.copyright, /DXEHAN/)
+  const about = normalizeAboutConfig({})
+  assert.equal(about.menuLabel, 'Về DXEHAN')
+  assert.deepEqual(about.officeExtras.map(o => o.officeName), ['DXEHAN – Daejeon', 'DXEHAN – Suwon'])
+  assert.doesNotMatch(JSON.stringify(about), /VT AUTO/)
+})
+
+test('configured primary and partner brands remain independent', () => {
+  const primary = normalizeAboutConfig({ ctaSubtitle: 'Nội dung riêng' }, undefined, buildPrimaryDefaultAboutConfig('Example'))
+  assert.equal(primary.menuLabel, 'Về Example')
+  assert.equal(primary.ctaSubtitle, 'Nội dung riêng')
+  const partner = normalizeAboutConfig({}, undefined, buildPartnerDefaultAboutConfig('T-AUTO'))
+  assert.equal(partner.menuLabel, 'Về T-AUTO')
+  assert.doesNotMatch(JSON.stringify(partner), /DXEHAN|VT AUTO/)
+})
+
+test('Facebook caption follows the configured brand or falls back to DXEHAN', () => {
+  const car = { isPublic: true, model: 'Avante', brand: 'Hyundai', year: 2023 }
+  const details = { price: '5.000.000 ₩', options: ['Camera lùi'], siteName: '', url: 'https://dxehan.click/Avante.0404', requestUrl: 'https://dxehan.click/tim-xe' }
+  assert.match(buildFacebookPost(car, details), /DXEHAN/)
+  assert.doesNotMatch(buildFacebookPost(car, details), /VT AUTO/)
+  const post = buildFacebookPost(car, { ...details, siteName: 'T-AUTO' })
+  assert.match(post, /📍 T-AUTO/)
+  assert.doesNotMatch(post, /📍 DXEHAN/)
+})

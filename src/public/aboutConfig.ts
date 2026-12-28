@@ -86,23 +86,23 @@ export interface AboutPageConfig {
 
 export const DEFAULT_VT_ABOUT_CONFIG: AboutPageConfig = {
   enabled: true,
-  menuLabel: 'Về VT AUTO',
-  seoTitle: 'Về VT AUTO — Xe cũ tại Hàn Quốc',
+  menuLabel: 'Về DXEHAN',
+  seoTitle: 'Về DXEHAN — Xe cũ tại Hàn Quốc',
   seoDescription:
-    'VT AUTO chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hỗ trợ cộng đồng người Việt từ tư vấn chọn xe, kiểm tra xe, trả góp đến thủ tục sang tên.',
+    'DXEHAN chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hỗ trợ cộng đồng người Việt từ tư vấn chọn xe, kiểm tra xe, trả góp đến thủ tục sang tên.',
   seoImageUrl: '',
 
   heroEnabled: true,
-  heroTitle: 'VT AUTO – Đồng hành cùng bạn trên mọi hành trình.',
+  heroTitle: 'DXEHAN – Đồng hành cùng bạn trên mọi hành trình.',
   heroBody: [
-    'VT AUTO chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hướng đến cộng đồng người Việt Nam và người nước ngoài đang sinh sống, học tập và làm việc tại Hàn Quốc.',
+    'DXEHAN chuyên cung cấp xe ô tô đã qua sử dụng tại Hàn Quốc, hướng đến cộng đồng người Việt Nam và người nước ngoài đang sinh sống, học tập và làm việc tại Hàn Quốc.',
     'Chúng tôi mong muốn giúp khách hàng lựa chọn được chiếc xe phù hợp với nhu cầu, ngân sách và điều kiện tài chính thông qua quy trình mua bán rõ ràng, thuận tiện và minh bạch.',
-    'Từ tư vấn lựa chọn xe, kiểm tra tình trạng xe, hỗ trợ trả góp đến hoàn thiện thủ tục sang tên, VT AUTO luôn hướng đến việc mang lại trải nghiệm mua xe thuận tiện nhất cho khách hàng.',
+    'Từ tư vấn lựa chọn xe, kiểm tra tình trạng xe, hỗ trợ trả góp đến hoàn thiện thủ tục sang tên, DXEHAN luôn hướng đến việc mang lại trải nghiệm mua xe thuận tiện nhất cho khách hàng.',
   ].join('\n\n'),
   heroImageUrl: '',
 
   whyEnabled: true,
-  whyTitle: 'Tại sao lựa chọn VT AUTO?',
+  whyTitle: 'Tại sao lựa chọn DXEHAN?',
   whyItems: [
     {
       id: 'why-1',
@@ -149,7 +149,7 @@ export const DEFAULT_VT_ABOUT_CONFIG: AboutPageConfig = {
   ],
 
   albumEnabled: true,
-  albumTitle: 'Hình ảnh thực tế tại VT AUTO',
+  albumTitle: 'Hình ảnh thực tế tại DXEHAN',
   albumPhotos: [],
 
   processEnabled: true,
@@ -187,7 +187,7 @@ export const DEFAULT_VT_ABOUT_CONFIG: AboutPageConfig = {
   officeExtras: [
     {
       slotIndex: 0,
-      officeName: 'VT AUTO – Daejeon',
+      officeName: 'DXEHAN – Daejeon',
       imageUrl: '',
       hours: '',
       mapUrl: '',
@@ -195,7 +195,7 @@ export const DEFAULT_VT_ABOUT_CONFIG: AboutPageConfig = {
     },
     {
       slotIndex: 1,
-      officeName: 'VT AUTO – Suwon',
+      officeName: 'DXEHAN – Suwon',
       imageUrl: '',
       hours: '',
       mapUrl: '',
@@ -215,7 +215,7 @@ export const DEFAULT_VT_ABOUT_CONFIG: AboutPageConfig = {
 
   ctaEnabled: true,
   ctaTitle: 'Bạn đang tìm một chiếc xe phù hợp tại Hàn Quốc?',
-  ctaSubtitle: 'Xem các xe đang có sẵn tại bãi hoặc để lại nhu cầu để VT AUTO hỗ trợ tìm xe phù hợp cho bạn.',
+  ctaSubtitle: 'Xem các xe đang có sẵn tại bãi hoặc để lại nhu cầu để DXEHAN hỗ trợ tìm xe phù hợp cho bạn.',
 }
 
 function asObj(value: unknown): Record<string, unknown> {
@@ -389,6 +389,25 @@ export function normalizeAboutConfig(
     ctaEnabled: src.ctaEnabled !== false,
     ctaTitle: str(src.ctaTitle) || d.ctaTitle,
     ctaSubtitle: typeof src.ctaSubtitle === 'string' && src.ctaSubtitle.trim() ? src.ctaSubtitle.trim() : d.ctaSubtitle,
+  }
+}
+
+/** Primary-site fallback follows its configured brand while preserving the two office defaults. */
+export function buildPrimaryDefaultAboutConfig(brandName: string): AboutPageConfig {
+  const name = brandName.trim() || 'DXEHAN'
+  const d = DEFAULT_VT_ABOUT_CONFIG
+  const rename = (value: string) => value.replace(/DXEHAN/g, () => name)
+  return {
+    ...d,
+    menuLabel: rename(d.menuLabel),
+    seoTitle: rename(d.seoTitle),
+    seoDescription: rename(d.seoDescription),
+    heroTitle: rename(d.heroTitle),
+    heroBody: rename(d.heroBody),
+    whyTitle: rename(d.whyTitle),
+    albumTitle: rename(d.albumTitle),
+    officeExtras: d.officeExtras.map(office => ({ ...office, officeName: rename(office.officeName) })),
+    ctaSubtitle: rename(d.ctaSubtitle),
   }
 }
 
