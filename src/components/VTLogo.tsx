@@ -1,5 +1,6 @@
 import React from 'react'
 import logoSrc from '../assets/logo-vtauto.png'
+import adminLogoSrc from '../assets/logo-vtauto-admin.png'
 
 export type VTLogoSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'sidebar' | 'custom'
 export type VTLogoVariant = 'light' | 'dark' | 'auto'
@@ -10,6 +11,7 @@ export interface VTLogoProps extends Omit<React.ImgHTMLAttributes<HTMLImageEleme
   variant?: VTLogoVariant
   align?: VTLogoAlign
   priority?: boolean
+  brand?: 'dxehan' | 'vtauto'
 }
 
 const SIZE_CLASSES: Record<Exclude<VTLogoSize, 'custom'>, string> = {
@@ -34,8 +36,8 @@ const ALIGN_CLASSES: Record<VTLogoAlign, string> = {
 }
 
 /**
- * VTLogo — Component hiển thị logo chính thức DXEHAN
- * - Giữ nguyên tỷ lệ chuẩn của logo (~6:1), không bị méo (object-contain)
+ * VTLogo — Component hiển thị logo DXEHAN hoặc VT AUTO (app quản lý)
+ * - Giữ nguyên tỷ lệ chuẩn của từng logo, không bị méo (object-contain)
  * - Nền trong suốt tự nhiên, không khung viền thừa
  * - Hỗ trợ các kích thước chuẩn và xử lý hiển thị trên nền tối qua variant="dark"
  */
@@ -45,7 +47,8 @@ export const VTLogo: React.FC<VTLogoProps> = ({
   align = 'center',
   priority = false,
   className = '',
-  alt = 'DXEHAN',
+  brand = 'dxehan',
+  alt = brand === 'vtauto' ? 'VT AUTO' : 'DXEHAN',
   draggable = false,
   ...rest
 }) => {
@@ -55,7 +58,7 @@ export const VTLogo: React.FC<VTLogoProps> = ({
 
   return (
     <img
-      src={logoSrc}
+      src={brand === 'vtauto' ? adminLogoSrc : logoSrc}
       alt={alt}
       draggable={draggable}
       loading={priority ? 'eager' : 'lazy'}

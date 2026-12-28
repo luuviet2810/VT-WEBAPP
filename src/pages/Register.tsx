@@ -76,7 +76,7 @@ export default function RegisterPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-brand-50 to-slate-100 p-4">
         <div className="w-full max-w-md text-center">
-          <VTLogo size="lg" priority alt="DXEHAN" className="mb-6 max-w-[220px]" />
+          <VTLogo brand="vtauto" size="lg" priority alt="VT AUTO" className="mb-6 max-w-[220px]" />
           <div className="rounded-2xl bg-white p-8 shadow-xl">
             <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-600">
               <Clock className="h-8 w-8" />
@@ -112,7 +112,7 @@ export default function RegisterPage() {
         </Link>
 
         <div className="mb-8 text-center">
-          <VTLogo size="lg" priority alt="DXEHAN" className="mb-3 max-w-[220px]" />
+          <VTLogo brand="vtauto" size="lg" priority alt="VT AUTO" className="mb-3 max-w-[220px]" />
           <h1 className="text-2xl font-bold text-slate-900">Tạo tài khoản mới</h1>
           <p className="mt-1 text-sm text-slate-500">Điền thông tin bên dưới để đăng ký</p>
         </div>
