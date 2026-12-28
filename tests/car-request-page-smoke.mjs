@@ -8,7 +8,7 @@ const headers = {
   'access-control-allow-headers': '*',
 }
 
-async function setup(width, uiVersion, enabled = true) {
+async function setup(width, uiVersion, enabled = true, social = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 768, serviceWorkers: 'block' })
   const page = await context.newPage()
   const submissions = []
@@ -30,7 +30,7 @@ async function setup(width, uiVersion, enabled = true) {
     if (req.method() !== 'GET') throw new Error('Unexpected non-GET API request: ' + u.pathname)
     const data = u.pathname === '/api/public/settings' ? {
       site_name: 'VT AUTO', car_request_enabled: enabled, ui_version: uiVersion,
-      phone_display: '010-0000-0000', phone_raw: '+821000000000',
+      phone_display: '010-0000-0000', phone_raw: '+821000000000', ...social,
     } : []
     return route.fulfill({ status: 200, headers, json: { ok: true, data } })
   })
@@ -38,6 +38,22 @@ async function setup(width, uiVersion, enabled = true) {
 }
 
 try {
+  // Links and handles originate solely from the current site's settings.
+  for (const social of [{}, { tiktok_url: '', tiktok_display: '@stale' }, { tiktok_url: 'https://www.tiktok.com/@fixture', tiktok_display: '@fixture' }]) {
+    const { context, page } = await setup(390, 'vtauto-v2', true, social)
+    await page.goto(base)
+    await expect(page.locator('footer')).toBeAttached()
+    const footerLink = page.locator('footer a[href*="tiktok.com"]')
+    const allLinks = page.locator('a[href*="tiktok.com"]')
+    if (social.tiktok_url) {
+      await expect(footerLink).toHaveAttribute('href', social.tiktok_url)
+      expect(await allLinks.count()).toBeGreaterThan(1)
+    } else {
+      await expect(allLinks).toHaveCount(0)
+    }
+    await context.close()
+  }
+  console.log('PASS TikTok unset, cleared with stale handle, and configured (footer + contact bubble)')
   for (const [width, version] of [[320, 'vtauto-v2'], [390, 'vtauto-v2'], [1440, 'vtauto-v2'], [390, 'vtauto-v1'], [1440, 'vtauto-v1']]) {
     const { context, page, submissions, errors } = await setup(width, version)
     await page.goto(base)

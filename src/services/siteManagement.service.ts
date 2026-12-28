@@ -1,6 +1,7 @@
 import { apiGet, apiPost, apiPut, getApiBaseUrl } from '../services/api.client'
 import { directPutToPresignedR2, type WhiteLabelSite } from '../components/WhiteLabelSitesEditor'
 import { DEFAULT_SITE_SETTINGS } from '../public/contactConfig'
+import { buildPrimarySiteSettingsPatch, verifyPrimarySocialSave } from './primarySiteSettingsPatch'
 import { normalizeSiteCode, resolveSiteUiVersion } from '../public/uiVersionRegistry'
 import {
   buildPartnerDefaultAboutConfig,
@@ -214,8 +215,8 @@ export async function fetchPrimaryVtAutoFallbackSite(publicUrl: string): Promise
       zaloUrl: typeof s.zalo_url === 'string' ? s.zalo_url : '',
       facebookUrl: str('facebook_url', DEFAULT_SITE_SETTINGS.facebookUrl),
       messengerUrl: str('messenger_url', DEFAULT_SITE_SETTINGS.messengerUrl),
-      tiktokUrl: str('tiktok_url', DEFAULT_SITE_SETTINGS.tiktokUrl),
-      tiktokDisplay: str('tiktok_display', DEFAULT_SITE_SETTINGS.tiktokDisplay),
+      tiktokUrl: typeof s.tiktok_url === 'string' ? s.tiktok_url : '',
+      tiktokDisplay: typeof s.tiktok_url === 'string' && s.tiktok_url.trim() && typeof s.tiktok_display === 'string' ? s.tiktok_display : '',
       socialTitle: typeof s.social_title === 'string' && s.social_title.trim() ? s.social_title : `${resolvedName} — Xe cũ tại Hàn Quốc`,
       socialDescription:
         typeof s.social_description === 'string' && s.social_description.trim()
@@ -295,7 +296,7 @@ export async function saveSiteBrandingFields(
   if (mode === 'admin' && String(site.id) === 'vtauto') {
     const rawHeight = Number(mergedBranding.logoHeight)
     const logoHeight = Number.isFinite(rawHeight) ? Math.min(96, Math.max(24, Math.round(rawHeight))) : 48
-    const saved = await apiPut<Record<string, unknown>>('/api/website-settings', {
+    const prepared = {
       site_name: String(mergedBranding.siteName || resolvedName || 'DXEHAN'),
       slogan: String(mergedBranding.slogan ?? ''),
       logo_url: String(mergedBranding.logoUrl ?? ''),
@@ -316,7 +317,10 @@ export async function saveSiteBrandingFields(
       favicon_url: String(mergedBranding.faviconUrl ?? ''),
       banner_enabled: Boolean(mergedBranding.bannerEnabled),
       banner_images: normalizeBannerImages(mergedBranding.bannerImages),
-    }, { timeoutMs: 20000 })
+    }
+    const payload = buildPrimarySiteSettingsPatch(patch, prepared, nextSiteName)
+    const saved = await apiPut<Record<string, unknown>>('/api/website-settings', payload, { timeoutMs: 20000 })
+    verifyPrimarySocialSave(payload, saved)
 
     const nextName = typeof saved?.site_name === 'string' && saved.site_name.trim() ? saved.site_name : resolvedName
     return {

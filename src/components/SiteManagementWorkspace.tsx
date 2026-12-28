@@ -110,7 +110,7 @@ function contactFromSite(site: WhiteLabelSite): ContactFormState {
     facebookUrl: str('facebookUrl'),
     messengerUrl: str('messengerUrl'),
     tiktokUrl: str('tiktokUrl'),
-    tiktokDisplay: str('tiktokDisplay'),
+    tiktokDisplay: str('tiktokUrl').trim() ? str('tiktokDisplay') : '',
   }
 }
 
@@ -156,6 +156,7 @@ export default function SiteManagementWorkspace({
   const [contactToast, setContactToast] = useState<string | null>(null)
   const [contactError, setContactError] = useState<string | null>(null)
   const [contactDirty, setContactDirty] = useState(false)
+  const changedContactFields = useRef(new Set<keyof ContactFormState>())
 
   const [socialShare, setSocialShare] = useState<SocialShareFormState>(() => socialShareFromSite(site))
   const [savingSocial, setSavingSocial] = useState(false)
@@ -197,6 +198,7 @@ export default function SiteManagementWorkspace({
     setSocialShare(socialShareFromSite(site))
     setIdentityDirty(false)
     setContactDirty(false)
+    changedContactFields.current.clear()
     setSocialDirty(false)
     setBannerDirty(false)
     setAboutDirty(false)
@@ -313,9 +315,12 @@ export default function SiteManagementWorkspace({
     setContactError(null)
     setContactToast(null)
     try {
-      const updated = await saveSiteBrandingFields(mode, site, { ...contact })
+      const patch = Object.fromEntries([...changedContactFields.current].map(key => [key, contact[key].trim()]))
+      if (Object.keys(patch).length === 0) return
+      const updated = await saveSiteBrandingFields(mode, site, patch)
       setContact(contactFromSite(updated))
       setContactDirty(false)
+      changedContactFields.current.clear()
       onSiteUpdated?.(updated)
       setContactToast('Đã lưu thông tin liên hệ & mạng xã hội')
       setTimeout(() => setContactToast(null), 3500)
@@ -845,11 +850,11 @@ export default function SiteManagementWorkspace({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">Thông tin liên hệ & Mạng xã hội</h2>
-                <p className="text-xs text-slate-500">Hiển thị trên Header, Footer và nút Liên hệ của {site.name}.</p>
+                <p className="text-xs text-slate-500">Hiển thị trên Header, Footer và nút Liên hệ của {site.name}. Để trống link và lưu để ẩn kênh liên hệ.</p>
               </div>
               <button
                 type="submit"
-                disabled={savingContact}
+                disabled={savingContact || !contactDirty}
                 className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50"
                 style={{ backgroundColor: themePrimary }}
               >
@@ -887,11 +892,16 @@ export default function SiteManagementWorkspace({
                     type="text"
                     value={contact[f.key as keyof ContactFormState]}
                     onChange={(e) => {
-                      setContact((prev) => ({ ...prev, [f.key]: e.target.value }))
+                      const key = f.key as keyof ContactFormState
+                      const value = e.target.value
+                      changedContactFields.current.add(key)
+                      if (key === 'tiktokUrl' && !value.trim()) changedContactFields.current.add('tiktokDisplay')
+                      setContact((prev) => ({ ...prev, [key]: value, ...(key === 'tiktokUrl' && !value.trim() ? { tiktokDisplay: '' } : {}) }))
                       setContactDirty(true)
                     }}
                     placeholder={f.placeholder}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-400 focus:outline-none"
+                    disabled={f.key === 'tiktokDisplay' && !contact.tiktokUrl.trim()}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-400 focus:outline-none disabled:opacity-50"
                   />
                 </div>
               ))}

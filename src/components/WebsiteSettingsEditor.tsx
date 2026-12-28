@@ -25,7 +25,7 @@ function isValidUrl(u: string | undefined | null): boolean {
   return s === '' || /^https?:\/\/[^\s]+\.[^\s]+/.test(s)
 }
 
-/** '@viettienauto' → https://www.tiktok.com/@viettienauto ; URL giữ nguyên */
+/** Chuẩn hóa @id thành URL TikTok; để trống nếu không có. */
 function normalizeTiktok(input: string): { url: string; display: string } {
   const t = input.trim()
   if (!t) return { url: '', display: '' }
@@ -77,7 +77,7 @@ export default function WebsiteSettingsEditor() {
         address2: row.office_address_2,
         phoneDisplay: row.phone_display,
         kakaoUrl: row.kakao_url,
-        tiktok: row.tiktok_display || row.tiktok_url,
+        tiktok: row.tiktok_url || '',
         facebookUrl: row.facebook_url,
         messengerUrl: row.messenger_url,
       })
@@ -157,7 +157,7 @@ export default function WebsiteSettingsEditor() {
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-600">TikTok (@id hoặc URL)</span>
-          <input className="input" value={form.tiktok} onChange={(e) => set('tiktok', e.target.value)} placeholder="@viettienauto" />
+          <input className="input" value={form.tiktok} onChange={(e) => set('tiktok', e.target.value)} placeholder="@ten_kenh hoặc để trống" />
           {tiktokInvalid && <span className="mt-1 block text-[11px] text-red-600">TikTok phải dạng @ten hoặc URL http(s)</span>}
         </label>
         {URL_FIELDS.map((f) => (
