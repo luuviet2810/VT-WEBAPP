@@ -11,7 +11,7 @@ public class DautomallImportTest {
     static final String NEW_MOBILE="https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==&sLogReadRegDate=20261228112429";
     @Test public void pastedFullLink()throws Exception{
         String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==";
-        for(String value:new String[]{NEW_MOBILE,NEW_MOBILE.replace("&","&amp;"),NEW_MOBILE.replace("20261228112429",""),NEW_MOBILE.replace("20261228112429","expired")," "+NEW_MOBILE+"\n\u200B",NEW_MOBILE.replace("/7YX","%2F7YX")})assertEquals(expected,DautomallImport.validate(value).toString());
+        for(String value:new String[]{NEW_MOBILE,NEW_MOBILE.replace("&","&amp;"),NEW_MOBILE.replace("20261228112429",""),NEW_MOBILE.replace("20261228112429","expired")," "+NEW_MOBILE+"\n\u200B",NEW_MOBILE.replace("/7YX","%2F7YX"),NEW_MOBILE.replace("&","＆"),NEW_MOBILE.replace("&","&#x26;"),NEW_MOBILE.replace("&sLogReadRegDate=","%26sLogReadRegDate%3D"),NEW_MOBILE+"&trackingId=123&",NEW_MOBILE+"&sLogReadRegDate=20260101000000",NEW_MOBILE+"#details",NEW_MOBILE.replace("&sLog", "&\u2060sLog")})assertEquals(expected,DautomallImport.validate(value).toString());
     }
     @Test public void mobileLinkCanonicalization()throws Exception{
         String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G%2BZaiw==";
@@ -19,7 +19,7 @@ public class DautomallImportTest {
         assertEquals(expected,DautomallImport.validate(expected).toString());
         assertEquals(expected,DautomallImport.validate(MOBILE.replace("+","%2B")).toString());
         assertEquals(expected,DautomallImport.validate("https://www.dautomall.com/sub_buycar/buycarView.aspx?sLogReadRegDate=20261227184756&sCarProductCode=QGV6T%2F28AeAqFtw7G%2BZaiw%3D%3D").toString());
-        for(String bad:new String[]{MOBILE+"&sCarProductCode=12345678",MOBILE+"&sLogReadRegDate=20261227184756",MOBILE.replace("m.dautomall.com","m.dautomall.com.evil.com"),MOBILE.replace("G+Z","G%26Z")}) {
+        for(String bad:new String[]{MOBILE+"&sCarProductCode=12345678",MOBILE.replace("m.dautomall.com","m.dautomall.com.evil.com"),MOBILE.replace("G+Z","G%26Z")}) {
             try{DautomallImport.validate(bad);fail("Unexpected accepted URL");}catch(java.io.IOException expectedFailure){}
         }
     }
@@ -51,7 +51,8 @@ public class DautomallImportTest {
     }
     @Test public void validateDomainAndMixedAlbum()throws Exception{
         assertEquals("dautomall.com",DautomallImport.validate(AVANTE).getHost());
-        for(String invalid:new String[]{"http://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com.evil.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com@evil.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678&x=1"}) {
+        assertEquals(AVANTE,DautomallImport.validate(AVANTE+"&unknown=1#test").toString());
+        for(String invalid:new String[]{"http://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com.evil.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com@evil.com/sub_buycar/buycarView.aspx?sCarProductCode=12345678","https://dautomall.com/sub_buycar/buycarView.aspx?x=1#sCarProductCode=12345678"}) {
             try{DautomallImport.validate(invalid);fail("Unexpected accepted URL: "+invalid);}catch(java.io.IOException expected){}
         }
         String f=fixture("현대 캐스퍼","가솔린","2024년 01월(2024년식)","10km","1,000","A1",new String[]{"a.jpg","b.jpg"},new String[]{"스마트키"});

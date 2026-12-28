@@ -14,40 +14,35 @@ final class DautomallImport {
     static final int MAX_IMAGES = 99; // Facebook: leave one slot for the bundled guide
     static final long MAX_PAGE = 8L * 1024 * 1024, MAX_PHOTO = 20L * 1024 * 1024, MAX_TOTAL = 250L * 1024 * 1024;
     private static final Pattern IMAGE = Pattern.compile("https://image\\.dautomall\\.com/image_product/(A[0-9]+)/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern LISTING_PREFIX = Pattern.compile(
+            "^https://(?:m\\.|www\\.)?dautomall\\.com(?::443)?/sub_buycar/buycarView\\.aspx\\?", Pattern.CASE_INSENSITIVE);
     static URL validate(String input) throws Exception {
-        // Messenger/browser copies may include escaped ampersands, zero-width characters or line breaks.
-        String pasted=input.trim().replace("&amp;","&").replace("&#38;","&")
-                .replaceAll("[\\u200B\\u200C\\u200D\\uFEFF\\r\\n]", "").trim();
-        URL u = new URL(pasted);
-        String host = u.getHost().toLowerCase(Locale.ROOT);
-        if (!"https".equals(u.getProtocol()) ||
-                !Arrays.asList("dautomall.com", "m.dautomall.com", "www.dautomall.com").contains(host) ||
-                u.getUserInfo()!=null || (u.getPort()!=-1 && u.getPort()!=443) || u.getRef()!=null ||
-                !"/sub_buycar/buycarView.aspx".equalsIgnoreCase(u.getPath()) ||
-                u.getQuery()==null || u.getQuery().length()>1024)
-            throw new IOException("Link Dautomall không hợp lệ.");
-
-        String code = null;
-        boolean hasReadDate = false;
-        for (String param:u.getQuery().split("&",-1)) {
-            int eq = param.indexOf('=');
-            if(eq<1) throw new IOException("Link Dautomall không hợp lệ.");
-            String key=param.substring(0,eq), value=param.substring(eq+1);
-            if("sCarProductCode".equals(key) && code==null) {
-                // Literal '+' is part of the listing identifier, not a form-encoded space.
-                if(!value.matches("(?:[A-Za-z0-9+/=_-]|%[0-9A-Fa-f]{2}){8,260}"))
-                    throw new IOException("Mã xe Dautomall không hợp lệ.");
-                code=URLDecoder.decode(value.replace("+","%2B"),"UTF-8");
-                if(!code.matches("[A-Za-z0-9+/=_-]{8,200}"))
-                    throw new IOException("Mã xe Dautomall không hợp lệ.");
-            } else if("sLogReadRegDate".equalsIgnoreCase(key) && !hasReadDate) {
-                hasReadDate=true; // Ignore the tracking value, even if expired, empty or URL-encoded.
-            } else {
-                throw new IOException("Link Dautomall không hợp lệ.");
-            }
+        if(input==null||input.length()>8192)throw new IOException("Link Dautomall không hợp lệ.");
+        // Do not pass the pasted tracking tail to URL or to the network. Some Android
+        // keyboards/clipboard sources insert formatting characters or HTML entities.
+        String pasted=input.replaceAll("[\\p{Z}\\p{Cf}\\p{Cc}]", "")
+                .replaceAll("(?i)&amp;|&#38;|&#x26;", "&").replace('＆','&');
+        // Also accept a tracking delimiter encoded by a share sheet, without decoding
+        // arbitrary reserved characters in the vehicle ID.
+        pasted=pasted.replaceAll("(?i)%26sLogReadRegDate(?:%3D|=)", "&sLogReadRegDate=");
+        Matcher prefix=LISTING_PREFIX.matcher(pasted);
+        if(!prefix.find())throw new IOException("Hãy sao chép link chi tiết xe từ Dautomall (https://).");
+        String query=pasted.substring(prefix.end());
+        int fragment=query.indexOf('#');if(fragment>=0)query=query.substring(0,fragment);
+        String code=null;
+        for(String param:query.split("[&?]",-1)){
+            int eq=param.indexOf('=');if(eq<1)continue;
+            if(!"sCarProductCode".equalsIgnoreCase(param.substring(0,eq)))continue;
+            if(code!=null)throw new IOException("Link có nhiều mã xe. Hãy sao chép lại.");
+            String value=param.substring(eq+1);
+            if(!value.matches("(?:[A-Za-z0-9+/=_-]|%[0-9A-Fa-f]{2}){8,260}"))throw new IOException("Mã xe Dautomall không hợp lệ.");
+            // A literal '+' belongs to the listing identifier, not a form-encoded space.
+            code=URLDecoder.decode(value.replace("+","%2B"),"UTF-8");
+            if(!code.matches("[A-Za-z0-9+/=_-]{8,200}"))throw new IOException("Mã xe Dautomall không hợp lệ.");
         }
-        if(code==null) throw new IOException("Link Dautomall thiếu mã xe.");
-        // All supported URLs fetch the existing desktop listing parser.
+        if(code==null)throw new IOException("Link Dautomall thiếu mã xe.");
+        // Build a trusted URL from the one validated identifier. All other parameters,
+        // including duplicated/expired read timestamps, are deliberately discarded.
         return new URL("https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode="+code.replace("+","%2B"));
     }
 

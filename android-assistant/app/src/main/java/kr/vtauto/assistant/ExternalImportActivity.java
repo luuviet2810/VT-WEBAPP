@@ -26,7 +26,7 @@ import java.util.concurrent.*;
 public final class ExternalImportActivity extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean destroyed;
-    private boolean working, filling, reviewingNeeded;
+    private boolean working, filling, reviewingNeeded, normalizingLink;
     private EditText link, sale, caption;
     private TextView status, detail, counts;
     private Button start, copy, share;
@@ -67,14 +67,35 @@ public final class ExternalImportActivity extends Activity {
             v.setPadding(padding+bars.left,padding+bars.top,padding+bars.right,padding+bars.bottom);return insets;
         });layout.setPadding(padding,padding,padding,padding);
         TextView title=text("Đăng xe từ link",25);title.setTypeface(null,android.graphics.Typeface.BOLD);layout.addView(title);
-        layout.addView(text("Dautomall · Xử lý trên điện thoại, không tải lên server.",13));
+        String version="";try{version=" · v"+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+        layout.addView(text("Dautomall"+version+" · Xử lý trên điện thoại, không tải lên server.",13));
         link=new EditText(this);link.setHint("https://dautomall.com/sub_buycar/…");link.setSingleLine();link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);layout.addView(link);
         layout.addView(button("Dán link",()->{
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-            if(cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null){CharSequence pasted=cm.getPrimaryClip().getItemAt(0).coerceToText(this);if(pasted!=null){String value=pasted.toString();try{value=DautomallImport.validate(value).toString();}catch(Exception ignored){}link.setText(value);link.setSelection(link.length());}}
+            if(cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null){CharSequence pasted=cm.getPrimaryClip().getItemAt(0).coerceToText(this);if(pasted!=null){link.setText(pasted.toString());link.setSelection(link.length());}}
         }));
         start=button("Lấy ảnh và thông tin xe",this::load);layout.addView(start);
-        status=text("Dán đường dẫn xe để bắt đầu.",15);layout.addView(status);
+        status=text("Dán nguyên link xe. Ứng dụng tự bỏ ngày tháng và tham số phụ.",15);layout.addView(status);
+        // Works for both the app's clipboard button and Android's long-press Paste.
+        link.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int count,int after){}
+            public void onTextChanged(CharSequence s,int st,int before,int count){}
+            public void afterTextChanged(Editable e){
+                if(normalizingLink||working)return;
+                String raw=e.toString();
+                // During ordinary typing, wait until there is a tracking suffix to remove.
+                if(!raw.contains("&")&&!raw.contains("＆")&&!raw.contains("#")&&!raw.toLowerCase(Locale.ROOT).contains("%26slogreadregdate"))return;
+                try{
+                    String cleaned=DautomallImport.validate(raw).toString();
+                    if(!cleaned.equals(raw)){
+                        normalizingLink=true;
+                        try{e.replace(0,e.length(),cleaned);link.setSelection(e.length());}
+                        finally{normalizingLink=false;}
+                        status.setText("Đã tự bỏ ngày tháng và tham số phụ. Bấm lấy thông tin xe.");
+                    }
+                }catch(Exception ignored){/* Keep the input intact until a complete valid code is present. */}
+            }
+        });
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setVisibility(View.GONE);layout.addView(progress);
         result=column();result.setVisibility(View.GONE);layout.addView(result);
         detail=text("",15);detail.setTextIsSelectable(true);result.addView(detail);
@@ -102,7 +123,7 @@ public final class ExternalImportActivity extends Activity {
     private void load(){
         if(working)return;
         final String url;
-        try{url=DautomallImport.validate(link.getText().toString()).toString();link.setText(url);}catch(Exception e){status.setText("Link Dautomall không hợp lệ.");return;}
+        try{url=DautomallImport.validate(link.getText().toString()).toString();link.setText(url);}catch(Exception e){status.setText(safe(e.getMessage()));return;}
         working=true;start.setEnabled(false);link.setEnabled(false);result.setVisibility(View.GONE);photos.clear();vehicle=null;guide=null;selection=null;
         progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);status.setText("Đang đọc thông tin xe và album…");
         worker.execute(()->{

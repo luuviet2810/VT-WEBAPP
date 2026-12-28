@@ -6,6 +6,10 @@ import android.content.ClipData;
 import android.content.Context;
 import android.graphics.*;
 import android.net.Uri;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.Button;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -17,6 +21,30 @@ import java.util.*;
 import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class ExternalImportAndroidTest {
+    private <T extends View> T findView(View root,Class<T> type,java.util.function.Predicate<T> condition){
+        if(type.isInstance(root)&&condition.test(type.cast(root)))return type.cast(root);
+        if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;for(int i=0;i<group.getChildCount();i++){
+            T found=findView(group.getChildAt(i),type,condition);if(found!=null)return found;
+        }}return null;
+    }
+    @Test public void fullDautoLinkIsCleanedInActualInput()throws Exception{
+        String full="https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==&sLogReadRegDate=20261228112429";
+        String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==";
+        try(ActivityScenario<ExternalImportActivity> scenario=ActivityScenario.launch(ExternalImportActivity.class)){
+            scenario.onActivity(activity->{
+                View root=activity.getWindow().getDecorView();
+                EditText input=findView(root,EditText.class,v->v.getHint()!=null&&v.getHint().toString().startsWith("https://"));
+                Button paste=findView(root,Button.class,v->"Dán link".contentEquals(v.getText()));
+                assertNotNull(input);assertNotNull(paste);
+                input.setText(full);assertEquals(expected,input.getText().toString());
+                ClipboardManager cm=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("Dauto",full+"&utm_source=copy"));
+                input.setText("");paste.performClick();assertEquals(expected,input.getText().toString());
+                input.setText("");input.requestFocus();input.onTextContextMenuItem(android.R.id.paste);
+                assertEquals(expected,input.getText().toString());
+            });
+        }
+    }
     @Test public void nativeShareAllAndClipboard() throws Exception {
         try(ActivityScenario<ExternalImportActivity> scenario=ActivityScenario.launch(ExternalImportActivity.class)){
             scenario.onActivity(activity->{
