@@ -42,3 +42,19 @@ test('DXEHAN web manifests and bundled branding assets are present', () => {
     assert.ok(fs.statSync(new URL(`../public/branding/${file}`, import.meta.url)).size > 1000, file)
   }
 })
+
+import { DEFAULT_SITE_SETTINGS } from '../src/public/contactConfig.ts'
+import { buildPrimarySiteSettingsPatch, verifyPrimarySocialSave } from '../src/services/primarySiteSettingsPatch.ts'
+
+test('TikTok is opt-in; clearing link also clears handle and stale unrelated updates cannot restore it', () => {
+  assert.equal(DEFAULT_SITE_SETTINGS.tiktokUrl, '')
+  assert.equal(DEFAULT_SITE_SETTINGS.tiktokDisplay, '')
+  const stale = { site_name: 'DXEHAN', logo_url: 'logo.png', tiktok_url: 'https://www.tiktok.com/@old', tiktok_display: '@old' }
+  assert.deepEqual(buildPrimarySiteSettingsPatch({ logoUrl: 'logo.png' }, stale), { logo_url: 'logo.png' })
+  const clear = buildPrimarySiteSettingsPatch({ tiktokUrl: '' }, { ...stale, tiktok_url: '' })
+  assert.deepEqual(clear, { tiktok_url: '', tiktok_display: '' })
+  assert.throws(() => verifyPrimarySocialSave(clear, stale))
+  assert.doesNotThrow(() => verifyPrimarySocialSave(clear, clear))
+  const next = buildPrimarySiteSettingsPatch({ tiktokUrl: 'https://www.tiktok.com/@new', tiktokDisplay: '@new' }, { ...stale, tiktok_url: 'https://www.tiktok.com/@new', tiktok_display: '@new' })
+  assert.deepEqual(next, { tiktok_url: 'https://www.tiktok.com/@new', tiktok_display: '@new' })
+})
