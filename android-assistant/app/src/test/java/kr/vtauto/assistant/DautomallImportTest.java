@@ -8,13 +8,18 @@ public class DautomallImportTest {
     static final String AVANTE="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=95GAF52gRqfsC/Txf8liTA==";
     static final String CASPER="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=x/dmDx0xPmz4NUBMqBV31A==";
     static final String MOBILE="https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G+Zaiw==&sLogReadRegDate=20261227184756";
+    static final String NEW_MOBILE="https://m.dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==&sLogReadRegDate=20261228112429";
+    @Test public void pastedFullLink()throws Exception{
+        String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=YouOaGyteeR/7YXkv3KCoQ==";
+        for(String value:new String[]{NEW_MOBILE,NEW_MOBILE.replace("&","&amp;"),NEW_MOBILE.replace("20261228112429",""),NEW_MOBILE.replace("20261228112429","expired")," "+NEW_MOBILE+"\n\u200B",NEW_MOBILE.replace("/7YX","%2F7YX")})assertEquals(expected,DautomallImport.validate(value).toString());
+    }
     @Test public void mobileLinkCanonicalization()throws Exception{
         String expected="https://dautomall.com/sub_buycar/buycarView.aspx?sCarProductCode=QGV6T/28AeAqFtw7G%2BZaiw==";
         assertEquals(expected,DautomallImport.validate(MOBILE).toString());
         assertEquals(expected,DautomallImport.validate(expected).toString());
         assertEquals(expected,DautomallImport.validate(MOBILE.replace("+","%2B")).toString());
         assertEquals(expected,DautomallImport.validate("https://www.dautomall.com/sub_buycar/buycarView.aspx?sLogReadRegDate=20261227184756&sCarProductCode=QGV6T%2F28AeAqFtw7G%2BZaiw%3D%3D").toString());
-        for(String bad:new String[]{MOBILE+"&sCarProductCode=12345678",MOBILE+"&sLogReadRegDate=20261227184756",MOBILE.replace("m.dautomall.com","m.dautomall.com.evil.com"),MOBILE.replace("G+Z","G%26Z"),MOBILE.replace("20261227184756","invalid")}) {
+        for(String bad:new String[]{MOBILE+"&sCarProductCode=12345678",MOBILE+"&sLogReadRegDate=20261227184756",MOBILE.replace("m.dautomall.com","m.dautomall.com.evil.com"),MOBILE.replace("G+Z","G%26Z")}) {
             try{DautomallImport.validate(bad);fail("Unexpected accepted URL");}catch(java.io.IOException expectedFailure){}
         }
     }

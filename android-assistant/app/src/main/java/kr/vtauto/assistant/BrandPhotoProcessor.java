@@ -30,16 +30,20 @@ final class BrandPhotoProcessor implements AutoCloseable {
             ||n.equals("디오토몰")||n.equals("대전오토몰")||n.equals("대전오토몰주식회사")
             ||n.equals("DAUTOMALL대전오토몰주식회사")||n.equals("DAUTOMALL디오토몰")||n.equals("DAUTOMALLCOM");
     }
+    static boolean fragmentBrand(String s){
+        String n=normalized(s).replace("0","O");
+        return Arrays.asList("D","DA","DAU","DAUT","DAUTO","AUTO","AUTOM","AUTOMA","AUTOMAL","MALL","MAL","ALL","디오","디오토","오토몰","토몰","몰").contains(n);
+    }
     static boolean suspectBrand(String s){
         String n=normalized(s).replace("0","O");
-        return n.contains("AUTOMAL")||n.contains("DAUTO")||n.contains("오토몰")||n.contains("디오토")||n.equals("DA")||n.equals("MALL");
+        return n.contains("AUTOMAL")||n.contains("DAUTO")||n.contains("오토몰")||n.contains("디오토")||n.equals("DA")||n.equals("DAU")||n.equals("MALL")||n.equals("디오")||n.equals("토몰");
     }
     static final class Word {
         final String text;final Rect box;
         Word(String s,Rect r){text=s;box=r;}
     }
     static final class Scan {
-        final ArrayList<Rect> masks=new ArrayList<>(),suspects=new ArrayList<>();
+        final ArrayList<Rect> masks=new ArrayList<>(),suspects=new ArrayList<>(),fragments=new ArrayList<>();
     }
     private static Rect map(Rect r,int x,int y,float sx,float sy){
         return new Rect(x+(int)Math.floor(r.left*sx),y+(int)Math.floor(r.top*sy),x+(int)Math.ceil(r.right*sx),y+(int)Math.ceil(r.bottom*sy));
@@ -83,6 +87,7 @@ final class BrandPhotoProcessor implements AutoCloseable {
                     lines.add(new Word(s,r));
                     if(exactBrand(s)){addMask(scan,r,photo.getWidth(),photo.getHeight());continue;}
                     if(suspectBrand(s))scan.suspects.add(r);
+                    if(fragmentBrand(s))scan.fragments.add(r);
                     // Match just the brand substring if an OCR line also includes unrelated text.
                     List<Text.Element> es=line.getElements();
                     for(int i=0;i<es.size();i++){
@@ -91,6 +96,7 @@ final class BrandPhotoProcessor implements AutoCloseable {
                             Rect eb=es.get(j).getBoundingBox();if(eb==null)break;
                             if(box==null)box=new Rect(eb);else box.union(eb);
                             joined.append(normalized(es.get(j).getText()));
+                            if(fragmentBrand(joined.toString()))scan.fragments.add(map(box,left,top,sx,sy));
                             if(exactBrand(joined.toString()))addMask(scan,map(box,left,top,sx,sy),photo.getWidth(),photo.getHeight());
                         }
                     }
@@ -129,30 +135,39 @@ final class BrandPhotoProcessor implements AutoCloseable {
                 detect(image,0,0,Math.max(1,(int)(w*.65)),upper,1700,scan);
                 detect(image,Math.min(w-1,(int)(w*.35)),0,w,upper,1700,scan);
             }
-            if(scan.masks.isEmpty())return new Result(original,(index<4||!scan.suspects.isEmpty())?Kind.REVIEW:Kind.UNCHANGED,"Không xác định được vùng chữ thương hiệu");
             WallInpaint.Pixels source=pixels(image);
             ArrayList<Rect> safe=new ArrayList<>();
             for(Rect r:scan.masks)if(WallInpaint.safe(source,w,h,r.left,r.top,r.right,r.bottom))safe.add(r);
-            if(safe.isEmpty())return new Result(original,Kind.REVIEW,"Có chữ nhưng nền không đủ an toàn; giữ ảnh gốc");
+            // The wall-specific pass uses all repeated lettering, including fragments missed by OCR.
+            // Run it before the rectangular OCR edits so intact letters can establish their row.
+            boolean exterior=WallLetterCleanup.looksLikeWall(source,w,h);
+            if(exterior){
+                Scan fragments=new Scan();for(Rect r:scan.fragments)addMask(fragments,r,w,h);
+                for(Rect r:fragments.masks)if(!covered(r,safe)&&WallInpaint.safe(source,w,h,r.left,r.top,r.right,r.bottom))safe.add(r);
+            }
+            if(safe.isEmpty()&&!exterior)return new Result(original,scan.masks.isEmpty()&&scan.suspects.isEmpty()?Kind.UNCHANGED:Kind.REVIEW,"Không xác định được vùng chữ thương hiệu an toàn");
             edited=image.copy(Bitmap.Config.ARGB_8888,true);
             WallInpaint.Pixels dest=pixels(edited);
+            int wallPixels=exterior?WallLetterCleanup.clean(dest,w,h):0;
             for(Rect r:safe)WallInpaint.fillFrom(source,dest,r.left,r.top,r.right,r.bottom);
-            boolean refused=false;
-            for(Rect r:scan.masks)if(!covered(r,safe))refused=true;
-            for(Rect r:scan.suspects)if(!covered(r,safe))refused=true;
-            // OCR again on the changed wall, and remove remaining confirmed brand regions.
-            Scan second=new Scan();
-            detect(edited,0,0,w,upper,2200,second);
-            ArrayList<Rect> secondSafe=new ArrayList<>();
-            for(Rect r:second.masks)if(WallInpaint.safe(source,w,h,r.left,r.top,r.right,r.bottom)){
-                WallInpaint.fillFrom(source,dest,r.left,r.top,r.right,r.bottom);secondSafe.add(r);
+            if(safe.isEmpty()&&wallPixels==0)return new Result(original,(index<4||!scan.suspects.isEmpty()||!scan.masks.isEmpty())?Kind.REVIEW:Kind.UNCHANGED,"Không xác định được vùng chữ thương hiệu an toàn");
+            // Confirm any remaining brand via OCR; do not paint uncertain vehicle edges.
+            Scan second=new Scan();detect(edited,0,0,w,upper,2200,second);
+            ArrayList<Rect> secondSafe=new ArrayList<>();boolean refused=false;
+            for(Rect r:second.masks)if(WallInpaint.safe(dest,w,h,r.left,r.top,r.right,r.bottom)){
+                WallInpaint.fill(dest,r.left,r.top,r.right,r.bottom);secondSafe.add(r);
             }else refused=true;
             for(Rect r:second.suspects)if(!covered(r,secondSafe))refused=true;
+            if(exterior)for(Rect r:second.fragments)if(!covered(r,secondSafe))refused=true;
+            // OCR may not recognize one cut-off glyph, or text touching the silhouette.
+            // Flag the exterior when a previously identified logo was not a safe rectangle.
+            for(Rect r:scan.masks)if(!covered(r,safe))refused=true;
+            for(Rect r:scan.suspects)if(!covered(r,safe))refused=true;
             try(FileOutputStream out=new FileOutputStream(output)){
                 if(!edited.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("Không lưu được ảnh");
             }
             if(output.length()>DautomallImport.MAX_PHOTO||output.length()==0){output.delete();return new Result(original,Kind.REVIEW,"Ảnh chỉnh sửa vượt dung lượng; giữ nguyên");}
-            return new Result(output,refused?Kind.REVIEW:Kind.EDITED,refused?"Đã xóa vùng chữ nhận diện được; còn vùng cần kiểm tra":"Đã xử lý chữ Dautomall");
+            return new Result(output,refused?Kind.REVIEW:Kind.EDITED,refused?"Đã xử lý chữ nền và vùng sát mép; kiểm tra lại vùng gần xe":"Đã xử lý chữ Dautomall trên nền");
         }catch(InterruptedException ex){throw ex;}
         catch(Exception|OutOfMemoryError ex){output.delete();return new Result(original,Kind.REVIEW,"OCR hoặc xử lý ảnh chưa hoàn tất; giữ nguyên");}
         finally{if(edited!=null)edited.recycle();if(image!=null)image.recycle();}

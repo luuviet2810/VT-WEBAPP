@@ -15,7 +15,10 @@ final class DautomallImport {
     static final long MAX_PAGE = 8L * 1024 * 1024, MAX_PHOTO = 20L * 1024 * 1024, MAX_TOTAL = 250L * 1024 * 1024;
     private static final Pattern IMAGE = Pattern.compile("https://image\\.dautomall\\.com/image_product/(A[0-9]+)/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)", Pattern.CASE_INSENSITIVE);
     static URL validate(String input) throws Exception {
-        URL u = new URL(input.trim());
+        // Messenger/browser copies may include escaped ampersands, zero-width characters or line breaks.
+        String pasted=input.trim().replace("&amp;","&").replace("&#38;","&")
+                .replaceAll("[\\u200B\\u200C\\u200D\\uFEFF\\r\\n]", "").trim();
+        URL u = new URL(pasted);
         String host = u.getHost().toLowerCase(Locale.ROOT);
         if (!"https".equals(u.getProtocol()) ||
                 !Arrays.asList("dautomall.com", "m.dautomall.com", "www.dautomall.com").contains(host) ||
@@ -37,8 +40,8 @@ final class DautomallImport {
                 code=URLDecoder.decode(value.replace("+","%2B"),"UTF-8");
                 if(!code.matches("[A-Za-z0-9+/=_-]{8,200}"))
                     throw new IOException("Mã xe Dautomall không hợp lệ.");
-            } else if("sLogReadRegDate".equals(key) && !hasReadDate && value.matches("[0-9]{14}")) {
-                hasReadDate=true; // View timestamp is not needed to locate the listing.
+            } else if("sLogReadRegDate".equalsIgnoreCase(key) && !hasReadDate) {
+                hasReadDate=true; // Ignore the tracking value, even if expired, empty or URL-encoded.
             } else {
                 throw new IOException("Link Dautomall không hợp lệ.");
             }

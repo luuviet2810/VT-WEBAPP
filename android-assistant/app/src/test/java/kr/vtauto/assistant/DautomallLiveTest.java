@@ -19,7 +19,7 @@ public class DautomallLiveTest {
     }
     @Test public void fetchUserMobileListing()throws Exception {
         Assume.assumeTrue("true".equals(System.getenv("DAUTOMALL_LIVE")));
-        DautomallImport.Vehicle v=DautomallImport.fetch(DautomallImportTest.MOBILE);
+        DautomallImport.Vehicle v=DautomallImport.fetch(DautomallImportTest.NEW_MOBILE);
         assertFalse(v.title.isEmpty());assertTrue(v.km>=0);assertTrue(v.sourcePrice>0);
         assertFalse(v.images.isEmpty());
         long total=0;

@@ -36,6 +36,7 @@ public final class ExternalImportActivity extends Activity {
     private DautomallImport.Vehicle vehicle;
     private final ArrayList<Photo> photos=new ArrayList<>();
     private File guide;
+    private PostPhotoSelection selection;
     private static final int NAVY=Color.rgb(19,35,59);
     private static final class Photo {
         File original, current;
@@ -70,7 +71,7 @@ public final class ExternalImportActivity extends Activity {
         link=new EditText(this);link.setHint("https://dautomall.com/sub_buycar/…");link.setSingleLine();link.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);layout.addView(link);
         layout.addView(button("Dán link",()->{
             ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-            if(cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null){CharSequence pasted=cm.getPrimaryClip().getItemAt(0).coerceToText(this);if(pasted!=null)link.setText(pasted.toString());}
+            if(cm.hasPrimaryClip()&&cm.getPrimaryClip()!=null){CharSequence pasted=cm.getPrimaryClip().getItemAt(0).coerceToText(this);if(pasted!=null){String value=pasted.toString();try{value=DautomallImport.validate(value).toString();}catch(Exception ignored){}link.setText(value);link.setSelection(link.length());}}
         }));
         start=button("Lấy ảnh và thông tin xe",this::load);layout.addView(start);
         status=text("Dán đường dẫn xe để bắt đầu.",15);layout.addView(status);
@@ -79,7 +80,7 @@ public final class ExternalImportActivity extends Activity {
         detail=text("",15);detail.setTextIsSelectable(true);result.addView(detail);
         counts=text("",14);result.addView(counts);
         result.addView(text("Giá bán (won)",15));sale=new EditText(this);sale.setInputType(InputType.TYPE_CLASS_NUMBER);sale.setHint("Nhập giá bán — không tự lấy giá nguồn");sale.setSingleLine(true);result.addView(sale);
-        result.addView(text("Album ảnh · chạm để xem ảnh gốc và ảnh hiện tại",15));
+        result.addView(text("Album ảnh · xem, bỏ hoặc khôi phục ảnh trước khi đăng",15));
         previews=column();result.addView(previews);
         review=new CheckBox(this);review.setText("Tôi đã kiểm tra các ảnh được đánh dấu cần xem lại");review.setVisibility(View.GONE);result.addView(review);
         result.addView(text("Nội dung bài đăng",15));
@@ -100,9 +101,9 @@ public final class ExternalImportActivity extends Activity {
     private long salePrice(){try{long n=Long.parseLong(sale.getText().toString());return n>0&&n<=10_000_000_000L?n:0;}catch(Exception e){return 0;}}
     private void load(){
         if(working)return;
-        final String url=link.getText().toString();
-        try{DautomallImport.validate(url);}catch(Exception e){status.setText("Link Dautomall không hợp lệ.");return;}
-        working=true;start.setEnabled(false);link.setEnabled(false);result.setVisibility(View.GONE);photos.clear();vehicle=null;guide=null;
+        final String url;
+        try{url=DautomallImport.validate(link.getText().toString()).toString();link.setText(url);}catch(Exception e){status.setText("Link Dautomall không hợp lệ.");return;}
+        working=true;start.setEnabled(false);link.setEnabled(false);result.setVisibility(View.GONE);photos.clear();vehicle=null;guide=null;selection=null;
         progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);status.setText("Đang đọc thông tin xe và album…");
         worker.execute(()->{
             File job=null;
@@ -168,22 +169,27 @@ public final class ExternalImportActivity extends Activity {
     }
     private void showResult(){
         filling=true;sale.setText("");caption.setText(vehicle.caption(0));filling=false;
-        detail.setText(vehicle.details());review.setChecked(false);renderAlbum();
-        share.setText("Chia sẻ "+(photos.size()+1)+" ảnh");result.setVisibility(View.VISIBLE);
+        detail.setText(vehicle.details());review.setChecked(false);selection=new PostPhotoSelection(photos.size());renderAlbum();
+        result.setVisibility(View.VISIBLE);
         status.setText("Đã tải đủ "+photos.size()+" ảnh xe + 1 ảnh hướng dẫn. Nhập giá bán, kiểm tra ảnh và chia sẻ.");
     }
     private void renderAlbum(){
         previews.removeAllViews();int edited=0,reviewCount=0;
-        for(Photo p:photos){if(!p.current.equals(p.original))edited++;if(p.kind==BrandPhotoProcessor.Kind.REVIEW)reviewCount++;}
+        int selected=selection.count();
+        for(int i=0;i<photos.size();i++){if(!selection.includes(i))continue;Photo p=photos.get(i);if(!p.current.equals(p.original))edited++;if(needsReview(p))reviewCount++;}
         reviewingNeeded=reviewCount>0;review.setVisibility(reviewingNeeded?View.VISIBLE:View.GONE);
-        counts.setText("Đã tải: "+photos.size()+"   ·   Đã chỉnh: "+edited+"\nGiữ nguyên: "+(photos.size()-edited)+"   ·   Cần xem: "+reviewCount+"\nẢnh hướng dẫn: 1 (cuối album)");
+        counts.setText("Đã tải: "+photos.size()+"   ·   Chọn đăng: "+selected+"   ·   Bỏ: "+(photos.size()-selected)+"\nĐã chỉnh: "+edited+"   ·   Giữ nguyên: "+(selected-edited)+"   ·   Cần xem: "+reviewCount+"\nẢnh hướng dẫn: 1 (cuối album)");
+        share.setText("Chia sẻ "+(selected+1)+" ảnh");share.setEnabled(selected>0);
         for(int i=0;i<photos.size();i+=2){
             LinearLayout row=new LinearLayout(this);
             for(int j=i;j<Math.min(i+2,photos.size());j++){
                 final int n=j;Photo p=photos.get(j);LinearLayout card=column();card.setPadding(dp(3),dp(4),dp(3),dp(4));
                 ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageBitmap(thumb(p.current,320));image.setContentDescription("Ảnh xe "+(j+1));card.addView(image,new LinearLayout.LayoutParams(-1,dp(105)));
-                String flag=p.kind==BrandPhotoProcessor.Kind.REVIEW?"Cần xem":p.current.equals(p.original)?"Giữ nguyên":"Đã chỉnh";
-                TextView label=text((j+1)+". "+flag,12);if(p.kind==BrandPhotoProcessor.Kind.REVIEW)label.setTextColor(Color.rgb(166,95,0));card.addView(label);
+                String flag=needsReview(p)?"Cần xem":p.current.equals(p.original)?"Giữ nguyên":"Đã chỉnh";
+                TextView label=text((j+1)+". "+flag,12);if(needsReview(p))label.setTextColor(Color.rgb(166,95,0));card.addView(label);
+                boolean included=selection.includes(n);
+                image.setAlpha(included?1f:.38f);if(!included){label.setText((j+1)+". Đã bỏ khỏi bài");label.setTextColor(Color.GRAY);}
+                Button exclude=button(included?"Bỏ ảnh":"Khôi phục",()->togglePhoto(n));exclude.setTextSize(12);card.addView(exclude);
                 card.setOnClickListener(v->preview(n));row.addView(card,new LinearLayout.LayoutParams(0,-2,1));
             }
             if(i+1==photos.size())row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
@@ -196,6 +202,8 @@ public final class ExternalImportActivity extends Activity {
         if(f==null)return null;BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getAbsolutePath(),opt);
         int sample=1;while(Math.max(opt.outWidth,opt.outHeight)/sample>size)sample*=2;opt.inJustDecodeBounds=false;opt.inSampleSize=sample;return BitmapFactory.decodeFile(f.getAbsolutePath(),opt);
     }
+    private boolean needsReview(Photo p){return p.kind==BrandPhotoProcessor.Kind.REVIEW||(!p.edited.equals(p.original)&&p.current.equals(p.original));}
+    private void togglePhoto(int n){selection.toggle(n);review.setChecked(false);renderAlbum();}
     private void preview(int n){
         Photo p=photos.get(n);LinearLayout body=column();ScrollView scroll=new ScrollView(this);
         body.addView(text(p.reason,13));
@@ -204,12 +212,13 @@ public final class ExternalImportActivity extends Activity {
             ImageView view=new ImageView(this);view.setImageBitmap(thumb(f,1000));view.setAdjustViewBounds(true);body.addView(view,new LinearLayout.LayoutParams(-1,dp(240)));
         }
         scroll.addView(body);
-        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Ảnh "+(n+1)).setView(scroll).setNegativeButton("Đóng",null);
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Ảnh "+(n+1)).setView(scroll).setNegativeButton("Đóng",null).setNeutralButton(selection.includes(n)?"Bỏ ảnh":"Khôi phục",(d,w)->togglePhoto(n));
         if(!p.edited.equals(p.original))dialog.setPositiveButton(p.current.equals(p.original)?"Dùng ảnh đã chỉnh":"Dùng ảnh gốc",(d,w)->{p.current=p.current.equals(p.original)?p.edited:p.original;review.setChecked(false);renderAlbum();});
         dialog.show();
     }
     private boolean validateReady(boolean checkReview){
-        if(working||vehicle==null||photos.size()!=vehicle.images.size()||guide==null){status.setText("Chưa chuẩn bị đủ album.");return false;}
+        if(working||vehicle==null||photos.size()!=vehicle.images.size()||guide==null||selection==null){status.setText("Chưa chuẩn bị đủ album.");return false;}
+        if(checkReview&&selection.count()==0){status.setText("Chọn ít nhất 1 ảnh xe để đăng.");return false;}
         if(salePrice()==0){sale.setError("Nhập giá bán");sale.requestFocus();status.setText("Cần nhập giá bán trước.");return false;}
         String c=caption.getText().toString();
         if(c.trim().isEmpty()||!c.contains("💰 Giá xe: "+DautomallImport.number(salePrice())+" ₩")||c.contains("[Nhập giá bán]")||c.toLowerCase(Locale.ROOT).contains("dautomall.com")||c.contains("Giá nguồn")){
@@ -227,8 +236,8 @@ public final class ExternalImportActivity extends Activity {
         if(!validateReady(true))return;
         try{
             ArrayList<Uri> uris=new ArrayList<>();
-            for(Photo p:photos)uris.add(FileProvider.getUriForFile(this,getPackageName()+".share",p.current));
-            uris.add(FileProvider.getUriForFile(this,getPackageName()+".share",guide));
+            ArrayList<File> current=new ArrayList<>();for(Photo p:photos)current.add(p.current);
+            for(File file:selection.withGuide(current,guide))uris.add(FileProvider.getUriForFile(this,getPackageName()+".share",file));
             copyText();
             Intent send=shareIntent(uris);
             startActivity(Intent.createChooser(send,"Chọn Facebook"));
