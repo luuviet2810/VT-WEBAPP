@@ -3,7 +3,7 @@
 import { VTLogo } from './VTLogo'
 import { LogOut, X, Bell, Globe2 } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../store/useAuthStore'
 import { useViewModeStore } from '../store/viewModeStore'
 import { useVehicleRequestBadgeStore } from '../store/useVehicleRequestBadgeStore'
@@ -15,6 +15,7 @@ import { UserRole } from '../rbac/roles'
 interface SidebarProps {
   isOpen: boolean
   onClose: () => void
+  swipeProgress?: number | null
 }
 
 // Get effective role for rendering (view mode or actual role)
@@ -30,7 +31,13 @@ function useEffectiveRole(): UserRole {
   return actualRole
 }
 
-export default function Sidebar({ isOpen, onClose }: SidebarProps) {
+export default function Sidebar({ isOpen, onClose, swipeProgress = null }: SidebarProps) {
+  const drawerRef = useRef<HTMLDivElement>(null)
+  const dragging = swipeProgress !== null
+  const fraction = swipeProgress ?? (isOpen ? 1 : 0)
+  useEffect(() => {
+    if (drawerRef.current) drawerRef.current.inert = !isOpen
+  }, [isOpen])
   const currentUser = useAuthStore((s) => s.currentUser)
   const refreshBadge = useVehicleRequestBadgeStore((s) => s.refreshBadge)
   const resetBadge = useVehicleRequestBadgeStore((s) => s.resetBadge)
@@ -45,20 +52,23 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
   return (
     <>
-      {/* Mobile Drawer Overlay */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-slate-900/60 md:hidden animate-fade-in"
-          onClick={onClose}
-        />
-      )}
+      {/* Mobile Drawer Overlay — opacity tracks the finger during a swipe. */}
+      <div
+        data-sidebar-overlay
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-slate-900/60 md:hidden touch-pan-y ${dragging ? '' : 'transition-opacity duration-300 motion-reduce:transition-none'} ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}
+        style={{ opacity: fraction }}
+        onClick={onClose}
+      />
 
       {/* Mobile Drawer */}
       <div
-        className={`
-          fixed left-0 top-0 z-50 flex h-full w-[280px] flex-col bg-white shadow-2xl transition-transform duration-300 ease-out md:hidden
-          ${isOpen ? 'translate-x-0' : '-translate-x-full'}
-        `}
+        id="mobile-admin-sidebar"
+        ref={drawerRef}
+        data-mobile-sidebar
+        aria-hidden={!isOpen}
+        className={`fixed left-0 top-0 z-50 flex h-full w-[280px] max-w-[85vw] flex-col bg-white md:hidden touch-pan-y ${dragging ? '' : 'transition-transform duration-300 ease-out motion-reduce:transition-none'} ${fraction > 0 ? 'shadow-2xl' : ''}`}
+        style={{ transform: `translate3d(${(fraction - 1) * 100}%, 0, 0)` }}
       >
         <DrawerContent onClose={onClose} />
       </div>
