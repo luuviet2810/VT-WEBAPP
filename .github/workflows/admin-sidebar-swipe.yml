@@ -1,0 +1,31 @@
+name: Admin sidebar swipe (isolated)
+on:
+  push:
+    branches: ['feature/admin-sidebar-swipe']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      VITE_APP_MODE: admin
+      VITE_API_URL: https://example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Test touch gestures against mocked API
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/vt-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node tests/sidebar-swipe-smoke.mjs

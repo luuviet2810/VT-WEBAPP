@@ -41,7 +41,8 @@ function LegacyWebsiteBuilderSiteRedirect() {
 }
 
 import { useViewModeStore } from './store/viewModeStore'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
+import { useSidebarSwipe } from './hooks/useSidebarSwipe'
 import { UserRole } from './rbac/roles'
 
 function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -50,15 +51,17 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
 
 function MainLayout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const layoutRef = useRef<HTMLDivElement>(null)
+  const sidebarProgress = useSidebarSwipe(layoutRef, sidebarOpen, setSidebarOpen)
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#f5f8fc]">
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+    <div ref={layoutRef} className="flex h-screen w-screen overflow-hidden bg-[#f5f8fc]">
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} swipeProgress={sidebarProgress} />
 
-      <main className="flex-1 overflow-y-auto overflow-x-hidden">
+      <main data-sidebar-main className="flex-1 overflow-y-auto overflow-x-hidden max-md:[touch-action:pan-y_pinch-zoom]">
         <div className="px-4 py-4 pb-24 md:px-6 md:py-6">
           <div className="mb-4 flex items-center justify-between md:hidden">
-            <button onClick={() => setSidebarOpen(true)} className="btn-icon" aria-label="Mở menu">
+            <button onClick={() => setSidebarOpen(true)} className="btn-icon" aria-label="Mở menu" aria-expanded={sidebarOpen} aria-controls="mobile-admin-sidebar">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
             </button>
           </div>
