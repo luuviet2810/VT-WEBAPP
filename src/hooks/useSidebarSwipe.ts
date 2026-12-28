@@ -57,7 +57,7 @@ export function useSidebarSwipe(root: RefObject<HTMLDivElement>, isOpen: boolean
         if (distance < -DIRECTION_SLOP) { cancel(); return }
         if (distance < DIRECTION_SLOP || distance < Math.abs(dy) * 1.5) return
         // Browser/OS has already claimed this touch (e.g. system Back).
-        if (!event.cancelable && Math.abs(dy) > DIRECTION_SLOP) { cancel(); return }
+        if (!event.cancelable) { cancel(); return }
         gesture.active = true
       }
       if (event.cancelable) event.preventDefault()

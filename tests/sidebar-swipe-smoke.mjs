@@ -49,9 +49,10 @@ async function swipe(cdp,x,y,toX,toY) {
   await endTouch(cdp)
 }
 try {
-  for (const device of [devices['Galaxy S25 Ultra'], devices['iPhone 13 Pro']]) {
+  for (const device of [{ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 }, devices['iPhone 13 Pro']]) {
     const {context,page} = await setup(device)
     const cdp = await context.newCDPSession(page)
+    assert.equal(await page.evaluate(() => innerWidth < 768), true, 'Expected a mobile viewport')
     await waitOpen(page,false)
     await page.waitForTimeout(250)
     console.log('Touch target', await page.evaluate(() => ({width:innerWidth, target:document.elementFromPoint(12,220)?.outerHTML.slice(0,160), action:getComputedStyle(document.querySelector('[data-sidebar-main]')).touchAction})))
