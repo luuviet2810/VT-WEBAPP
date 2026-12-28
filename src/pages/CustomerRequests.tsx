@@ -392,7 +392,7 @@ export default function CustomerRequests() {
             className="input"
           >
             <option value="">Tất cả nguồn website</option>
-            <option value="vt_auto">VT AUTO (Chính)</option>
+            <option value="vt_auto">DXEHAN (Chính)</option>
             {sites.map((s) => (
               <option key={String(s.id)} value={String(s.id)}>
                 {s.name}
@@ -461,7 +461,7 @@ export default function CustomerRequests() {
                           item.siteId ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {item.siteName || 'VT AUTO'}
+                        {item.siteId ? (item.siteName || 'Đối tác') : 'DXEHAN'}
                       </span>
                     </div>
                     <div className="mt-0.5 text-xs text-slate-400">
@@ -545,7 +545,7 @@ export default function CustomerRequests() {
                             : 'bg-slate-100 text-slate-700'
                         }`}
                       >
-                        {item.siteName || 'VT AUTO'}
+                        {item.siteId ? (item.siteName || 'Đối tác') : 'DXEHAN'}
                       </span>
                     </td>
                     <td className="px-4 py-3.5 font-semibold text-slate-800 whitespace-nowrap">

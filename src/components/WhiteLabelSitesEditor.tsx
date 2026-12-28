@@ -756,9 +756,9 @@ export function SiteTelegramSettingsSection({
               onChange={(e) => setCopyPrimary(e.target.checked)}
             />
             <span>
-              <span className="font-medium text-slate-900">Gửi thêm bản sao về Telegram chính VT AUTO</span>
+              <span className="font-medium text-slate-900">Gửi thêm bản sao về Telegram chính DXEHAN</span>
               <span className="block text-xs text-slate-500">
-                Mặc định tắt — chỉ bật nếu Admin VT AUTO muốn theo dõi song song các yêu cầu từ website này.
+                Mặc định tắt — chỉ bật nếu Admin DXEHAN muốn theo dõi song song các yêu cầu từ website này.
               </span>
             </span>
           </label>
@@ -2193,7 +2193,7 @@ export function WebsiteManagersSection({ siteId }: { siteId: string }) {
             Người quản lý website
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
-            Mời đối tác tự quản lý thương hiệu và thông tin liên hệ cho website này. Đối tác không thể xem kho xe, giá nhập hay dữ liệu khách hàng VT AUTO.
+            Mời đối tác tự quản lý thương hiệu và thông tin liên hệ cho website này. Đối tác không thể xem kho xe, giá nhập hay dữ liệu khách hàng DXEHAN.
           </p>
         </div>
       </div>

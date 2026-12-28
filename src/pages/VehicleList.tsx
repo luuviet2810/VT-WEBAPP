@@ -821,7 +821,7 @@ function CheckSheetPreview({ sheet, mode, employees, vehicleId }: { sheet: Check
       const blob = await new Promise<Blob>((resolve) => outCanvas.toBlob((b) => resolve(b!), 'image/jpeg', 0.9))
       const plate = vehicle?.plate || 'unknown'
       const date = sheet.checkDate || new Date().toISOString().slice(0, 10)
-      const filename = `VTAUTO_CheckSheet_${mode === 'in' ? 'Input' : 'Output'}_${plate}_${date}.jpg`
+      const filename = `DXEHAN_CheckSheet_${mode === 'in' ? 'Input' : 'Output'}_${plate}_${date}.jpg`
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -934,7 +934,7 @@ function CheckSheetPreview({ sheet, mode, employees, vehicleId }: { sheet: Check
         {/* ===== HEADER ===== */}
         <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #1e293b', paddingBottom: 8, marginBottom: 12 }}>
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', color: '#2563eb' }}>VTAUTO</div>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', color: '#2563eb' }}>DXEHAN</div>
             <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 1 }}>Xe cũ tại Hàn Quốc</div>
           </div>
           <div style={{ fontSize: 10, color: '#94a3b8', textAlign: 'right', paddingTop: 2 }}>Kiểm tra kỹ – Bán xe chất lượng</div>
@@ -1072,7 +1072,7 @@ function CheckSheetPreview({ sheet, mode, employees, vehicleId }: { sheet: Check
 
         {/* ===== FOOTER ===== */}
         <div style={{ marginTop: mode === 'out' ? 'auto' : 16, paddingTop: 8, borderTop: '1px solid #e2e8f0', textAlign: 'center', fontSize: 9, color: '#94a3b8' }}>
-          VTAUTO — Xe cũ tại Hàn Quốc
+          DXEHAN — Xe cũ tại Hàn Quốc
         </div>
       </div>
     </div>

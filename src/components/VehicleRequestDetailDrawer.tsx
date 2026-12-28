@@ -383,7 +383,7 @@ export default function VehicleRequestDetailDrawer({
                     item.siteId ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {item.siteName || 'VT AUTO'}
+                  {item.siteId ? (item.siteName || 'Đối tác') : 'DXEHAN'}
                 </span>
               )}
               {item && (

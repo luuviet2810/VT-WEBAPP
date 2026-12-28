@@ -18,7 +18,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 }
 
 // Brand name
-export const BRAND_NAME = 'VT AUTO'
+export const BRAND_NAME = 'DXEHAN'
 
 // Check if role A has equal or higher permission than role B
 export function hasRoleLevel(userRole: UserRole, requiredRole: UserRole): boolean {

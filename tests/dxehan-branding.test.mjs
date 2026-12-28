@@ -31,3 +31,14 @@ test('Facebook caption follows the configured brand or falls back to DXEHAN', ()
   assert.match(post, /📍 T-AUTO/)
   assert.doesNotMatch(post, /📍 DXEHAN/)
 })
+
+import fs from 'node:fs'
+
+test('DXEHAN web manifests and bundled branding assets are present', () => {
+  for (const file of ['manifest.json', 'manifest.webmanifest']) {
+    assert.equal(JSON.parse(fs.readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8')).short_name, 'DXEHAN')
+  }
+  for (const file of ['dxehan-logo.png', 'dxehan-icon.png', 'dxehan-og.png', ...[2, 3, 4, 5].map(n => `dxehan-banner-${n}.webp`)]) {
+    assert.ok(fs.statSync(new URL(`../public/branding/${file}`, import.meta.url)).size > 1000, file)
+  }
+})

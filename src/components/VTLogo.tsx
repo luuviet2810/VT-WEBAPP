@@ -34,8 +34,8 @@ const ALIGN_CLASSES: Record<VTLogoAlign, string> = {
 }
 
 /**
- * VTLogo — Component hiển thị logo chính thức VT AUTO
- * - Giữ nguyên tỷ lệ chuẩn của logo (~3.4:1), không bị méo (object-contain)
+ * VTLogo — Component hiển thị logo chính thức DXEHAN
+ * - Giữ nguyên tỷ lệ chuẩn của logo (~6:1), không bị méo (object-contain)
  * - Nền trong suốt tự nhiên, không khung viền thừa
  * - Hỗ trợ các kích thước chuẩn và xử lý hiển thị trên nền tối qua variant="dark"
  */
@@ -45,7 +45,7 @@ export const VTLogo: React.FC<VTLogoProps> = ({
   align = 'center',
   priority = false,
   className = '',
-  alt = 'VT AUTO',
+  alt = 'DXEHAN',
   draggable = false,
   ...rest
 }) => {

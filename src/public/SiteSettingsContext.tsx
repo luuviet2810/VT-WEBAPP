@@ -134,12 +134,17 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
             'Chuyên mua bán ô tô cũ tại Hàn Quốc. Đa dạng dòng xe, giá cả minh bạch, tư vấn tận tâm.',
           )
           const resolvedLogo = webUrl(row.logo_url ?? row.logoUrl) || legacyLogo
-          const resolvedSocialImage = webUrl(row.social_image_url ?? row.socialImageUrl) || webUrl(row.logo_url ?? row.logoUrl)
-          const resolvedFavicon = webUrl(row.favicon_url ?? row.faviconUrl) || webUrl(row.logo_url ?? row.logoUrl)
+          const resolvedSocialImage = webUrl(row.social_image_url ?? row.socialImageUrl) || '/branding/dxehan-og.png'
+          const resolvedFavicon = webUrl(row.favicon_url ?? row.faviconUrl) || '/branding/dxehan-icon.png'
           const primarySiteCode = normalizeSiteCode(text(row.site_code), true)
           const primaryAutoUpdate = row.auto_update_ui === true || row.autoUpdateUi === true
           const primaryUiVersion = resolveSiteUiVersion(row.ui_version ?? row.uiVersion, primarySiteCode, true, primaryAutoUpdate)
           document.title = resolvedTitle
+          document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]').forEach(link => {
+            link.href = resolvedFavicon
+            link.type = 'image/png'
+            link.removeAttribute('sizes')
+          })
           setBranding({
             name: siteName,
             tagline: SITE_CONFIG.tagline,

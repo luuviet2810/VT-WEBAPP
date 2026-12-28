@@ -380,7 +380,7 @@ export default function PartnerDomainLogin({ branding }: Props) {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">OTP đặt lại mật khẩu (do VT AUTO cấp)</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">OTP đặt lại mật khẩu (do DXEHAN cấp)</label>
                 <input
                   type="text"
                   required
