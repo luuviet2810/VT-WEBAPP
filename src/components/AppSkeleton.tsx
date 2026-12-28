@@ -48,8 +48,8 @@ export default function AppSkeleton({ message = 'Đang tải dữ liệu...' }: 
             <Server size={17} className="shrink-0 text-amber-600 animate-pulse" />
             <span>
               {elapsed >= 25
-                ? 'Máy chủ VT AUTO đang xử lý phản hồi chậm hơn bình thường. Vui lòng đợi trong giây lát...'
-                : 'Đang kết nối máy chủ VT AUTO. Vui lòng đợi trong giây lát...'}
+                ? 'Máy chủ DXEHAN đang xử lý phản hồi chậm hơn bình thường. Vui lòng đợi trong giây lát...'
+                : 'Đang kết nối máy chủ DXEHAN. Vui lòng đợi trong giây lát...'}
             </span>
           </div>
           {elapsed >= 30 && (

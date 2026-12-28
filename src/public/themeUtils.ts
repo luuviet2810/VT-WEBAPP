@@ -33,7 +33,7 @@ export const BRAND_PALETTES: readonly BrandPaletteDefinition[] = [
   {
     id: 'classic-navy',
     label: 'Classic Navy',
-    subtitle: 'Chuẩn mực VT AUTO — tin cậy, chuyên nghiệp',
+    subtitle: 'Chuẩn mực DXEHAN — tin cậy, chuyên nghiệp',
     primary: '#13233B',
     accent: '#365674',
     softSurface: '#DCE7EF',
@@ -194,7 +194,7 @@ export const THEME_PRESETS: Record<
   }
 > = {
   default: {
-    label: 'Classic Navy (VT AUTO)',
+    label: 'Classic Navy (DXEHAN)',
     subtitle: 'Navy #13233B & Trắng — thanh lịch, chuẩn mực',
     primary: '#13233B',
     secondary: '#13233B',

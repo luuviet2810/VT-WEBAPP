@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 
-const srcLogo = 'src/assets/logo-vtauto.png';
+const srcLogo = 'public/branding/dxehan-icon.png';
 const publicDir = 'public';
 
 if (!fs.existsSync(publicDir)) {
@@ -96,9 +96,9 @@ async function generate() {
 
   // 9. Synchronize manifests with theme color and description
   const manifestContent = {
-    name: 'VT AUTO — Quản lý bãi xe',
-    short_name: 'VT AUTO',
-    description: 'Hệ thống quản lý gara xe và mua bán xe ô tô chuyên nghiệp VT AUTO',
+    name: 'DXEHAN — Quản lý bãi xe',
+    short_name: 'DXEHAN',
+    description: 'Hệ thống quản lý gara xe và mua bán xe ô tô chuyên nghiệp DXEHAN',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',

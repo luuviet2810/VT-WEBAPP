@@ -283,7 +283,7 @@ export default function SiteAdminSettingsPanel({ site, isPrimaryVtAuto = false, 
             <div>
               <h2 className="text-sm font-bold text-slate-900">Quản lý giao diện</h2>
               <p className="text-xs text-slate-500">
-                Giao diện độc lập cho {site.name} — dữ liệu xe và ảnh R2 dùng chung với kho VT AUTO.
+                Giao diện độc lập cho {site.name} — dữ liệu xe và ảnh R2 dùng chung với kho DXEHAN.
               </p>
             </div>
           </div>

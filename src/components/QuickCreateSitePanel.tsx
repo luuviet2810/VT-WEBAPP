@@ -341,7 +341,7 @@ export default function QuickCreateSitePanel({ existingSites, onCreated }: Props
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-bold text-slate-900">
-                        {isV1 ? 'Giao diện V1 (Giống T-AUTO)' : 'Giao diện V2 (Giống VT AUTO)'}
+                        {isV1 ? 'Giao diện V1 (Giống T-AUTO)' : 'Giao diện V2 (Giống DXEHAN)'}
                       </span>
                       {isV1 && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
@@ -373,7 +373,7 @@ export default function QuickCreateSitePanel({ existingSites, onCreated }: Props
       {/* Ghi chú bảo toàn độc lập & nút Submit */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
         <p className="text-[11px] text-slate-500">
-          Không sao chép logo, banner, hotline, địa chỉ hay dữ liệu riêng từ VT AUTO hoặc T-AUTO. Chỉ dùng chung dữ liệu xe và ảnh R2.
+          Không sao chép logo, banner, hotline, địa chỉ hay dữ liệu riêng từ DXEHAN hoặc T-AUTO. Chỉ dùng chung dữ liệu xe và ảnh R2.
         </p>
         <button
           type="submit"
