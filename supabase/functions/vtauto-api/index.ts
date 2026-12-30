@@ -3682,7 +3682,7 @@ async function updateVehicle(req, res) {
     const { id } = req.params;
     const patch = req.body;
     if (patch.facebookPosted !== void 0 && typeof patch.facebookPosted !== "boolean") {
-      return res.status(400).json({ ok: false, error: "bad_request", message: "Trạng thái đăng Facebook phải là true hoặc false." });
+      return res.status(400).json({ ok: false, error: "bad_request", message: "Tr\u1EA1ng th\xE1i \u0111\u0103ng Facebook ph\u1EA3i l\xE0 true ho\u1EB7c false." });
     }
     const rawIdemHeader = req.headers["idempotency-key"];
     const headerSuffix = typeof rawIdemHeader === "string" ? rawIdemHeader.trim().replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 60) : "";
@@ -4358,6 +4358,7 @@ function isCheckSheetRowComplete(row) {
     if (!inChoices(row.song_nung_result_status, ["draft", "printed", "none"])) return false;
     if (row.song_nung_result_status === "draft" && !inChoices(row.song_nung_location, ["big_lot", "near_dirt_lot"])) return false;
     if (!inChoices(row.needs_engine_wash, ["yes", "no"])) return false;
+    if (row.needs_engine_wash === "yes" && row.engine_wash_status !== "washed" && !inChoices(row.engine_wash_location, ["couple", "upstairs"])) return false;
     if (!inChoices(row.undercarriage_status, ["ok", "slightly_rusty", "very_rusty"])) return false;
     if (!inChoices(row.key_type, ["smartkey", "mechanical", "both"])) return false;
     if ((row.key_type === "smartkey" || row.key_type === "both") && !inChoices(row.smartkey_status, ["one", "two", "damaged"])) {
@@ -4431,6 +4432,8 @@ function extractVerifiedCheckSheetIssues(row) {
     const tireState = parseJsonObj(row.input_tire_state);
     if (tireState.status === "error") issues.push("L\u1ED1p c\xF3 v\u1EA5n \u0111\u1EC1");
     if (row.input_tire_inflated === "not_yet") issues.push("Ch\u01B0a b\u01A1m l\u1ED1p");
+    if (row.needs_engine_wash === "yes" && row.engine_wash_status !== "washed") issues.push("C\u1EA7n r\u1EEDa m\xE1y");
+    if (row.needs_window_tint === "yes") issues.push("C\u1EA7n d\xE1n k\xEDnh");
     if (row.engine_oil_level === "needs_topup") issues.push("Thi\u1EBFu d\u1EA7u m\xE1y");
     if (row.cabin_air_filter === "dirty") issues.push("L\u1ECDc gi\xF3 cabin b\u1EA9n");
     if (row.input_den_pha_cot === "error") issues.push("\u0110\xE8n xe l\u1ED7i");
@@ -4495,72 +4498,126 @@ function extractVerifiedCheckSheetIssues(row) {
 
 // gara-bot-server/src/utils/engineWashSync.ts
 var ENGINE_WASH_RULE_ID = "in_engine_wash";
+var WINDOW_TINT_RULE_ID = "in_window_tint";
 var ENGINE_WASH_STATUS_NOT_WASHED = "not_washed";
 var ENGINE_WASH_STATUS_WASHED = "washed";
+function getEngineWashTaskTitle(location) {
+  if (location === "couple") return "R\u1EEDa m\xE1y \u2013 2 v\u1EE3 ch\u1ED3ng";
+  if (location === "upstairs") return "R\u1EEDa m\xE1y \u2013 Tr\xEAn kia";
+  return "R\u1EEDa m\xE1y";
+}
+function getRequiredSongNungLocation(needsWash, location) {
+  if (needsWash === "no" || needsWash === "yes" && location === "couple") return "big_lot";
+  if (needsWash === "yes" && location === "upstairs") return "near_dirt_lot";
+  return null;
+}
+async function cancelPending(tx, vehicleId, ruleId) {
+  await tx.query(
+    `DELETE FROM public.tasks WHERE vehicle_id = $1 AND rule_id = $2 AND status <> 'done'`,
+    [vehicleId, ruleId]
+  );
+}
+async function ensurePrepTask(tx, row, ruleId, title, description, priority, canCreate) {
+  const vehicle = await tx.query(
+    "SELECT model, plate, status FROM public.vehicles WHERE id = $1 LIMIT 1 FOR UPDATE",
+    [row.vehicle_id]
+  );
+  const veh = vehicle.rows[0];
+  if (!veh || veh.status === "sold") return;
+  const existing = await tx.query(
+    `SELECT * FROM public.tasks WHERE vehicle_id = $1 AND rule_id = $2
+      ORDER BY CASE WHEN status <> 'done' THEN 0 ELSE 1 END, created_at DESC LIMIT 1 FOR UPDATE`,
+    [row.vehicle_id, ruleId]
+  );
+  const task = existing.rows[0];
+  if (task) {
+    if (task.status === "done" && !canCreate) return;
+    await tx.query(
+      `UPDATE public.tasks SET title = $1,
+        status = CASE WHEN status = 'done' THEN 'todo' ELSE status END,
+        deferred = CASE WHEN status = 'done' THEN false ELSE deferred END
+        WHERE id = $2`,
+      [title, task.id]
+    );
+    return;
+  }
+  if (!canCreate) return;
+  await tx.query(
+    `INSERT INTO public.tasks (
+       title, description, checklist, priority, status, vehicle_id, rule_id, source, deferred,
+       sold_handled, vehicle_model_snapshot, vehicle_plate_snapshot, created_at
+     ) VALUES ($1, $2, '[]'::jsonb, $3, 'todo', $4, $5, 'rule_engine', false, false, $6, $7, now())`,
+    [title, description, veh.status === "deposited" ? "high" : priority, row.vehicle_id, ruleId, veh.model, veh.plate]
+  );
+}
 async function syncEngineWashTaskInTx(tx, row) {
   if (row.type !== "in") return row;
   if (row.needs_engine_wash === "no") {
-    await tx.query(
-      `DELETE FROM public.tasks
-       WHERE vehicle_id = $1 AND rule_id = $2 AND status <> 'done'`,
-      [row.vehicle_id, ENGINE_WASH_RULE_ID]
-    );
-    if (row.engine_wash_status !== null) {
-      const result = await tx.query(
-        `UPDATE public.check_sheets
-         SET engine_wash_status = NULL, updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
+    await cancelPending(tx, row.vehicle_id, ENGINE_WASH_RULE_ID);
+    if (row.engine_wash_status != null || row.engine_wash_location != null) {
+      const r = await tx.query(
+        "UPDATE public.check_sheets SET engine_wash_status = NULL, engine_wash_location = NULL, updated_at = now() WHERE id = $1 RETURNING *",
         [row.id]
       );
-      return result.rows[0] ?? row;
+      return r.rows[0] ?? row;
     }
     return row;
   }
   if (row.needs_engine_wash !== "yes") return row;
-  const existing = await tx.query(
-    `SELECT * FROM public.tasks
-     WHERE vehicle_id = $1 AND rule_id = $2
-     ORDER BY created_at DESC
-     LIMIT 1
-     FOR UPDATE`,
-    [row.vehicle_id, ENGINE_WASH_RULE_ID]
-  );
-  const task = existing.rows[0];
-  if (!task) {
-    const vehicle = await tx.query(
-      "SELECT model, plate FROM public.vehicles WHERE id = $1 LIMIT 1",
-      [row.vehicle_id]
-    );
-    const vehicleRow = vehicle.rows[0] ?? { model: null, plate: null };
+  if (row.engine_wash_status === ENGINE_WASH_STATUS_WASHED) {
     await tx.query(
-      `INSERT INTO public.tasks (
-        title, description, checklist, priority, status, vehicle_id,
-        rule_id, source, deferred, sold_handled,
-        vehicle_model_snapshot, vehicle_plate_snapshot, created_at
-      ) VALUES ($1, $2, '[]'::jsonb, 'high', 'todo', $3, $4, 'rule_engine', false, false, $5, $6, now())`,
-      [
-        "R\u1EEDa m\xE1y",
-        "R\u1EEDa m\xE1y theo Checksheet \u0111\u1EA7u v\xE0o",
-        row.vehicle_id,
-        ENGINE_WASH_RULE_ID,
-        vehicleRow.model,
-        vehicleRow.plate
-      ]
+      `UPDATE public.tasks SET status = 'done', deferred = false
+       WHERE vehicle_id = $1 AND rule_id = $2 AND status <> 'done'`,
+      [row.vehicle_id, ENGINE_WASH_RULE_ID]
     );
+    return row;
   }
-  const status = task?.status === "done" ? ENGINE_WASH_STATUS_WASHED : ENGINE_WASH_STATUS_NOT_WASHED;
-  if (row.engine_wash_status !== status) {
-    const result = await tx.query(
-      `UPDATE public.check_sheets
-       SET engine_wash_status = $1, updated_at = now()
-       WHERE id = $2
-       RETURNING *`,
-      [status, row.id]
+  const hasLocation = ["couple", "upstairs"].includes(row.engine_wash_location);
+  await ensurePrepTask(
+    tx,
+    row,
+    ENGINE_WASH_RULE_ID,
+    getEngineWashTaskTitle(row.engine_wash_location),
+    "R\u1EEDa m\xE1y theo Checksheet \u0111\u1EA7u v\xE0o",
+    "high",
+    hasLocation
+  );
+  if (row.engine_wash_status !== ENGINE_WASH_STATUS_NOT_WASHED) {
+    const r = await tx.query(
+      "UPDATE public.check_sheets SET engine_wash_status = $1, updated_at = now() WHERE id = $2 RETURNING *",
+      [ENGINE_WASH_STATUS_NOT_WASHED, row.id]
     );
-    return result.rows[0] ?? row;
+    return r.rows[0] ?? row;
   }
   return row;
+}
+async function syncWindowTintTaskInTx(tx, row) {
+  if (row.type !== "in") return;
+  if (row.needs_window_tint === "yes") {
+    await ensurePrepTask(tx, row, WINDOW_TINT_RULE_ID, "D\xE1n k\xEDnh", "D\xE1n k\xEDnh theo Checksheet \u0111\u1EA7u v\xE0o", "medium", true);
+  } else if (row.needs_window_tint === "no") {
+    await cancelPending(tx, row.vehicle_id, WINDOW_TINT_RULE_ID);
+  }
+}
+async function syncPreparationTaskStatus(tx, task, previousStatus) {
+  if (!task.vehicle_id || task.status === previousStatus) return;
+  if (task.rule_id === ENGINE_WASH_RULE_ID) {
+    const status = task.status === "done" ? ENGINE_WASH_STATUS_WASHED : ENGINE_WASH_STATUS_NOT_WASHED;
+    await tx.query(
+      `UPDATE public.check_sheets SET engine_wash_status = $1, updated_at = now()
+       WHERE id = (SELECT id FROM public.check_sheets WHERE vehicle_id = $2 AND type = 'in' ORDER BY created_at DESC LIMIT 1)
+         AND needs_engine_wash = 'yes'`,
+      [status, task.vehicle_id]
+    );
+  }
+  if (task.rule_id === WINDOW_TINT_RULE_ID && (task.status === "done" || previousStatus === "done")) {
+    await tx.query(
+      `UPDATE public.check_sheets SET needs_window_tint = $1, updated_at = now()
+       WHERE id = (SELECT id FROM public.check_sheets WHERE vehicle_id = $2 AND type = 'in' ORDER BY created_at DESC LIMIT 1)
+         AND needs_window_tint IS NOT NULL`,
+      [task.status === "done" ? "no" : "yes", task.vehicle_id]
+    );
+  }
 }
 
 // gara-bot-server/src/utils/songNungSync.ts
@@ -4581,6 +4638,14 @@ function inferSongNungLocationFromTitle(title) {
 async function syncSongNungTaskInTx(tx, row) {
   if (row.type !== "in") return row;
   const status = row.song_nung_result_status;
+  const requiredLocation = getRequiredSongNungLocation(row.needs_engine_wash, row.engine_wash_location);
+  if ((status === "draft" || status === "none") && requiredLocation && row.song_nung_location !== requiredLocation) {
+    const result = await tx.query(
+      "UPDATE public.check_sheets SET song_nung_location = $1, updated_at = now() WHERE id = $2 RETURNING *",
+      [requiredLocation, row.id]
+    );
+    row = result.rows[0] ?? row;
+  }
   if (status === "printed") {
     await tx.query(
       `UPDATE public.tasks
@@ -4668,6 +4733,14 @@ async function syncSongNungTaskInTx(tx, row) {
 }
 
 // gara-bot-server/src/controllers/checksheets.controller.ts
+function validPreparationFields(body) {
+  const fields = [
+    ["engineWashLocation", "engine_wash_location", ["couple", "upstairs"]],
+    ["engineWashStatus", "engine_wash_status", ["washed", "not_washed"]],
+    ["needsWindowTint", "needs_window_tint", ["yes", "no"]]
+  ];
+  return fields.every(([camel, snake, allowed]) => [body[camel], body[snake]].every((v) => v == null || typeof v === "string" && allowed.includes(v)));
+}
 async function enqueueCheckSheetCompletedInTx(tx, row, fallbackUserName) {
   const [vehRes, checkerRes] = await Promise.all([
     tx.query(
@@ -4772,6 +4845,10 @@ function mapCheckSheetRow(row) {
     needs_engine_wash: row.needs_engine_wash ?? void 0,
     engineWashStatus: row.engine_wash_status ?? void 0,
     engine_wash_status: row.engine_wash_status ?? void 0,
+    engineWashLocation: row.engine_wash_location ?? void 0,
+    engine_wash_location: row.engine_wash_location ?? void 0,
+    needsWindowTint: row.needs_window_tint ?? void 0,
+    needs_window_tint: row.needs_window_tint ?? void 0,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -4850,6 +4927,7 @@ async function getCheckSheetById(req, res) {
 async function createCheckSheet(req, res) {
   try {
     const body = req.body;
+    if (!validPreparationFields(body)) return res.status(400).json({ ok: false, error: "validation_error", message: "L\u1EF1a ch\u1ECDn r\u1EEDa m\xE1y ho\u1EB7c d\xE1n k\xEDnh kh\xF4ng h\u1EE3p l\u1EC7" });
     const vehicleId = body.vehicleId ?? body.vehicle_id;
     const type = body.type;
     const checkDate = body.checkDate ?? body.check_date ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -4890,6 +4968,7 @@ async function createCheckSheet(req, res) {
         input_acquy_soh, input_acquy_soc, acquy_soh, acquy_soc,
         song_nung_result_status, song_nung_location, needs_engine_wash, undercarriage_status,
         key_type, smartkey_status, out_key_type, out_smartkey_status,
+        engine_wash_status, engine_wash_location, needs_window_tint,
         created_at, updated_at
       )
       VALUES (
@@ -4904,7 +4983,8 @@ async function createCheckSheet(req, res) {
         $${body.id ? 28 : 27}, $${body.id ? 29 : 28}, $${body.id ? 30 : 29},
         $${body.id ? 31 : 30}, $${body.id ? 32 : 31}, $${body.id ? 33 : 32}, $${body.id ? 34 : 33},
         $${body.id ? 35 : 34}, $${body.id ? 36 : 35}, $${body.id ? 37 : 36}, $${body.id ? 38 : 37},
-        $${body.id ? 39 : 38}, $${body.id ? 40 : 39}, $${body.id ? 41 : 40}, $${body.id ? 42 : 41},
+        ${body.id ? 39 : 38}, ${body.id ? 40 : 39}, ${body.id ? 41 : 40}, ${body.id ? 42 : 41},
+        ${body.id ? 43 : 42}, ${body.id ? 44 : 43}, ${body.id ? 45 : 44},
         now(), now()
       )
       RETURNING *
@@ -4954,7 +5034,10 @@ async function createCheckSheet(req, res) {
       body.keyType ?? body.key_type ?? null,
       body.smartkeyStatus ?? body.smartkey_status ?? null,
       body.outKeyType ?? body.out_key_type ?? null,
-      body.outSmartkeyStatus ?? body.out_smartkey_status ?? null
+      body.outSmartkeyStatus ?? body.out_smartkey_status ?? null,
+      body.engineWashStatus ?? body.engine_wash_status ?? null,
+      body.engineWashLocation ?? body.engine_wash_location ?? null,
+      body.needsWindowTint ?? body.needs_window_tint ?? null
     ];
     const pool2 = getDatabasePool();
     const client = await pool2.connect();
@@ -4964,6 +5047,7 @@ async function createCheckSheet(req, res) {
       const result = await client.query(insertSql, values);
       createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       createdRow = await syncSongNungTaskInTx(client, createdRow);
+      await syncWindowTintTaskInTx(client, createdRow);
       if (isCheckSheetRowComplete(createdRow)) {
         await enqueueCheckSheetCompletedInTx(client, createdRow, req.user?.name);
       }
@@ -4993,6 +5077,7 @@ async function updateCheckSheet(req, res) {
   try {
     const { id } = req.params;
     const patch = req.body;
+    if (!validPreparationFields(patch)) return res.status(400).json({ ok: false, error: "validation_error", message: "L\u1EF1a ch\u1ECDn r\u1EEDa m\xE1y ho\u1EB7c d\xE1n k\xEDnh kh\xF4ng h\u1EE3p l\u1EC7" });
     const fields = [];
     const values = [];
     const fieldMap = {
@@ -5062,6 +5147,12 @@ async function updateCheckSheet(req, res) {
       song_nung_location: { col: "song_nung_location" },
       needsEngineWash: { col: "needs_engine_wash" },
       needs_engine_wash: { col: "needs_engine_wash" },
+      engineWashStatus: { col: "engine_wash_status" },
+      engine_wash_status: { col: "engine_wash_status" },
+      engineWashLocation: { col: "engine_wash_location" },
+      engine_wash_location: { col: "engine_wash_location" },
+      needsWindowTint: { col: "needs_window_tint" },
+      needs_window_tint: { col: "needs_window_tint" },
       undercarriageStatus: { col: "undercarriage_status" },
       undercarriage_status: { col: "undercarriage_status" },
       keyType: { col: "key_type" },
@@ -5130,6 +5221,7 @@ async function updateCheckSheet(req, res) {
       const result = await client.query(updateSql, values);
       updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       updatedRow = await syncSongNungTaskInTx(client, updatedRow);
+      await syncWindowTintTaskInTx(client, updatedRow);
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);
       if (!wasComplete && nowComplete) {
@@ -5656,18 +5748,31 @@ async function updateTask(req, res) {
       WHERE id = $${values.length}
       RETURNING *
     `;
-    const result = await query(updateSql, values);
-    const updated = result.rows[0];
-    if (updated.rule_id === ENGINE_WASH_RULE_ID && updated.vehicle_id) {
-      const nextWashStatus = updated.status === "done" ? ENGINE_WASH_STATUS_WASHED : ENGINE_WASH_STATUS_NOT_WASHED;
-      await query(
-        `UPDATE check_sheets
-         SET engine_wash_status = $1, updated_at = now()
-         WHERE vehicle_id = $2
-           AND type = 'in'
-           AND needs_engine_wash = 'yes'`,
-        [nextWashStatus, updated.vehicle_id]
-      );
+    let updated;
+    if ([ENGINE_WASH_RULE_ID, WINDOW_TINT_RULE_ID].includes(current.rule_id)) {
+      const client = await getDatabasePool().connect();
+      try {
+        await client.query("BEGIN");
+        await client.query(
+          `SELECT id FROM public.check_sheets WHERE vehicle_id = $1 AND type = 'in' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [current.vehicle_id]
+        );
+        const locked = await client.query("SELECT * FROM public.tasks WHERE id = $1 FOR UPDATE", [id]);
+        if (!locked.rows[0]) throw new Error("Nhi\u1EC7m v\u1EE5 \u0111\xE3 \u0111\u01B0\u1EE3c thay \u0111\u1ED5i ho\u1EB7c h\u1EE7y");
+        const result = await client.query(updateSql, values);
+        updated = result.rows[0];
+        await syncPreparationTaskStatus(client, updated, locked.rows[0].status);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {
+        });
+        throw error;
+      } finally {
+        client.release();
+      }
+    } else {
+      const result = await query(updateSql, values);
+      updated = result.rows[0];
     }
     if (updated.rule_id === SONG_NUNG_DRAFT_RULE_ID && updated.vehicle_id && updated.status !== current.status) {
       if (updated.status === "done") {
@@ -6708,7 +6813,7 @@ function sanitizePublicAboutConfig(raw2) {
   }
   const src = raw2;
   if (src.enabled === false) {
-    return { enabled: false, menuLabel: typeof src.menuLabel === "string" ? src.menuLabel : "V\u1EC1 VT AUTO" };
+    return { enabled: false, menuLabel: typeof src.menuLabel === "string" ? src.menuLabel : "Gi\u1EDBi thi\u1EC7u" };
   }
   const parsed = aboutPageConfigSchema.safeParse(src);
   if (!parsed.success) {
@@ -7537,7 +7642,7 @@ function createWebsiteSettingsHandlers(dbQuery = query) {
       return res.status(500).json({
         ok: false,
         error: "internal_error",
-        message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt phi\xEAn b\u1EA3n giao di\u1EC7n VT AUTO"
+        message: "Kh\xF4ng th\u1EC3 c\u1EADp nh\u1EADt phi\xEAn b\u1EA3n giao di\u1EC7n web ch\xEDnh"
       });
     }
   }
@@ -10388,7 +10493,7 @@ function validateAndNormalizeDomainPayload(rawBody) {
     throw new ServiceHttpError(
       400,
       "consent_required",
-      "Vui l\xF2ng x\xE1c nh\u1EADn \u0111\u1ED3ng \xFD cung c\u1EA5p th\xF4ng tin \u0111\u1EC3 VT AUTO li\xEAn h\u1EC7 t\u01B0 v\u1EA5n."
+      "Vui l\xF2ng x\xE1c nh\u1EADn \u0111\u1ED3ng \xFD cung c\u1EA5p th\xF4ng tin \u0111\u1EC3 ch\xFAng t\xF4i li\xEAn h\u1EC7 t\u01B0 v\u1EA5n."
     );
   }
   if (rawBody.budgetMinKrw > rawBody.budgetMaxKrw) {
@@ -11417,7 +11522,7 @@ router16.post("/ui-clone/resolve", async (req, res, next) => {
     let sourceSiteName = resolved.sourceSiteCode || "H\u1EC7 th\u1ED1ng";
     if (resolved.sourceSiteCode === "vtauto") {
       const vtRes = await query("SELECT site_name FROM website_settings WHERE id = 1 LIMIT 1");
-      sourceSiteName = (vtRes.rows[0]?.site_name || "").trim() || "VT AUTO";
+      sourceSiteName = (vtRes.rows[0]?.site_name || "").trim() || "DXEHAN";
     } else if (resolved.sourceSiteCode) {
       const srcRes = await query(
         "SELECT name FROM white_label_sites WHERE lower(brand_key) = $1 LIMIT 1",
@@ -11591,7 +11696,7 @@ router16.post("/sites", async (req, res, next) => {
     return res.status(409).json({
       ok: false,
       error: "brand_key_exists",
-      message: "M\xE3 website vtauto thu\u1ED9c h\u1EC7 th\u1ED1ng VT AUTO ch\xEDnh."
+      message: "M\xE3 website vtauto thu\u1ED9c website ch\xEDnh."
     });
   }
   const requestedUi = parsed.data.ui_version || "v1";
@@ -11609,7 +11714,7 @@ router16.post("/sites", async (req, res, next) => {
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
-        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n c\u1EE7a website ch\xEDnh." });
       }
       const conflict = await findConflictingSiteByOrigin(origin);
       if (conflict) {
@@ -11652,7 +11757,7 @@ router16.put("/sites/:id", async (req, res, next) => {
   try {
     if (origin) {
       if (isReservedPrimaryOrigin(origin)) {
-        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+        return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n c\u1EE7a website ch\xEDnh." });
       }
       const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
       if (conflict) {
@@ -11797,7 +11902,7 @@ router16.post("/sites/:id/invitations", async (req, res, next) => {
       return res.status(403).json({
         ok: false,
         error: "primary_site_forbidden",
-        message: "Kh\xF4ng m\u1EDF \u0111\u0103ng k\xFD ho\u1EB7c c\u1EA5p OTP Partner cho Web ch\xEDnh VT AUTO."
+        message: "Kh\xF4ng m\u1EDF \u0111\u0103ng k\xFD ho\u1EB7c c\u1EA5p OTP Partner cho website ch\xEDnh."
       });
     }
     const existingUserRes = await query(
@@ -12341,7 +12446,7 @@ router16.post("/sites/:id/verify-domain", async (req, res, next) => {
     return res.status(400).json({ ok: false, error: "invalid_origin", message: "T\xEAn mi\u1EC1n kh\xF4ng h\u1EE3p l\u1EC7 (v\xED d\u1EE5: https://tauto.fun)." });
   }
   if (isReservedPrimaryOrigin(origin)) {
-    return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n ch\xEDnh c\u1EE7a VT AUTO." });
+    return res.status(409).json({ ok: false, error: "origin_reserved", message: "Kh\xF4ng th\u1EC3 s\u1EED d\u1EE5ng t\xEAn mi\u1EC1n c\u1EE7a website ch\xEDnh." });
   }
   try {
     const conflict = await findConflictingSiteByOrigin(origin, req.params.id);
