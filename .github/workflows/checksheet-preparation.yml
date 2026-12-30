@@ -9,6 +9,13 @@ on:
       - 'gara-bot-server/src/utils/engineWashSync.ts'
       - 'gara-bot-server/src/utils/songNungSync.ts'
       - 'tests/checksheet-preparation.test.mjs'
+      - 'tests/vehicle-preparation.test.mjs'
+      - 'src/utils/inputChecksheetCompletion.ts'
+      - 'src/utils/vehiclePreparation.ts'
+      - 'src/components/Preparation*.tsx'
+      - 'src/pages/Dashboard.tsx'
+      - 'src/pages/VehicleList.tsx'
+      - 'src/pages/Tasks.tsx'
       - '.github/workflows/checksheet-preparation.yml'
   workflow_dispatch:
 permissions:
@@ -31,7 +38,7 @@ jobs:
             gara-bot-server/package-lock.json
       - run: npm ci
       - run: npm ci --prefix gara-bot-server
-      - run: ./gara-bot-server/node_modules/.bin/tsx --test tests/checksheet-preparation.test.mjs
+      - run: ./gara-bot-server/node_modules/.bin/tsx --test tests/checksheet-preparation.test.mjs tests/vehicle-preparation.test.mjs
       - run: npm run build
       - run: npm --prefix gara-bot-server run build
       - run: node scripts/build-edge-function.mjs
