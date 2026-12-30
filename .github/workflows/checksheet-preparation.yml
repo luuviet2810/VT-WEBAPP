@@ -35,3 +35,9 @@ jobs:
       - run: npm run build
       - run: npm --prefix gara-bot-server run build
       - run: node scripts/build-edge-function.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vtauto-api-bundle
+          path: supabase/functions/vtauto-api/index.ts
+          if-no-files-found: error
+          retention-days: 3
