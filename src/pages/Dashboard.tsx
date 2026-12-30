@@ -6,11 +6,14 @@ import { useAuthStore } from '../store/useAuthStore'
 import { Badge } from '../components/ui'
 import { formatDateTime } from '../utils/format'
 import { buildTaskSummary, isActiveVehicleTask } from '../utils/taskSummary'
+import { buildVehiclePreparation, getDashboardPreparation } from '../utils/vehiclePreparation'
+import { PreparationVehicleCard } from '../components/PreparationVehicleCard'
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const vehicles = useStore((s) => s.vehicles)
   const tasks = useStore((s) => s.tasks)
+  const checkSheets = useStore((s) => s.checkSheets)
   const moveLogs = useStore((s) => s.moveLogs)
   const positions = useStore((s) => s.positions)
   const employees = useStore((s) => s.employees)
@@ -29,6 +32,9 @@ export default function Dashboard() {
 
   // ====== VEHICLES BY POSITION ======
   const activeVehicles = useMemo(() => vehicles.filter((v) => v.status !== 'sold'), [vehicles])
+  const preparationRows = useMemo(() => buildVehiclePreparation(activeVehicles.filter(v => !v.isComingSoon), checkSheets, tasks), [activeVehicles, checkSheets, tasks])
+  const incompletePreparation = useMemo(() => getDashboardPreparation(preparationRows), [preparationRows])
+  const incompleteInputCount = preparationRows.filter(row => row.missingInputFields.length > 0).length
   const vehiclesByPosition = useMemo(() => {
     const map = new Map<string, typeof vehicles>()
     for (const pos of positions) {
@@ -96,6 +102,21 @@ export default function Dashboard() {
           </Link>
         </div>
       )}
+
+      <section className="card mb-5 p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-700">Xe chưa hoàn thiện</h2>
+            <Link to="/nhiem-vu?view=workflow&input=missing" className="text-xs text-slate-500 hover:underline">{incompleteInputCount} xe chưa hoàn thành kiểm tra đầu vào</Link>
+          </div>
+          <Link to="/nhiem-vu?view=workflow&incomplete=1" className="text-xs font-medium text-brand-600 hover:underline">Xem tất cả →</Link>
+        </div>
+        {incompletePreparation.length ? (
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
+            {incompletePreparation.map(row => <PreparationVehicleCard key={row.vehicle.id} preparation={row} positionName={positions.find(p => p.id === row.vehicle.positionId)?.name} />)}
+          </div>
+        ) : <div className="py-4 text-center text-sm text-slate-500">Tất cả xe đã hoàn tất 5 công đoạn.</div>}
+      </section>
 
       {/* Công việc — chung + cá nhân */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

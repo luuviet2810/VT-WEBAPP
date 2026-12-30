@@ -13,6 +13,9 @@ import * as vehicleService from '../services/vehicle.service'
 import * as vehicleMediaService from '../services/vehicleMedia.service'
 import { formatDisplayDate, toInputDateFormat } from '../utils/dateUtils'
 import { compareVehiclesDefault } from '../utils/vehicleSort'
+import { buildVehiclePreparation } from '../utils/vehiclePreparation'
+import type { VehiclePreparation } from '../utils/vehiclePreparation'
+import { PreparationSteps } from '../components/PreparationSteps'
 
 const STATUS_LABEL: Record<VehicleStatus, string> = {
   available: 'Chưa bán',
@@ -93,6 +96,7 @@ const VehicleCard = memo(function VehicleCard({
   positionName,
   hasIn,
   hasOut,
+  preparation,
   pendingCount,
   highPriorityPending,
   publicPending,
@@ -106,6 +110,7 @@ const VehicleCard = memo(function VehicleCard({
   positionName: string | null
   hasIn: boolean
   hasOut: boolean
+  preparation: VehiclePreparation
   pendingCount: number
   highPriorityPending: boolean
   publicPending: boolean
@@ -210,6 +215,10 @@ const VehicleCard = memo(function VehicleCard({
             </div>
             <div className="mt-0.5 truncate text-xs text-slate-500">{v.yardPosition || '—'}</div>
           </div>
+        </div>
+
+        <div className="mt-2">
+          <PreparationSteps preparation={preparation} compact />
         </div>
 
         {/* Note link — fixed height area to keep card layout stable */}
@@ -393,6 +402,7 @@ export default function VehicleList() {
 
   // Tối ưu hóa lookups O(1) tránh duyệt toàn bộ mảng tasks/checksheets lặp đi lặp lại trong mỗi card
   const checkSheets = useStore((s) => s.checkSheets)
+  const preparationByVehicle = useMemo(() => new Map(buildVehiclePreparation(vehicles, checkSheets, tasks).map(row => [row.vehicle.id, row])), [vehicles, checkSheets, tasks])
   const positionMap = useMemo(() => {
     const map = new Map<string, string>()
     for (const p of positions) map.set(p.id, p.name)
@@ -490,6 +500,7 @@ export default function VehicleList() {
                 vehicle={v}
                 positionName={positionName}
                 hasIn={hasIn}
+                preparation={preparationByVehicle.get(v.id)!}
                 hasOut={hasOut}
                 pendingCount={taskStat.pendingCount}
                 highPriorityPending={taskStat.highPriorityPending}

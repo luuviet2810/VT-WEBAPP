@@ -1,5 +1,8 @@
 import { useMemo, useState, useEffect, useRef } from 'react'
-import { Plus, X, Trash2, GripVertical, Calendar, User, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { buildVehiclePreparation, sortPreparationWorkflow } from '../utils/vehiclePreparation'
+import { PreparationVehicleCard } from '../components/PreparationVehicleCard'
+import { Plus, X, Trash2, GripVertical, Calendar, User, ChevronDown, ChevronLeft, ChevronRight, Search, GitBranch, Columns } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import { useTaskPermissions } from '../rbac/usePermissions'
 import { Badge, Modal } from '../components/ui'
@@ -432,7 +435,13 @@ function TaskSummaryDetail({ group, vehicles, employees, onClose, onComplete }: 
 
 // ====== MAIN TASKS PAGE ======
 export default function Tasks() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const isWorkflow = searchParams.get('view') === 'workflow'
+  const onlyIncomplete = searchParams.get('incomplete') === '1'
+  const onlyMissingInput = searchParams.get('input') === 'missing'
   const tasks = useStore((s) => s.tasks)
+  const checkSheets = useStore((s) => s.checkSheets)
+  const positions = useStore((s) => s.positions)
   const employees = useStore((s) => s.employees)
   const vehicles = useStore((s) => s.vehicles)
   const updateTask = useStore((s) => s.updateTask)
@@ -493,6 +502,22 @@ export default function Tasks() {
 
   // Filtered tasks
   const filtered = useMemo(() => searchFiltered.filter((t) => assigneeFilter === 'all' || t.assigneeId === assigneeFilter), [searchFiltered, assigneeFilter])
+
+  const preparationRows = useMemo(() => sortPreparationWorkflow(
+    buildVehiclePreparation(vehicles.filter(v => v.status !== 'sold' && !v.isComingSoon), checkSheets, tasks)
+  ), [vehicles, checkSheets, tasks])
+  const workflowRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const matchedTaskVehicles = new Set(filtered.map(t => t.vehicleId).filter(Boolean))
+    return preparationRows.filter(row => {
+      const v = row.vehicle
+      if (onlyIncomplete && row.missing === 0) return false
+      if (onlyMissingInput && row.missingInputFields.length === 0) return false
+      if (assigneeFilter !== 'all' && v.assigneeId !== assigneeFilter && !matchedTaskVehicles.has(v.id)) return false
+      return !q || v.plate.toLowerCase().includes(q) || v.model.toLowerCase().includes(q)
+        || matchedTaskVehicles.has(v.id)
+    })
+  }, [preparationRows, searchQuery, filtered, assigneeFilter, onlyIncomplete, onlyMissingInput])
 
   // Sort: priority (high→low), then group same-type tasks (ruleId/title), then plate ascending
   const PRIORITY_ORDER: Record<string, number> = { urgent: 0, high: 0, medium: 1, low: 2 }
@@ -581,7 +606,7 @@ export default function Tasks() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Nhiệm vụ</h1>
-          <p className="mt-1 text-sm text-slate-500">Kéo thả để cập nhật trạng thái</p>
+          <p className="mt-1 text-sm text-slate-500">{isWorkflow ? 'Theo dõi 5 công đoạn độc lập của từng xe' : 'Kéo thả để cập nhật trạng thái'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
@@ -611,6 +636,28 @@ export default function Tasks() {
       {/* Task Summary */}
       <TaskSummary groups={summaryGroups} onDetail={setSummaryDetailGroup} />
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <button type="button" aria-pressed={isWorkflow} onClick={() => setSearchParams({ view: 'workflow' })} className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium ${isWorkflow ? 'border-sky-200 bg-sky-100 text-sky-700' : 'border-slate-200 bg-white text-slate-500'}`}><GitBranch size={16} /> Quy trình</button>
+        <button type="button" aria-pressed={!isWorkflow} onClick={() => setSearchParams({})} className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium ${!isWorkflow ? 'border-sky-200 bg-sky-100 text-sky-700' : 'border-slate-200 bg-white text-slate-500'}`}><Columns size={16} /> Kanban</button>
+        {isWorkflow && (
+          <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span>{workflowRows.length} xe</span>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyIncomplete} onChange={e => {
+              const params = new URLSearchParams(searchParams)
+              if (e.target.checked) params.set('incomplete', '1'); else params.delete('incomplete')
+              setSearchParams(params)
+            }} /> Chỉ xe chưa hoàn thiện</label>
+            {onlyMissingInput && <button className="rounded-md bg-slate-100 px-2 py-1" onClick={() => { const params = new URLSearchParams(searchParams); params.delete('input'); setSearchParams(params) }}>Thiếu đầu vào ×</button>}
+          </div>
+        )}
+      </div>
+      {isWorkflow ? (
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          {workflowRows.map(row => <PreparationVehicleCard key={row.vehicle.id} preparation={row} positionName={positions.find(p => p.id === row.vehicle.positionId)?.name} />)}
+          {workflowRows.length === 0 && <div className="card col-span-full p-5 text-center text-sm text-slate-500">Không có xe phù hợp.</div>}
+        </div>
+      ) : (
+      <>
       {/* Horizontal scroll controls — between summary and board */}
       <div className="mb-2 flex items-center justify-between gap-3 md:hidden">
         <span className="text-xs text-slate-400">Vuốt ngang để xem các cột</span>
@@ -655,6 +702,9 @@ export default function Tasks() {
           )
         })}
       </div>
+
+      </>
+      )}
 
       {/* Add-task Drawer */}
       {showAddDrawer && (

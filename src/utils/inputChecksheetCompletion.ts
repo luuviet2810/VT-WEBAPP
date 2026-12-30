@@ -31,7 +31,9 @@ export function getInputChecksheetMissingFields(sheet: CheckSheet | null | undef
   requireChoice('Camera hành trình', s?.dashcam, ['good', 'maybe', 'none'])
   // Any explicit answer is considered filled, including "Chưa check", "Chưa có",
   // "Hỏng", "Cần lắp", "Không" and other negative operational answers.
-  requireChoice('Điều hòa', s?.inputDieuHoa?.status, ['good', 'need_gas', 'not_checked'])
+  // The form displays an empty legacy value as "Chưa check". Count that answer
+  // consistently, without claiming that the A/C actually works.
+  requireChoice('Điều hòa', s ? (s.inputDieuHoa?.status?.trim() || 'not_checked') : undefined, ['good', 'need_gas', 'not_checked'])
   requireChoice('Sưởi ghế', s?.inputSuoiGhe?.status, ['good', 'broken', 'none', 'not_checked'])
   requireChoice('Tình trạng lốp', s?.inputTireState?.status, ['ok', 'error', 'none', 'not_checked'])
   requireChoice('Bơm lốp chưa?', s?.inputTireInflated, ['ok', 'not_yet'])
