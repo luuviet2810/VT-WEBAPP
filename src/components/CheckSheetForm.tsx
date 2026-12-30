@@ -43,7 +43,8 @@ import {
   Vehicle,
   CameraState,
 } from '../types'
-import { CollapsibleCard, SegButton, WheelPicker, BatteryCheck, Badge } from './ui'
+import { CollapsibleCard, SegButton, WheelPicker, BatteryCheck } from './ui'
+import { getEngineWashAnswer, getRequiredSongNungLocation } from '../utils/preparationRules'
 import { emptyExteriorCheck } from '../store/useStore'
 import { uid } from '../utils/format'
 import { classifyStatus } from '../utils/statusClassification'
@@ -322,7 +323,29 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
   const [songNungResultStatus, setSongNungResultStatus] = useState<'draft' | 'printed' | 'none' | undefined>(undefined)
   const [songNungLocation, setSongNungLocation] = useState<'big_lot' | 'near_dirt_lot' | undefined>(undefined)
   const [needsEngineWash, setNeedsEngineWash] = useState<'yes' | 'no' | undefined>(undefined)
-  const [engineWashStatus, setEngineWashStatus] = useState<'not_washed' | 'washed' | null | undefined>(undefined)
+  const [engineWashStatus, setEngineWashStatus] = useState<CheckSheet['engineWashStatus']>(undefined)
+  const [engineWashLocation, setEngineWashLocation] = useState<CheckSheet['engineWashLocation']>(undefined)
+  const [needsWindowTint, setNeedsWindowTint] = useState<CheckSheet['needsWindowTint']>(undefined)
+  // Only send prep fields when explicitly edited; unrelated auto-saves cannot undo a completed task.
+  const prepEdits = useRef<Partial<CheckSheet>>({})
+  const prepSaveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const requiredSongNungLocation = getRequiredSongNungLocation(needsEngineWash, engineWashLocation)
+  const effectiveSongNungLocation = songNungResultStatus === 'printed' ? songNungLocation : (requiredSongNungLocation ?? songNungLocation)
+  const engineWashAnswer = getEngineWashAnswer(needsEngineWash, engineWashStatus)
+
+  function applyPreparation(sheet: CheckSheet) {
+    setNeedsEngineWash(sheet.needsEngineWash ?? undefined)
+    setEngineWashStatus(sheet.engineWashStatus)
+    setEngineWashLocation(sheet.engineWashLocation)
+    setNeedsWindowTint(sheet.needsWindowTint)
+  }
+  function editPreparation(patch: Partial<CheckSheet>) {
+    prepEdits.current = { ...prepEdits.current, ...patch }
+    if ('needsEngineWash' in patch) setNeedsEngineWash(patch.needsEngineWash ?? undefined)
+    if ('engineWashStatus' in patch) setEngineWashStatus(patch.engineWashStatus)
+    if ('engineWashLocation' in patch) setEngineWashLocation(patch.engineWashLocation)
+    if ('needsWindowTint' in patch) setNeedsWindowTint(patch.needsWindowTint)
+  }
   const [undercarriageStatus, setUndercarriageStatus] = useState<'ok' | 'slightly_rusty' | 'very_rusty' | undefined>(undefined)
   const [keyType, setKeyType] = useState<'smartkey' | 'mechanical' | 'both' | undefined>(undefined)
   const [smartkeyStatus, setSmartkeyStatus] = useState<'one' | 'two' | 'damaged' | undefined>(undefined)
@@ -362,9 +385,11 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       acquySOH,
       acquySOC,
       songNungResultStatus: songNungResultStatus as CheckSheet['songNungResultStatus'],
-      songNungLocation: songNungResultStatus === 'none' ? null : (songNungLocation ?? null),
+      songNungLocation: effectiveSongNungLocation ?? null,
       needsEngineWash: needsEngineWash ?? null,
-      engineWashStatus: needsEngineWash === 'yes' ? (engineWashStatus ?? 'not_washed') : null,
+      engineWashStatus: engineWashStatus ?? null,
+      engineWashLocation: engineWashLocation ?? null,
+      needsWindowTint: needsWindowTint ?? null,
       undercarriageStatus: undercarriageStatus as CheckSheet['undercarriageStatus'],
       keyType: keyType as CheckSheet['keyType'],
       smartkeyStatus: smartkeyStatus as CheckSheet['smartkeyStatus'],
@@ -420,6 +445,9 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
           setSongNungLocation(undefined)
           setNeedsEngineWash(undefined)
           setEngineWashStatus(undefined)
+          setEngineWashLocation(undefined)
+          setNeedsWindowTint(undefined)
+          prepEdits.current = {}
           setUndercarriageStatus(undefined)
           setKeyType(undefined)
           setSmartkeyStatus(undefined)
@@ -460,12 +488,10 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
           setInputNotes(sheet.inputNotes ?? '')
           setSongNungResultStatus(sheet.songNungResultStatus ?? undefined)
           setSongNungLocation(
-            sheet.songNungResultStatus === 'none' ? undefined : (sheet.songNungLocation ?? undefined),
+            sheet.songNungLocation ?? undefined,
           )
-          setNeedsEngineWash(sheet.needsEngineWash ?? undefined)
-          setEngineWashStatus(
-            sheet.needsEngineWash === 'yes' ? (sheet.engineWashStatus ?? 'not_washed') : null,
-          )
+          prepEdits.current = {}
+          applyPreparation(sheet)
           setUndercarriageStatus(sheet.undercarriageStatus ?? undefined)
           setKeyType(sheet.keyType ?? undefined)
           setSmartkeyStatus(sheet.smartkeyStatus ?? undefined)
@@ -608,21 +634,43 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
       inputAcquySOH,
       inputAcquySOC,
       songNungResultStatus,
-      songNungLocation: songNungResultStatus === 'none' ? null : (songNungLocation ?? null),
-      needsEngineWash: needsEngineWash ?? null,
-      engineWashStatus: needsEngineWash === 'yes' ? (liveEngineWashStatus ?? 'not_washed') : null,
+      songNungLocation: effectiveSongNungLocation ?? null,
+      ...prepEdits.current,
       undercarriageStatus,
       keyType,
       smartkeyStatus,
     }
   }
 
+  async function persistPatch(patch: Partial<CheckSheet>, pending: Partial<CheckSheet>) {
+    const target = sheetId!
+    const work = prepSaveQueue.current.catch(() => {}).then(async () => {
+      // A newer edit supersedes the queued prep values (the newer save carries them).
+      const payload = { ...patch }
+      if (prepEdits.current !== pending) {
+        delete payload.needsEngineWash
+        delete payload.engineWashStatus
+        delete payload.engineWashLocation
+        delete payload.needsWindowTint
+      }
+      await updateCheckSheet(target, payload)
+      if (prepEdits.current === pending) {
+        prepEdits.current = {}
+        const saved = useStore.getState().checkSheets.find((s) => s.id === target)
+        if (saved) applyPreparation(saved)
+      }
+    })
+    prepSaveQueue.current = work
+    await work
+  }
+
   function scheduleSave() {
     if (!sheetId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     const patch = buildPatch()
+    const pending = prepEdits.current
     saveTimer.current = setTimeout(() => {
-      updateCheckSheet(sheetId!, patch).catch((err) => {
+      persistPatch(patch, pending).catch((err) => {
         console.error('[CheckSheetForm] SAVE FAILED:', JSON.stringify(err?.message || err, null, 2))
         addNotification({ type: 'error', title: 'Lỗi lưu', body: 'Không thể lưu phiếu kiểm tra. Dữ liệu vẫn còn trên màn hình.' })
       })
@@ -635,19 +683,15 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
     }
-  }, [sheetId, checkerId, checkDate, fuelLevel, screen, rearCamera, hipass, rearSensor, dashcam, interior, exterior, exteriorPhotos, inputDieuHoa, inputSuoiGhe, inputTireState, inputTireInflated, outputTireInflated, cabinAirFilter, engineOilLevel, engineAirFilter, inputDenPhaCot, inputMotorGuongNutBam, inputCuaSo, inputGheChinhDien, inputNotes, outCheck, outNotes, inputAcquySOH, inputAcquySOC, acquySOH, acquySOC, songNungResultStatus, songNungLocation, needsEngineWash, undercarriageStatus, keyType, smartkeyStatus, outKeyType, outSmartkeyStatus])
+  }, [sheetId, checkerId, checkDate, fuelLevel, screen, rearCamera, hipass, rearSensor, dashcam, interior, exterior, exteriorPhotos, inputDieuHoa, inputSuoiGhe, inputTireState, inputTireInflated, outputTireInflated, cabinAirFilter, engineOilLevel, engineAirFilter, inputDenPhaCot, inputMotorGuongNutBam, inputCuaSo, inputGheChinhDien, inputNotes, outCheck, outNotes, inputAcquySOH, inputAcquySOC, acquySOH, acquySOC, songNungResultStatus, songNungLocation, needsEngineWash, engineWashStatus, engineWashLocation, needsWindowTint, undercarriageStatus, keyType, smartkeyStatus, outKeyType, outSmartkeyStatus])
 
-  // ====== ENGINE WASH LIVE STATUS (read-only) ======
-  const liveEngineWashStatus = useMemo<'not_washed' | 'washed' | null>(() => {
-    if (needsEngineWash !== 'yes') return null
-    const canonicalTask = tasks.find(
-      (t) => t.vehicleId === vehicle.id && t.ruleId === 'in_engine_wash',
-    )
-    if (canonicalTask) {
-      return canonicalTask.status === 'done' ? 'washed' : 'not_washed'
+  // Store updates on task completion refresh the visible answer without writing it back.
+  const savedPreparation = checkSheets.find((s) => s.id === sheetId)
+  useEffect(() => {
+    if (type === 'in' && savedPreparation && Object.keys(prepEdits.current).length === 0) {
+      applyPreparation(savedPreparation)
     }
-    return engineWashStatus === 'washed' ? 'washed' : 'not_washed'
-  }, [needsEngineWash, tasks, vehicle.id, engineWashStatus])
+  }, [type, savedPreparation?.needsEngineWash, savedPreparation?.engineWashStatus, savedPreparation?.engineWashLocation, savedPreparation?.needsWindowTint])
 
   // ====== SUMMARY COUNTS ======
   const summaryCounts = useMemo(() => {
@@ -1051,15 +1095,16 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     if (inputTireInflated === 'not_yet') labels.push({ text: 'Chưa bơm lốp', bold: true })
 
     // Phải rửa máy không? - Có thì tạo nhãn phát hiện
-    if (needsEngineWash === 'yes') {
+    if (engineWashAnswer === 'yes') {
       labels.push({ text: 'Rửa máy', bold: true })
     }
+    if (needsWindowTint === 'yes') labels.push({ text: 'Dán kính', bold: true })
 
     // SOC ắc quy < 50%
     if ((inputAcquySOC ?? 100) < 50) labels.push({ text: 'Ắc quy yếu', bold: true })
 
     return labels
-  }, [type, screen, rearCamera, rearSensor, dashcam, inputDieuHoa, inputSuoiGhe, interior, exterior, fuelLevel, inputTireState, inputTireInflated, needsEngineWash, inputAcquySOC])
+  }, [type, screen, rearCamera, rearSensor, dashcam, inputDieuHoa, inputSuoiGhe, interior, exterior, fuelLevel, inputTireState, inputTireInflated, engineWashAnswer, needsWindowTint, inputAcquySOC])
 
   // Issue labels cho Đầu ra
   const outIssueLabels = useMemo(() => {
@@ -1244,8 +1289,9 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
     if (!vehicle?.id || !sheetId) {
       throw new Error('Missing vehicle ID or sheet ID')
     }
+    if (saveTimer.current) clearTimeout(saveTimer.current)
     const patch = buildPatch()
-    await updateCheckSheet(sheetId, patch)
+    await persistPatch(patch, prepEdits.current)
     return sheetId
   }
 
@@ -1331,51 +1377,66 @@ const [showTaskSummary, setShowTaskSummary] = useState(false)
                 />
               </div>
 
-              {/* Cần Song nưng ở đâu? (chỉ hiện khi Bản nháp) */}
-              {songNungResultStatus === 'draft' && (
+              {/* Địa điểm Song nưng do phương án rửa máy quyết định; giữ lựa chọn cũ nếu chưa biết. */}
+              {(songNungResultStatus === 'draft' || (songNungResultStatus === 'none' && requiredSongNungLocation)) && (
                 <div>
                   <label className="label">Cần Song nưng ở đâu?</label>
+                  <fieldset disabled={Boolean(requiredSongNungLocation)}>
                   <SegButton
                     options={[
                       { value: 'big_lot', label: 'Bãi lớn' },
                       { value: 'near_dirt_lot', label: 'Gần bãi đất' },
                     ]}
-                    value={songNungLocation}
-                    onChange={(v) => setSongNungLocation(v as 'big_lot' | 'near_dirt_lot')}
+                    value={effectiveSongNungLocation}
+                    onChange={(v) => {
+                      if (!requiredSongNungLocation) setSongNungLocation(v as 'big_lot' | 'near_dirt_lot')
+                    }}
                   />
+                  </fieldset>
+                  {requiredSongNungLocation && <p className="mt-1 text-xs text-slate-500">Tự động chọn theo địa điểm rửa máy.</p>}
                 </div>
               )}
 
-              {/* Phải rửa máy không? */}
               <div>
                 <label className="label">Phải rửa máy không?</label>
                 <SegButton
                   options={[
                     { value: 'yes', label: 'Có' },
                     { value: 'no', label: 'Không' },
+                    { value: 'washed', label: 'Đã rửa' },
                   ]}
-                  value={needsEngineWash}
+                  value={engineWashAnswer}
                   onChange={(v) => {
-                    const nextWash = v as 'yes' | 'no'
-                    setNeedsEngineWash(nextWash)
-                    if (nextWash === 'yes') {
-                      const canonicalTask = tasks.find(
-                        (t) => t.vehicleId === vehicle.id && t.ruleId === 'in_engine_wash',
-                      )
-                      setEngineWashStatus(canonicalTask?.status === 'done' ? 'washed' : 'not_washed')
+                    if (v === engineWashAnswer) return
+                    if (v === 'no') {
+                      editPreparation({ needsEngineWash: 'no', engineWashStatus: null, engineWashLocation: null })
                     } else {
-                      setEngineWashStatus(null)
+                      editPreparation({ needsEngineWash: 'yes', engineWashStatus: v === 'washed' ? 'washed' : 'not_washed' })
                     }
                   }}
                 />
-                {needsEngineWash === 'yes' && liveEngineWashStatus && (
-                  <div className="mt-2.5 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-xs font-medium text-slate-600">Tình trạng rửa máy</span>
-                    <Badge tone={liveEngineWashStatus === 'washed' ? 'green' : 'orange'}>
-                      {liveEngineWashStatus === 'washed' ? 'Đã rửa' : 'Chưa rửa'}
-                    </Badge>
+                {engineWashAnswer === 'yes' && (
+                  <div className="mt-3">
+                    <label className="label">Rửa ở đâu?</label>
+                    <SegButton
+                      options={[
+                        { value: 'couple', label: '2 vợ chồng' },
+                        { value: 'upstairs', label: 'Trên kia' },
+                      ]}
+                      value={engineWashLocation}
+                      onChange={(v) => editPreparation({ engineWashLocation: v as CheckSheet['engineWashLocation'] })}
+                    />
                   </div>
                 )}
+              </div>
+
+              <div>
+                <label className="label">Cần dán kính không?</label>
+                <SegButton
+                  options={[{ value: 'yes', label: 'Có' }, { value: 'no', label: 'Không' }]}
+                  value={needsWindowTint}
+                  onChange={(v) => editPreparation({ needsWindowTint: v as CheckSheet['needsWindowTint'] })}
+                />
               </div>
 
               {/* Kiểm tra gầm (chụp ảnh gầm) */}

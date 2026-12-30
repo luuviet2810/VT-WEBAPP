@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import { query } from '../database/index.js';
-import { ENGINE_WASH_RULE_ID, ENGINE_WASH_STATUS_NOT_WASHED, ENGINE_WASH_STATUS_WASHED } from '../utils/engineWashSync.js';
+import { getDatabasePool, query } from '../database/index.js';
+import { ENGINE_WASH_RULE_ID, WINDOW_TINT_RULE_ID, syncPreparationTaskStatus } from '../utils/engineWashSync.js';
 import { SONG_NUNG_DRAFT_RULE_ID, inferSongNungLocationFromTitle } from '../utils/songNungSync.js';
 
 export function mapTaskRow(row: any) {
@@ -333,22 +333,31 @@ export async function updateTask(req: Request, res: Response) {
       RETURNING *
     `;
 
-    const result = await query(updateSql, values);
-    const updated = result.rows[0];
-
-    // Đồng bộ hai chiều trạng thái Rửa máy về Checksheet đầu vào
-    if (updated.rule_id === ENGINE_WASH_RULE_ID && updated.vehicle_id) {
-      const nextWashStatus = updated.status === 'done'
-        ? ENGINE_WASH_STATUS_WASHED
-        : ENGINE_WASH_STATUS_NOT_WASHED;
-      await query(
-        `UPDATE check_sheets
-         SET engine_wash_status = $1, updated_at = now()
-         WHERE vehicle_id = $2
-           AND type = 'in'
-           AND needs_engine_wash = 'yes'`,
-        [nextWashStatus, updated.vehicle_id]
-      );
+    let updated: any;
+    if ([ENGINE_WASH_RULE_ID, WINDOW_TINT_RULE_ID].includes(current.rule_id)) {
+      const client = await getDatabasePool().connect();
+      try {
+        await client.query('BEGIN');
+        // Same lock order as checksheet updates: checksheet first, then task.
+        await client.query(
+          `SELECT id FROM public.check_sheets WHERE vehicle_id = $1 AND type = 'in' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+          [current.vehicle_id],
+        );
+        const locked = await client.query('SELECT * FROM public.tasks WHERE id = $1 FOR UPDATE', [id]);
+        if (!locked.rows[0]) throw new Error('Nhiệm vụ đã được thay đổi hoặc hủy');
+        const result = await client.query(updateSql, values);
+        updated = result.rows[0];
+        await syncPreparationTaskStatus(client, updated, locked.rows[0].status);
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    } else {
+      const result = await query(updateSql, values);
+      updated = result.rows[0];
     }
 
     // Đồng bộ hai chiều trạng thái Song nưng (Bản nháp <-> Đã in) về Checksheet đầu vào

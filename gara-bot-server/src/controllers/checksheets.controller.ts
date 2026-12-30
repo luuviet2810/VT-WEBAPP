@@ -11,8 +11,17 @@ import {
   isCheckSheetRowComplete,
 } from '../notifications/checksheetInspector.js';
 import { enqueueNotificationSafely } from '../notifications/notificationDispatcher.js';
-import { syncEngineWashTaskInTx } from '../utils/engineWashSync.js';
+import { syncEngineWashTaskInTx, syncWindowTintTaskInTx } from '../utils/engineWashSync.js';
 import { syncSongNungTaskInTx } from '../utils/songNungSync.js';
+
+function validPreparationFields(body: Record<string, unknown>): boolean {
+  const fields: [string, string, string[]][] = [
+    ['engineWashLocation', 'engine_wash_location', ['couple', 'upstairs']],
+    ['engineWashStatus', 'engine_wash_status', ['washed', 'not_washed']],
+    ['needsWindowTint', 'needs_window_tint', ['yes', 'no']],
+  ];
+  return fields.every(([camel, snake, allowed]) => [body[camel], body[snake]].every(v => v == null || (typeof v === 'string' && allowed.includes(v))));
+}
 
 async function enqueueCheckSheetCompletedInTx(
   tx: pg.PoolClient,
@@ -127,6 +136,10 @@ export function mapCheckSheetRow(row: any) {
     needs_engine_wash: row.needs_engine_wash ?? undefined,
     engineWashStatus: row.engine_wash_status ?? undefined,
     engine_wash_status: row.engine_wash_status ?? undefined,
+    engineWashLocation: row.engine_wash_location ?? undefined,
+    engine_wash_location: row.engine_wash_location ?? undefined,
+    needsWindowTint: row.needs_window_tint ?? undefined,
+    needs_window_tint: row.needs_window_tint ?? undefined,
     undercarriageStatus: row.undercarriage_status,
     undercarriage_status: row.undercarriage_status,
     keyType: row.key_type,
@@ -217,6 +230,7 @@ export async function getCheckSheetById(req: Request, res: Response) {
 export async function createCheckSheet(req: Request, res: Response) {
   try {
     const body = req.body;
+    if (!validPreparationFields(body)) return res.status(400).json({ ok: false, error: 'validation_error', message: 'Lựa chọn rửa máy hoặc dán kính không hợp lệ' });
     const vehicleId = body.vehicleId ?? body.vehicle_id;
     const type = body.type;
     const checkDate = body.checkDate ?? body.check_date ?? new Date().toISOString().slice(0, 10);
@@ -266,6 +280,7 @@ export async function createCheckSheet(req: Request, res: Response) {
         input_acquy_soh, input_acquy_soc, acquy_soh, acquy_soc,
         song_nung_result_status, song_nung_location, needs_engine_wash, undercarriage_status,
         key_type, smartkey_status, out_key_type, out_smartkey_status,
+        engine_wash_status, engine_wash_location, needs_window_tint,
         created_at, updated_at
       )
       VALUES (
@@ -280,7 +295,8 @@ export async function createCheckSheet(req: Request, res: Response) {
         $${body.id ? 28 : 27}, $${body.id ? 29 : 28}, $${body.id ? 30 : 29},
         $${body.id ? 31 : 30}, $${body.id ? 32 : 31}, $${body.id ? 33 : 32}, $${body.id ? 34 : 33},
         $${body.id ? 35 : 34}, $${body.id ? 36 : 35}, $${body.id ? 37 : 36}, $${body.id ? 38 : 37},
-        $${body.id ? 39 : 38}, $${body.id ? 40 : 39}, $${body.id ? 41 : 40}, $${body.id ? 42 : 41},
+        ${body.id ? 39 : 38}, ${body.id ? 40 : 39}, ${body.id ? 41 : 40}, ${body.id ? 42 : 41},
+        ${body.id ? 43 : 42}, ${body.id ? 44 : 43}, ${body.id ? 45 : 44},
         now(), now()
       )
       RETURNING *
@@ -333,6 +349,9 @@ export async function createCheckSheet(req: Request, res: Response) {
       body.smartkeyStatus ?? body.smartkey_status ?? null,
       body.outKeyType ?? body.out_key_type ?? null,
       body.outSmartkeyStatus ?? body.out_smartkey_status ?? null,
+      body.engineWashStatus ?? body.engine_wash_status ?? null,
+      body.engineWashLocation ?? body.engine_wash_location ?? null,
+      body.needsWindowTint ?? body.needs_window_tint ?? null,
     ];
 
     const pool = getDatabasePool();
@@ -344,6 +363,7 @@ export async function createCheckSheet(req: Request, res: Response) {
       const result = await client.query(insertSql, values);
       createdRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       createdRow = await syncSongNungTaskInTx(client, createdRow);
+      await syncWindowTintTaskInTx(client, createdRow);
 
       // Chỉ thông báo nếu phiếu tạo ra đã hoàn thành đầy đủ (không gửi cho bản nháp rỗng)
       if (isCheckSheetRowComplete(createdRow)) {
@@ -378,6 +398,7 @@ export async function updateCheckSheet(req: Request, res: Response) {
   try {
     const { id } = req.params;
     const patch = req.body;
+    if (!validPreparationFields(patch)) return res.status(400).json({ ok: false, error: 'validation_error', message: 'Lựa chọn rửa máy hoặc dán kính không hợp lệ' });
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -449,6 +470,12 @@ export async function updateCheckSheet(req: Request, res: Response) {
       song_nung_location: { col: 'song_nung_location' },
       needsEngineWash: { col: 'needs_engine_wash' },
       needs_engine_wash: { col: 'needs_engine_wash' },
+      engineWashStatus: { col: 'engine_wash_status' },
+      engine_wash_status: { col: 'engine_wash_status' },
+      engineWashLocation: { col: 'engine_wash_location' },
+      engine_wash_location: { col: 'engine_wash_location' },
+      needsWindowTint: { col: 'needs_window_tint' },
+      needs_window_tint: { col: 'needs_window_tint' },
       undercarriageStatus: { col: 'undercarriage_status' },
       undercarriage_status: { col: 'undercarriage_status' },
       keyType: { col: 'key_type' },
@@ -526,6 +553,7 @@ export async function updateCheckSheet(req: Request, res: Response) {
       const result = await client.query(updateSql, values);
       updatedRow = await syncEngineWashTaskInTx(client, result.rows[0]);
       updatedRow = await syncSongNungTaskInTx(client, updatedRow);
+      await syncWindowTintTaskInTx(client, updatedRow);
 
       const wasComplete = isCheckSheetRowComplete(beforeRow);
       const nowComplete = isCheckSheetRowComplete(updatedRow);
