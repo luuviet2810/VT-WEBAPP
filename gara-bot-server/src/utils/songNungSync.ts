@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { getRequiredSongNungLocation } from './engineWashSync.js';
 
 export const SONG_NUNG_DRAFT_RULE_ID = 'song_nung_draft';
 export const SONG_NUNG_NEEDED_RULE_ID = 'song_nung_needed';
@@ -25,6 +26,15 @@ export async function syncSongNungTaskInTx(tx: pg.PoolClient, row: any): Promise
   if (row.type !== 'in') return row;
 
   const status = row.song_nung_result_status;
+  // A known wash destination determines Song nưng; never rewrite already-printed history.
+  const requiredLocation = getRequiredSongNungLocation(row.needs_engine_wash, row.engine_wash_location);
+  if ((status === 'draft' || status === 'none') && requiredLocation && row.song_nung_location !== requiredLocation) {
+    const result = await tx.query(
+      'UPDATE public.check_sheets SET song_nung_location = $1, updated_at = now() WHERE id = $2 RETURNING *',
+      [requiredLocation, row.id],
+    );
+    row = result.rows[0] ?? row;
+  }
 
   if (status === 'printed') {
     await tx.query(

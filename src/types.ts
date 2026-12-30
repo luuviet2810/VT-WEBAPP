@@ -343,6 +343,8 @@ export interface CheckSheet {
   songNungLocation?: 'big_lot' | 'near_dirt_lot' | null
   needsEngineWash?: 'yes' | 'no' | null
   engineWashStatus?: 'not_washed' | 'washed' | null
+  engineWashLocation?: 'couple' | 'upstairs' | null
+  needsWindowTint?: 'yes' | 'no' | null
   keyType?: 'smartkey' | 'mechanical' | 'both'
   smartkeyStatus?: 'one' | 'two' | 'damaged'
   // Kiểm tra gầm

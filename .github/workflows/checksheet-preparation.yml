@@ -1,0 +1,43 @@
+name: Checksheet preparation workflow (isolated)
+on:
+  pull_request:
+    paths:
+      - 'src/components/CheckSheetForm.tsx'
+      - 'src/utils/preparationRules.ts'
+      - 'src/utils/taskRules.ts'
+      - 'src/store/useStore.ts'
+      - 'gara-bot-server/src/utils/engineWashSync.ts'
+      - 'gara-bot-server/src/utils/songNungSync.ts'
+      - 'tests/checksheet-preparation.test.mjs'
+      - '.github/workflows/checksheet-preparation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VITE_APP_MODE: admin
+      VITE_API_URL: https://example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            gara-bot-server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix gara-bot-server
+      - run: ./gara-bot-server/node_modules/.bin/tsx --test tests/checksheet-preparation.test.mjs
+      - run: npm run build
+      - run: npm --prefix gara-bot-server run build
+      - run: node scripts/build-edge-function.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vtauto-api-bundle
+          path: supabase/functions/vtauto-api/index.ts
+          if-no-files-found: error
+          retention-days: 3

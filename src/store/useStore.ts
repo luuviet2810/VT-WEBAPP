@@ -763,15 +763,17 @@ export const useStore = create<StoreState>()(
 
       // Auto-sync CheckSheet when a rule_engine task is moved to Done
       const updatedTask = get().tasks.find((t) => t.id === id)
-      if (updatedTask?.ruleId === 'in_engine_wash' && updatedTask.vehicleId && patch.status !== undefined) {
-        const nextWashStatus = updatedTask.status === 'done' ? 'washed' : 'not_washed'
-        set((s) => ({
-          checkSheets: s.checkSheets.map((c) =>
-            c.vehicleId === updatedTask.vehicleId && c.type === 'in' && c.needsEngineWash === 'yes'
-              ? { ...c, engineWashStatus: nextWashStatus }
-              : c
-          ),
-        }))
+      if (updatedTask?.vehicleId && patch.status !== undefined && patch.status !== taskBefore?.status &&
+          (updatedTask.ruleId === 'in_engine_wash' || updatedTask.ruleId === 'in_window_tint')) {
+        const sheet = get().checkSheets.filter((c) => c.vehicleId === updatedTask.vehicleId && c.type === 'in')
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+        if (sheet) {
+          const prepPatch: Partial<CheckSheet> = updatedTask.ruleId === 'in_engine_wash'
+            ? (sheet.needsEngineWash === 'yes' ? { engineWashStatus: updatedTask.status === 'done' ? 'washed' : 'not_washed' } : {})
+            : (sheet.needsWindowTint && (updatedTask.status === 'done' || taskBefore?.status === 'done')
+              ? { needsWindowTint: updatedTask.status === 'done' ? 'no' : 'yes' } : {})
+          set((s) => ({ checkSheets: s.checkSheets.map((c) => c.id === sheet.id ? { ...c, ...prepPatch } : c) }))
+        }
       }
       if (updatedTask?.ruleId === 'song_nung_draft' && updatedTask.vehicleId && patch.status !== undefined && patch.status !== taskBefore?.status) {
         const sheets = get().checkSheets
@@ -797,7 +799,7 @@ export const useStore = create<StoreState>()(
           }
         }
       }
-      if (updatedTask?.ruleId && patch.status === 'done' && taskBefore?.status !== 'done') {
+      if (updatedTask?.ruleId && !['in_engine_wash', 'in_window_tint'].includes(updatedTask.ruleId) && patch.status === 'done' && taskBefore?.status !== 'done') {
         const sheetType = updatedTask.ruleId.startsWith('out_') ? 'out' : 'in'
         const sheets = get().checkSheets
           .filter((s) => s.vehicleId === updatedTask.vehicleId && s.type === sheetType)
@@ -990,11 +992,14 @@ export const useStore = create<StoreState>()(
       const existingByRuleId = new Map(existingTasks.map((t) => [t.ruleId, t]))
 
 
+      // These two rules are transactionally reconciled by the checksheet API.
+      const serverManaged = new Set(['in_engine_wash', 'in_window_tint'])
       const keepRuleIds = new Set(generated.map((g) => g.ruleId))
 
       const isPrintedSongNung = sheet.type === 'in' && sheet.songNungResultStatus === 'printed'
       for (const existing of existingTasks) {
-        if (!existing.ruleId || !keepRuleIds.has(existing.ruleId)) {
+        if (!existing.ruleId || serverManaged.has(existing.ruleId)) continue
+        if (!keepRuleIds.has(existing.ruleId)) {
           // Don't delete completed tasks — keep them visible in Done
           if (existing.status === 'done') continue
           if (isPrintedSongNung && (existing.ruleId === 'song_nung_draft' || existing.ruleId === 'song_nung_needed')) {
@@ -1017,6 +1022,7 @@ export const useStore = create<StoreState>()(
       }
 
       for (const gen of generated) {
+        if (serverManaged.has(gen.ruleId)) continue
         // Re-check existence RIGHT BEFORE creating — handles race condition
         // where a concurrent generateTasksFromSheet call may have already
         // created a task for this ruleId after we built existingByRuleId above.
@@ -1274,6 +1280,15 @@ export const useStore = create<StoreState>()(
         set((s) => ({
           checkSheets: s.checkSheets.map((c) => (c.id === id ? updated : c)),
         }))
+        // Refresh server-reconciled prep tasks before client rules run; keep other vehicles untouched.
+        if (updated.type === 'in' && updated.vehicleId) {
+          try {
+            const refreshed = await taskService.getTasks({ vehicleId: updated.vehicleId })
+            set((s) => ({ tasks: [...s.tasks.filter((t) => t.vehicleId !== updated.vehicleId), ...refreshed] }))
+          } catch (err) {
+            console.error('[STORE] Could not refresh preparation tasks:', err)
+          }
+        }
         // Auto-generate tasks from updated checksheet using rule engine
         const vehicle = get().vehicles.find((v) => v.id === updated.vehicleId)
         if (vehicle && vehicle.status !== 'sold') {

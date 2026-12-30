@@ -14,6 +14,10 @@ export function getInputChecksheetMissingFields(sheet: CheckSheet | null | undef
     requireChoice('Cần Song nưng ở đâu?', s.songNungLocation, ['big_lot', 'near_dirt_lot'])
   }
   requireChoice('Phải rửa máy không?', s?.needsEngineWash, ['yes', 'no'])
+  if (s?.needsEngineWash === 'yes' && s.engineWashStatus !== 'washed') {
+    requireChoice('Rửa ở đâu?', s.engineWashLocation, ['couple', 'upstairs'])
+  }
+  // Dán kính is optional for legacy sheets: unset is unknown, never assumed No.
   requireChoice('Kiểm tra gầm (chụp ảnh gầm)', s?.undercarriageStatus, ['ok', 'slightly_rusty', 'very_rusty'])
   requireChoice('Chìa khóa', s?.keyType, ['smartkey', 'mechanical', 'both'])
   if (s?.keyType === 'smartkey' || s?.keyType === 'both') {

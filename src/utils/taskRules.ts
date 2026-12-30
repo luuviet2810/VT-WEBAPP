@@ -392,6 +392,10 @@ const ruleSongNungNeeded: Rule = {
   evaluate(ctx: RuleContext) {
     return ctx.sheet.songNungResultStatus === 'none'
   },
+  generateTitle(ctx: RuleContext) {
+    const loc = formatSongNungLocation(ctx.sheet.songNungLocation)
+    return loc ? `Đi Song nưng – ${loc}` : 'Đi song nưng ngay'
+  },
   generateDescription(ctx: RuleContext) {
     const loc = formatSongNungLocation(ctx.sheet.songNungLocation)
     return loc ? `Song nưng chưa có kết quả, cần đi kiểm định (${loc})` : 'Song nưng chưa có kết quả, cần đi kiểm định'
@@ -424,7 +428,21 @@ const ruleEngineWashNeeded: Rule = {
   priority: 'high',
   evaluate(ctx: RuleContext) {
     if (ctx.sheet.type !== 'in') return false
-    return ctx.sheet.needsEngineWash === 'yes'
+    return ctx.sheet.needsEngineWash === 'yes' && ctx.sheet.engineWashStatus !== 'washed'
+      && (ctx.sheet.engineWashLocation === 'couple' || ctx.sheet.engineWashLocation === 'upstairs')
+  },
+  generateTitle(ctx: RuleContext) {
+    return ctx.sheet.engineWashLocation === 'couple' ? 'Rửa máy – 2 vợ chồng' : 'Rửa máy – Trên kia'
+  },
+}
+
+const ruleWindowTintNeeded: Rule = {
+  id: 'in_window_tint',
+  title: 'Dán kính',
+  description: 'Dán kính theo Checksheet đầu vào',
+  priority: 'medium',
+  evaluate(ctx: RuleContext) {
+    return ctx.sheet.type === 'in' && ctx.sheet.needsWindowTint === 'yes'
   },
 }
 
@@ -602,6 +620,7 @@ const ALL_RULES: Rule[] = [
   ruleSongNungDraft,
   // Rửa máy
   ruleEngineWashNeeded,
+  ruleWindowTintNeeded,
   // Kiểm tra gầm
   ruleUndercarriageVeryRusty,
   // Chìa khóa
