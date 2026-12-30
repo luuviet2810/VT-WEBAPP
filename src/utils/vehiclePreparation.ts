@@ -2,7 +2,8 @@ import { EXTERIOR_SPOTS } from '../types'
 import type { CheckSheet, Task, Vehicle } from '../types'
 import { getInputChecksheetMissingFields } from './inputChecksheetCompletion'
 
-export const PREPARATION_KEYS = ['documents', 'input', 'engineWash', 'polish', 'photos'] as const
+export const PREPARATION_KEYS = ['documents', 'input', 'engineWash', 'polish', 'songNung', 'photos'] as const
+export const PREPARATION_COUNT = PREPARATION_KEYS.length
 export type PreparationKey = typeof PREPARATION_KEYS[number]
 export type PreparationStatus = 'done' | 'not_needed' | 'pending'
 export interface PreparationStep {
@@ -23,9 +24,12 @@ function normalizedTitle(title: string) {
   return title.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim()
 }
 
-function isPreparationTask(task: Task, key: 'polish' | 'documents' | 'photos') {
+export function isPreparationTask(task: Task, key: PreparationKey) {
   const title = normalizedTitle(task.title)
   if (/\bkhong can\b/.test(title)) return false
+  if (key === 'engineWash') return task.ruleId === 'in_engine_wash' || /^rua may\b/.test(title)
+  if (key === 'input') return /^kiem tra dau vao\b/.test(title)
+  if (key === 'songNung') return ['song_nung_needed', 'song_nung_draft'].includes(task.ruleId ?? '') || /^(?:(?:di|can in|in|can di|lam|can lam) )?song nung\b/.test(title)
   if (key === 'polish') {
     return ['in_polish', 'polish', 'polish_needed', 'in_polish_needed'].includes(task.ruleId ?? '') || /\bdanh bong\b/.test(title)
   }
@@ -44,9 +48,17 @@ function mediaStep(key: 'documents' | 'photos', media: string[], tasks: Task[]):
 
 export function getVehiclePreparation(vehicle: Vehicle, input: CheckSheet | undefined, tasks: Task[]): VehiclePreparation {
   const missingInputFields = getInputChecksheetMissingFields(input)
+  const songNungTasks = tasks.filter(t => isPreparationTask(t, 'songNung'))
+  const songNungPending = songNungTasks.some(t => t.status !== 'done')
+  const songNung: PreparationStep = {
+    key: 'songNung',
+    status: input?.songNungResultStatus === 'printed' && !songNungPending ? 'done' : 'pending',
+    detail: songNungPending ? 'Còn nhiệm vụ Song Nưng' : input?.songNungResultStatus === 'printed' ? 'Đã in Song Nưng' : input?.songNungResultStatus === 'draft' ? 'Đã có bản nháp, cần in bản chính' : 'Chưa có kết quả Song Nưng',
+  }
+  const washPendingTask = tasks.some(t => isPreparationTask(t, 'engineWash') && t.status !== 'done')
   const wash = input?.needsEngineWash === 'no'
     ? { status: 'not_needed' as const, detail: 'Không cần rửa máy' }
-    : input?.engineWashStatus === 'washed'
+    : input?.engineWashStatus === 'washed' && !washPendingTask
       ? { status: 'done' as const, detail: 'Đã rửa máy' }
       : { status: 'pending' as const, detail: input?.needsEngineWash === 'yes'
           ? input.engineWashLocation === 'couple' ? 'Rửa ở 2 vợ chồng' : input.engineWashLocation === 'upstairs' ? 'Rửa trên kia' : 'Chưa chọn nơi rửa'
@@ -71,6 +83,7 @@ export function getVehiclePreparation(vehicle: Vehicle, input: CheckSheet | unde
     { key: 'input', status: missingInputFields.length === 0 ? 'done' : 'pending', detail: missingInputFields.length === 0 ? 'Đã hoàn thành phiếu đầu vào' : 'Còn thiếu: ' + missingInputFields.join(', ') },
     { key: 'engineWash', ...wash },
     polish,
+    songNung,
     mediaStep('photos', vehicle.images ?? [], tasks),
   ]
   const completed = steps.filter(step => step.status !== 'pending').length

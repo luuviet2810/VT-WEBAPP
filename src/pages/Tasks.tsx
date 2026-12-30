@@ -606,7 +606,7 @@ export default function Tasks() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Nhiệm vụ</h1>
-          <p className="mt-1 text-sm text-slate-500">{isWorkflow ? 'Theo dõi 5 công đoạn độc lập của từng xe' : 'Kéo thả để cập nhật trạng thái'}</p>
+          <p className="mt-1 text-sm text-slate-500">{isWorkflow ? 'Theo dõi 6 công đoạn độc lập của từng xe' : 'Kéo thả để cập nhật trạng thái'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
@@ -653,6 +653,7 @@ export default function Tasks() {
       </div>
       {isWorkflow ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <p className="col-span-full text-xs text-slate-500">Bấm ô xám để hoàn thành công đoạn. Ô Đầu vào mở phiếu kiểm tra.</p>
           {workflowRows.map(row => <PreparationVehicleCard key={row.vehicle.id} preparation={row} positionName={positions.find(p => p.id === row.vehicle.positionId)?.name} />)}
           {workflowRows.length === 0 && <div className="card col-span-full p-5 text-center text-sm text-slate-500">Không có xe phù hợp.</div>}
         </div>

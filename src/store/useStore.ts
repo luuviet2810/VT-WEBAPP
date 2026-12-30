@@ -19,6 +19,10 @@ import {
 } from '../types'
 import { generateTasks, getRuleClassification, inferSongNungLocationFromTitle } from '../utils/taskRules'
 import { getAutoSyncPatch } from '../utils/ruleFieldMap'
+import { completePreparationStep as runPreparationCompletion, PREPARATION_TASK_TITLES } from '../utils/completePreparationStep'
+import { getRequiredSongNungLocation } from '../utils/preparationRules'
+import { isPreparationTask } from '../utils/vehiclePreparation'
+import type { PreparationKey } from '../utils/vehiclePreparation'
 import { getThumbnailForUrl } from '../utils/thumbnailCache'
 import { getVehicleWorkflowStatus, WORKFLOW_STATUS_LABEL } from '../utils/vehicleWorkflow'
 import { isVehicleOptionsChecked } from '../utils/vehicleOptions'
@@ -73,6 +77,7 @@ export const STORE_CACHE_KEY = 'vtauto_store_cache_v2';
 // Serialize rule evaluation per vehicle. CheckSheet autosave, task completion and
 // drag/drop can otherwise observe the same stale task list and create duplicates.
 const taskGenerationQueues = new Map<string, Promise<void>>()
+const preparationCompletingVehicles = new Set<string>()
 
 function enqueueTaskGeneration(vehicleId: string, work: () => Promise<void>): Promise<void> {
   const previous = taskGenerationQueues.get(vehicleId) ?? Promise.resolve()
@@ -286,6 +291,7 @@ interface StoreState {
   addTask: (t: Partial<Task>) => Promise<void>
   updateTask: (id: string, patch: Partial<Task>) => Promise<boolean>
   completeTaskWithChecksheet: (id: string) => Promise<boolean>
+  completePreparationStep: (vehicleId: string, key: PreparationKey) => Promise<void>
   deleteTask: (id: string) => Promise<void>
   toggleTaskChecklistItem: (taskId: string, itemId: string) => Promise<void>
   addTaskActivity: (taskId: string, action: string, employeeId?: string | null) => Promise<void>
@@ -874,6 +880,73 @@ export const useStore = create<StoreState>()(
         }
       }
       return true
+    },
+
+    completePreparationStep: async (vehicleId, key) => {
+      const vehicle = get().vehicles.find(v => v.id === vehicleId)
+      if (!vehicle) throw new Error('Không tìm thấy xe.')
+      if (preparationCompletingVehicles.has(vehicleId)) return
+      preparationCompletingVehicles.add(vehicleId)
+      const refreshTasks = async () => {
+        const tasks = await taskService.getTasks({ vehicleId })
+        set(s => ({ tasks: [...s.tasks.filter(t => t.vehicleId !== vehicleId), ...tasks] }))
+        return tasks
+      }
+      const refreshInput = async () => {
+        const sheets = await checksheetService.getCheckSheetsByVehicle(vehicleId)
+        set(s => ({ checkSheets: [...s.checkSheets.filter(c => c.vehicleId !== vehicleId), ...sheets] }))
+        return sheets.filter(c => c.type === 'in').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      }
+      try {
+        await runPreparationCompletion(vehicle, key, {
+          getTasks: refreshTasks,
+          getInput: refreshInput,
+          ensureInput: async () => {
+            const { sheet } = await checksheetService.getOrCreateCheckSheet(vehicleId, 'in', { checkerId: get().currentEmployeeId })
+            set(s => ({ checkSheets: [...s.checkSheets.filter(c => c.id !== sheet.id), sheet] }))
+            return sheet
+          },
+          markWashed: async sheet => {
+            await get().updateCheckSheet(sheet.id, { needsEngineWash: 'yes', engineWashStatus: 'washed' })
+          },
+          markSongNungPrinted: async sheet => {
+            // Preserve printed history; before final confirmation, apply the existing wash routing rule.
+            const location = sheet.songNungResultStatus === 'printed' ? sheet.songNungLocation : getRequiredSongNungLocation(sheet.needsEngineWash, sheet.engineWashLocation) ?? sheet.songNungLocation
+            await get().updateCheckSheet(sheet.id, { songNungResultStatus: 'printed', ...(location ? { songNungLocation: location } : {}) })
+          },
+          finishTask: task => get().updateTask(task.id, { status: 'done', deferred: false }),
+          createDoneTask: async step => {
+            // Read the latest task list again before inserting, to avoid duplicate
+            // manual completion records after a retry or concurrent staff update.
+            const fresh = await refreshTasks()
+            const existing = fresh.find(t => isPreparationTask(t, step) && t.status !== 'done') ?? fresh.find(t => isPreparationTask(t, step))
+            if (existing) return existing
+            const created = await taskService.createTask({
+              title: PREPARATION_TASK_TITLES[step],
+              description: 'Xác nhận hoàn thành từ Quy trình',
+              checklist: [],
+              priority: 'low',
+              status: 'done',
+              vehicleId,
+              assigneeId: get().currentEmployeeId || null,
+              vehicleModelSnapshot: vehicle.model,
+              vehiclePlateSnapshot: vehicle.plate,
+              ruleId: step === 'engineWash' ? 'in_engine_wash' : step === 'songNung' ? 'song_nung_draft' : null,
+              source: step === 'engineWash' || step === 'songNung' ? 'rule_engine' : 'manual',
+              deferred: false,
+            })
+            set(s => ({ tasks: [created, ...s.tasks.filter(t => t.id !== created.id)] }))
+            return created
+          },
+        })
+      } catch (error) {
+        console.error('[STORE] Không thể hoàn thành công đoạn:', error)
+        // Recover the actual persisted state after a partial failure.
+        await Promise.allSettled([refreshTasks(), refreshInput()])
+        throw error
+      } finally {
+        preparationCompletingVehicles.delete(vehicleId)
+      }
     },
 
     completeTaskWithChecksheet: async (id) => {
