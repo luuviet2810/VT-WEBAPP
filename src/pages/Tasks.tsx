@@ -653,6 +653,7 @@ export default function Tasks() {
       </div>
       {isWorkflow ? (
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <p className="col-span-full text-xs text-slate-500">Bấm ô xám để hoàn thành công đoạn. Ô Đầu vào mở phiếu kiểm tra.</p>
           {workflowRows.map(row => <PreparationVehicleCard key={row.vehicle.id} preparation={row} positionName={positions.find(p => p.id === row.vehicle.positionId)?.name} />)}
           {workflowRows.length === 0 && <div className="card col-span-full p-5 text-center text-sm text-slate-500">Không có xe phù hợp.</div>}
         </div>

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EXTERIOR_SPOTS } from '../src/types.ts'
 import { getInputChecksheetMissingFields, isInputChecksheetComplete } from '../src/utils/inputChecksheetCompletion.ts'
+import { completePreparationStep } from '../src/utils/completePreparationStep.ts'
 import { buildVehiclePreparation, getVehiclePreparation, getDashboardPreparation, sortPreparationWorkflow } from '../src/utils/vehiclePreparation.ts'
 
 const checked = {
@@ -77,4 +78,78 @@ test('workflow and dashboard use different tie breaks; latest input sheet wins; 
   const equal = ['0034','0099'].map((plate,i)=>({...rows[0], vehicle:{...v, plate, id:plate, createdAt:'2026-12-0'+(i+1)}, missing:3}))
   assert.equal(getDashboardPreparation(equal)[0].vehicle.plate,'0099')
   assert.equal(sortPreparationWorkflow(equal)[0].vehicle.plate,'0034')
+})
+
+function mockCompletion(initialSheet, initialTasks) {
+  let input = initialSheet
+  const tasks = initialTasks.map(t => ({ ...t }))
+  const calls = []
+  const actions = {
+    async getTasks() { return tasks.map(t => ({...t})) },
+    async getInput() { return input },
+    async ensureInput() { calls.push('create-input'); input = { type: 'in', vehicleId: 'a' }; return input },
+    async markWashed(sheet) {
+      calls.push('washed')
+      input = { ...sheet, needsEngineWash: 'yes', engineWashStatus: 'washed' }
+      for (const t of tasks) if (t.ruleId === 'in_engine_wash') t.status = 'done'
+    },
+    async finishTask(t) { calls.push(t.title); tasks.find(x => x.id === t.id).status = 'done'; return true },
+    async createDoneTask(key) {
+      calls.push('create-' + key)
+      const t = task({documents:'Chụp ảnh giấy tờ',photos:'Chụp ảnh xe',polish:'Đánh bóng',engineWash:'Rửa máy'}[key], 'done', {id:'created'})
+      tasks.push(t); return t
+    },
+  }
+  return { actions, tasks, calls, sheet: () => input }
+}
+
+test('tick wash synchronizes checksheet and existing canonical task without closing other tasks', async () => {
+  const initial = { ...checked, needsEngineWash:'yes', engineWashLocation:'upstairs' }
+  const m = mockCompletion(initial, [task('Rửa máy – Trên kia','todo',{ id:'wash',ruleId:'in_engine_wash'}), task('Bơm lốp','todo',{id:'tire'})])
+  await completePreparationStep(v, 'engineWash', m.actions)
+  assert.equal(m.sheet().engineWashStatus, 'washed')
+  assert.equal(m.sheet().engineWashLocation, 'upstairs')
+  assert.deepEqual(m.calls, ['washed'])
+  assert.equal(m.tasks[0].status, 'done')
+  assert.equal(m.tasks[1].status, 'todo')
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'engineWash').status,'done')
+})
+
+test('wash without input creates an empty sheet and a completed task; retry is idempotent', async () => {
+  const m = mockCompletion(undefined, [])
+  await completePreparationStep(v, 'engineWash', m.actions)
+  await completePreparationStep(v, 'engineWash', m.actions)
+  assert.deepEqual(m.calls, ['create-input','washed','create-engineWash'])
+  assert.equal(m.tasks.length, 1)
+  assert.equal(m.sheet().engineWashStatus, 'washed')
+  assert(getInputChecksheetMissingFields(m.sheet()).length > 0)
+})
+
+test('manual legacy wash task also completes, and no-wash leaves data alone', async () => {
+  const m = mockCompletion({...checked,needsEngineWash:'yes'}, [task('Rửa máy','todo',{id:'manual'}), task('Rửa xe','todo',{id:'other'})])
+  await completePreparationStep(v,'engineWash',m.actions)
+  assert.deepEqual(m.calls,['washed','Rửa máy'])
+  assert.equal(m.tasks[1].status,'todo')
+  const skip = mockCompletion(checked,[])
+  await completePreparationStep(v,'engineWash',skip.actions)
+  assert.deepEqual(skip.calls,[])
+})
+
+test('tick photos only finishes its linked photo task; ticking polish without task persists a done task', async () => {
+  const m = mockCompletion({...checked, exterior: {...checked.exterior, frontBumper: {condition:'polish'}}}, [task('Chụp ảnh xe','todo',{id:'photo'}),task('Chụp ảnh giấy tờ','todo',{id:'doc'}),task('Chụp ảnh gầm','todo',{id:'floor'})])
+  await completePreparationStep(v,'photos',m.actions)
+  await completePreparationStep(v,'polish',m.actions)
+  await completePreparationStep(v,'polish',m.actions)
+  assert.deepEqual(m.calls,['Chụp ảnh xe','create-polish'])
+  assert.deepEqual(m.tasks.slice(0,3).map(t=>t.status),['done','todo','todo'])
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'polish').status,'done')
+})
+
+test('a failed update is not falsely counted complete and the incomplete input form is never fabricated', async () => {
+  const m = mockCompletion({...checked, screen: undefined}, [task('Chụp ảnh giấy tờ','todo',{id:'doc'})])
+  m.actions.finishTask = async () => false
+  await assert.rejects(() => completePreparationStep(v,'documents',m.actions), /Không thể/)
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'documents').status,'pending')
+  await assert.rejects(() => completePreparationStep(v,'input',m.actions), /còn thiếu/)
+  assert.deepEqual(m.calls,[])
 })

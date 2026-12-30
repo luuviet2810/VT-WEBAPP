@@ -23,9 +23,11 @@ function normalizedTitle(title: string) {
   return title.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').trim()
 }
 
-function isPreparationTask(task: Task, key: 'polish' | 'documents' | 'photos') {
+export function isPreparationTask(task: Task, key: PreparationKey) {
   const title = normalizedTitle(task.title)
   if (/\bkhong can\b/.test(title)) return false
+  if (key === 'engineWash') return task.ruleId === 'in_engine_wash' || /^rua may\b/.test(title)
+  if (key === 'input') return /^kiem tra dau vao\b/.test(title)
   if (key === 'polish') {
     return ['in_polish', 'polish', 'polish_needed', 'in_polish_needed'].includes(task.ruleId ?? '') || /\bdanh bong\b/.test(title)
   }
@@ -44,9 +46,10 @@ function mediaStep(key: 'documents' | 'photos', media: string[], tasks: Task[]):
 
 export function getVehiclePreparation(vehicle: Vehicle, input: CheckSheet | undefined, tasks: Task[]): VehiclePreparation {
   const missingInputFields = getInputChecksheetMissingFields(input)
+  const washPendingTask = tasks.some(t => isPreparationTask(t, 'engineWash') && t.status !== 'done')
   const wash = input?.needsEngineWash === 'no'
     ? { status: 'not_needed' as const, detail: 'Không cần rửa máy' }
-    : input?.engineWashStatus === 'washed'
+    : input?.engineWashStatus === 'washed' && !washPendingTask
       ? { status: 'done' as const, detail: 'Đã rửa máy' }
       : { status: 'pending' as const, detail: input?.needsEngineWash === 'yes'
           ? input.engineWashLocation === 'couple' ? 'Rửa ở 2 vợ chồng' : input.engineWashLocation === 'upstairs' ? 'Rửa trên kia' : 'Chưa chọn nơi rửa'
