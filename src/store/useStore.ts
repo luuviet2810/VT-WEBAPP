@@ -20,6 +20,7 @@ import {
 import { generateTasks, getRuleClassification, inferSongNungLocationFromTitle } from '../utils/taskRules'
 import { getAutoSyncPatch } from '../utils/ruleFieldMap'
 import { completePreparationStep as runPreparationCompletion, PREPARATION_TASK_TITLES } from '../utils/completePreparationStep'
+import { getRequiredSongNungLocation } from '../utils/preparationRules'
 import { isPreparationTask } from '../utils/vehiclePreparation'
 import type { PreparationKey } from '../utils/vehiclePreparation'
 import { getThumbnailForUrl } from '../utils/thumbnailCache'
@@ -908,6 +909,11 @@ export const useStore = create<StoreState>()(
           markWashed: async sheet => {
             await get().updateCheckSheet(sheet.id, { needsEngineWash: 'yes', engineWashStatus: 'washed' })
           },
+          markSongNungPrinted: async sheet => {
+            // Preserve printed history; before final confirmation, apply the existing wash routing rule.
+            const location = sheet.songNungResultStatus === 'printed' ? sheet.songNungLocation : getRequiredSongNungLocation(sheet.needsEngineWash, sheet.engineWashLocation) ?? sheet.songNungLocation
+            await get().updateCheckSheet(sheet.id, { songNungResultStatus: 'printed', ...(location ? { songNungLocation: location } : {}) })
+          },
           finishTask: task => get().updateTask(task.id, { status: 'done', deferred: false }),
           createDoneTask: async step => {
             // Read the latest task list again before inserting, to avoid duplicate
@@ -925,8 +931,8 @@ export const useStore = create<StoreState>()(
               assigneeId: get().currentEmployeeId || null,
               vehicleModelSnapshot: vehicle.model,
               vehiclePlateSnapshot: vehicle.plate,
-              ruleId: step === 'engineWash' ? 'in_engine_wash' : null,
-              source: step === 'engineWash' ? 'rule_engine' : 'manual',
+              ruleId: step === 'engineWash' ? 'in_engine_wash' : step === 'songNung' ? 'song_nung_draft' : null,
+              source: step === 'engineWash' || step === 'songNung' ? 'rule_engine' : 'manual',
               deferred: false,
             })
             set(s => ({ tasks: [created, ...s.tasks.filter(t => t.id !== created.id)] }))

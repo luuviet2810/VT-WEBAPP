@@ -115,7 +115,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
             {incompletePreparation.map(row => <PreparationVehicleCard key={row.vehicle.id} preparation={row} positionName={positions.find(p => p.id === row.vehicle.positionId)?.name} />)}
           </div>
-        ) : <div className="py-4 text-center text-sm text-slate-500">Tất cả xe đã hoàn tất 5 công đoạn.</div>}
+        ) : <div className="py-4 text-center text-sm text-slate-500">Tất cả xe đã hoàn tất 6 công đoạn.</div>}
       </section>
 
       {/* Công việc — chung + cá nhân */}

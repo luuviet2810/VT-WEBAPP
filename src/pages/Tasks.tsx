@@ -606,7 +606,7 @@ export default function Tasks() {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Nhiệm vụ</h1>
-          <p className="mt-1 text-sm text-slate-500">{isWorkflow ? 'Theo dõi 5 công đoạn độc lập của từng xe' : 'Kéo thả để cập nhật trạng thái'}</p>
+          <p className="mt-1 text-sm text-slate-500">{isWorkflow ? 'Theo dõi 6 công đoạn độc lập của từng xe' : 'Kéo thả để cập nhật trạng thái'}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">

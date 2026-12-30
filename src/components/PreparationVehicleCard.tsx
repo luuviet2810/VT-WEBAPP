@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore'
 import { useTaskPermissions, useChecksheetPermissions } from '../rbac/usePermissions'
 import { MapPin } from 'lucide-react'
 import type { VehiclePreparation, PreparationKey } from '../utils/vehiclePreparation'
+import { PREPARATION_COUNT } from '../utils/vehiclePreparation'
 import { PreparationSteps } from './PreparationSteps'
 
 export function PreparationVehicleCard({ preparation, positionName }: { preparation: VehiclePreparation; positionName?: string }) {
@@ -15,7 +16,7 @@ export function PreparationVehicleCard({ preparation, positionName }: { preparat
   const [busyKey, setBusyKey] = useState<PreparationKey | null>(null)
   const locked = useRef(false)
   const [error, setError] = useState('')
-  const canComplete = (key: PreparationKey) => key === 'input' ? sheetPerms.canRead : taskPerms.canUpdate && taskPerms.canCreate && (key !== 'engineWash' || (sheetPerms.canUpdate && sheetPerms.canCreate))
+  const canComplete = (key: PreparationKey) => key === 'input' ? sheetPerms.canRead : taskPerms.canUpdate && taskPerms.canCreate && ((key !== 'engineWash' && key !== 'songNung') || (sheetPerms.canUpdate && sheetPerms.canCreate))
   async function handleComplete(key: PreparationKey) {
     if (locked.current || !canComplete(key)) return
     if (key === 'input') {
@@ -45,7 +46,7 @@ export function PreparationVehicleCard({ preparation, positionName }: { preparat
           </div>
         </div>
         <span className={`shrink-0 rounded-md px-2 py-1 text-xs font-medium ${missing ? 'bg-slate-100 text-slate-600' : 'bg-emerald-100 text-emerald-700'}`}>
-          {missing ? `Thiếu ${missing}/5` : '5/5 hoàn thành'}
+          {missing ? `Thiếu ${missing}/${PREPARATION_COUNT}` : `${PREPARATION_COUNT}/${PREPARATION_COUNT} hoàn thành`}
         </span>
       </div>
       </Link>

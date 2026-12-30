@@ -7,6 +7,7 @@ export const PREPARATION_TASK_TITLES = {
   input: 'Kiểm tra đầu vào',
   engineWash: 'Rửa máy',
   polish: 'Đánh bóng',
+  songNung: 'Song Nưng final',
   photos: 'Chụp ảnh xe',
 } satisfies Record<PreparationKey, string>
 
@@ -15,6 +16,7 @@ interface Actions {
   getInput: () => Promise<CheckSheet | undefined>
   ensureInput: () => Promise<CheckSheet>
   markWashed: (sheet: CheckSheet) => Promise<void>
+  markSongNungPrinted: (sheet: CheckSheet) => Promise<void>
   finishTask: (task: Task) => Promise<boolean>
   createDoneTask: (key: PreparationKey) => Promise<Task>
 }
@@ -35,6 +37,11 @@ export async function completePreparationStep(vehicle: Vehicle, key: Preparation
     if (sheet.needsEngineWash === 'no') return
     await actions.markWashed(sheet)
     // The server closes the canonical engine wash task in the same transaction.
+    tasks = await actions.getTasks()
+  } else if (key === 'songNung') {
+    const sheet = input ?? await actions.ensureInput()
+    await actions.markSongNungPrinted(sheet)
+    // Existing checksheet API reconciles both Song Nưng rules when printed.
     tasks = await actions.getTasks()
   }
 

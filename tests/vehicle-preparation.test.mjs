@@ -29,13 +29,14 @@ test('explicit or blank legacy A/C Chưa check counts as answered, invalid value
   assert(!isInputChecksheetComplete(undefined))
 })
 
-test('five steps are independent; no wash and no polish count without tasks', () => {
+test('six steps are independent; no wash and no polish count without tasks', () => {
   const all = getVehiclePreparation(v, checked, [])
-  assert.equal(all.completed, 5)
+  assert.equal(all.completed, 6)
+  assert.deepEqual(all.steps.map(s => s.key), ['documents', 'input', 'engineWash', 'polish', 'songNung', 'photos'])
   assert.equal(step(all, 'engineWash').status, 'not_needed')
   assert.equal(step(all, 'polish').status, 'not_needed')
   const partial = getVehiclePreparation({ ...v, documents: [] }, { ...checked, screen: undefined }, [])
-  assert.equal(partial.completed, 3)
+  assert.equal(partial.completed, 4)
   assert.equal(step(partial, 'photos').status, 'done')
   const noInput = getVehiclePreparation(v, undefined, [])
   assert.equal(noInput.completed, 2)
@@ -47,7 +48,7 @@ test('wash and polishing completion and reopening use existing evidence', () => 
   const before = getVehiclePreparation(v, needs, [])
   assert.equal(before.missing, 2)
   const after = getVehiclePreparation(v, { ...needs, engineWashStatus: 'washed' }, [task('Đánh bóng', 'done')])
-  assert.equal(after.completed, 5)
+  assert.equal(after.completed, 6)
   const reopened = getVehiclePreparation(v, { ...needs, engineWashStatus: 'washed' }, [task('Đánh bóng', 'done'), task('Đánh bóng lại', 'todo')])
   assert.equal(step(reopened, 'polish').status, 'pending')
 })
@@ -93,10 +94,15 @@ function mockCompletion(initialSheet, initialTasks) {
       input = { ...sheet, needsEngineWash: 'yes', engineWashStatus: 'washed' }
       for (const t of tasks) if (t.ruleId === 'in_engine_wash') t.status = 'done'
     },
+    async markSongNungPrinted(sheet) {
+      calls.push('printed')
+      input = { ...sheet, songNungResultStatus: 'printed' }
+      for (const t of tasks) if (['song_nung_needed', 'song_nung_draft'].includes(t.ruleId)) t.status = 'done'
+    },
     async finishTask(t) { calls.push(t.title); tasks.find(x => x.id === t.id).status = 'done'; return true },
     async createDoneTask(key) {
       calls.push('create-' + key)
-      const t = task({documents:'Chụp ảnh giấy tờ',photos:'Chụp ảnh xe',polish:'Đánh bóng',engineWash:'Rửa máy'}[key], 'done', {id:'created'})
+      const t = task({documents:'Chụp ảnh giấy tờ',photos:'Chụp ảnh xe',polish:'Đánh bóng',engineWash:'Rửa máy',songNung:'Song Nưng final'}[key], 'done', {id:'created'})
       tasks.push(t); return t
     },
   }
@@ -152,4 +158,42 @@ test('a failed update is not falsely counted complete and the incomplete input f
   assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'documents').status,'pending')
   await assert.rejects(() => completePreparationStep(v,'input',m.actions), /còn thiếu/)
   assert.deepEqual(m.calls,[])
+})
+
+test('Song Nưng final is independent and only printed counts, not draft or a completed draft task', () => {
+  for (const status of ['none', 'draft', undefined]) {
+    const row = getVehiclePreparation(v, {...checked, songNungResultStatus:status}, [task('Đi Song nưng – Bãi lớn','done',{ruleId:'song_nung_needed'})])
+    assert.equal(step(row,'songNung').status,'pending')
+    assert.equal(step(row,'photos').status,'done')
+  }
+  assert.equal(step(getVehiclePreparation(v, checked, []),'songNung').status,'done')
+  const reopened = getVehiclePreparation(v, checked, [task('Cần in Song nưng – Bãi lớn','todo',{ruleId:'song_nung_draft'})])
+  assert.equal(step(reopened,'songNung').status,'pending')
+})
+
+test('tick Song Nưng final synchronizes canonical and legacy tasks, preserves location and leaves wash and repair unchanged', async () => {
+  const m = mockCompletion({...checked, songNungResultStatus:'draft', songNungLocation:'near_dirt_lot', needsEngineWash:'yes', engineWashLocation:'upstairs'}, [
+    task('Đi Song nưng – Gần bãi đất','todo',{id:'needed',ruleId:'song_nung_needed'}),
+    task('Cần in Song nưng gần bãi đất','todo',{id:'draft',ruleId:'song_nung_draft'}),
+    task('Song Nưng final','todo',{id:'legacy'}),
+    task('Rửa máy','todo',{id:'wash',ruleId:'in_engine_wash'}),
+    task('Sửa điều hòa','todo',{id:'repair'}),
+  ])
+  await completePreparationStep(v,'songNung',m.actions)
+  await completePreparationStep(v,'songNung',m.actions)
+  assert.equal(m.sheet().songNungResultStatus,'printed')
+  assert.equal(m.sheet().songNungLocation,'near_dirt_lot')
+  assert.deepEqual(m.calls,['printed','Song Nưng final'])
+  assert.deepEqual(m.tasks.map(t=>t.status),['done','done','done','todo','todo'])
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'songNung').status,'done')
+})
+
+test('tick Song Nưng without existing sheet creates only partial sheet and one completed task', async () => {
+  const m = mockCompletion(undefined,[])
+  await completePreparationStep(v,'songNung',m.actions)
+  await completePreparationStep(v,'songNung',m.actions)
+  assert.deepEqual(m.calls,['create-input','printed','create-songNung'])
+  assert.equal(m.tasks.length,1)
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'input').status,'pending')
+  assert.equal(step(getVehiclePreparation(v,m.sheet(),m.tasks),'songNung').status,'done')
 })
