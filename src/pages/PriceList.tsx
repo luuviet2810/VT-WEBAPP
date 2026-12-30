@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpDown, Car, Plus } from 'lucide-react'
 import { useStore } from '../store/useStore'
 import { formatCurrency, todayISO } from '../utils/format'
+import { comparePriceListVehicles, type PriceListSortKey } from '../utils/vehicleSort'
 import { Badge, EmptyState, ConfirmDialog } from '../components/ui'
 import { DeleteVehicleModal } from '../components/DeleteVehicleModal'
 import VehicleFilterBar from '../components/VehicleFilterBar'
@@ -32,7 +33,7 @@ type Filters = {
   priceMax: number
 }
 
-type SortKey = 'model' | 'plate' | 'sellPrice'
+type SortKey = PriceListSortKey
 
 export default function PriceList() {
   const vehicles = useStore((s) => s.vehicles)
@@ -76,12 +77,7 @@ export default function PriceList() {
 
   const sorted = useMemo(() => {
     const copy = [...filtered]
-    copy.sort((a, b) => {
-      const av = a[sortKey] ?? ''
-      const bv = b[sortKey] ?? ''
-      if (typeof av === 'number' && typeof bv === 'number') return sortAsc ? av - bv : bv - av
-      return sortAsc ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av))
-    })
+    copy.sort((a, b) => comparePriceListVehicles(a, b, sortKey, sortAsc))
     return copy
   }, [filtered, sortKey, sortAsc])
 
