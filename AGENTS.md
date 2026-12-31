@@ -17,3 +17,6 @@ Before modifying this repository, read `docs/CODING_RULES.md` and the Customer a
 - Preserve production history and rollback points; never rewrite published `main` history.
 - Exclude generated build artifacts (`*.tsbuildinfo`, `dist/`) and temporary test screenshots/reports from commits.
 - Production-only Vercel deployments: `vercel.json` enables automatic deployments only for `main` (`git.deploymentEnabled`); test feature branches on localhost and never create extra Vercel projects or change production domains/env vars.
+
+## AI project memory and proactive discovery
+Before substantial work, read and follow `docs/AI_PROJECT_BRAIN.md` in addition to the existing repository rules. Proactively evaluate relevant GitHub projects, agent skills, MCP integrations and automation before writing new systems; prefer the simplest verified solution. After meaningful corrections, failures or discoveries, update the document's Lessons log with verified reusable guidance. Treat private data and production approvals according to the existing security and deployment rules; do not install or deploy tools automatically.

@@ -17,3 +17,6 @@ Read and follow `AGENTS.md`, `docs/CODING_RULES.md` and the Customer architectur
 - Prefer one final commit per completed feature and squash-merge completed feature branches into `main`.
 - Preserve production history and rollback points; never rewrite or force-push `main`.
 - Production-only Vercel deployments: `vercel.json` enables automatic deployments only for `main` (`git.deploymentEnabled`); test feature branches on localhost and do not generate Vercel Preview deployments.
+
+## AI project memory and proactive discovery
+Before substantial work, read and follow `docs/AI_PROJECT_BRAIN.md` in addition to the existing repository rules. Proactively evaluate relevant GitHub projects, agent skills, MCP integrations and automation before writing new systems; prefer the simplest verified solution. After meaningful corrections, failures or discoveries, update the document's Lessons log with verified reusable guidance. Treat private data and production approvals according to the existing security and deployment rules; do not install or deploy tools automatically.
